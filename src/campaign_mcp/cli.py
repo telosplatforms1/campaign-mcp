@@ -10,7 +10,7 @@ import anyio
 from mcp.server.fastmcp import FastMCP
 
 from .catalog import AD_CREATIVE_CHECK, LANDING_PAGE_GUIDANCE, campaign, register_tools
-from . import drafts, instinct, linkedin, local_research, oauth, reddit, research, summary, x_ads
+from . import drafts, ga4, instinct, linkedin, local_research, oauth, posthog, reddit, research, summary, x_ads
 
 server = FastMCP(
     "Campaign MCP",
@@ -19,6 +19,9 @@ server = FastMCP(
         "When someone asks to log in, use connect_ad_accounts to get sign-in links. "
         "Show the links, let the user authorize each account, then call complete_ad_sign_in. "
         "Never ask a user to paste app secrets or OAuth tokens in chat. "
+        "To connect ad results to product usage, read Google Analytics 4 with ga4_run_report and PostHog with "
+        "posthog_get_event_trends or posthog_query. These analytics tools are read-only. "
+        "Campaign MCP does not send emails, direct messages, comments or other outreach to people. "
         "For an overall ad performance summary, use ads_summary and show the date range, "
         "overall totals, a compact table by platform, and any missing accounts. "
         "When the user asks for sample or test ads data, use sample_ads_summary. In a sample budget recommendation, "
@@ -69,8 +72,8 @@ def main() -> None:
     sign_in.add_argument("--client-id")
     sign_in.add_argument("--write", action="store_true", help="Request ads write authorization")
     status = commands.add_parser("status", help="Check ads account access")
-    for command in (sign_in, status):
-        command.add_argument("--provider", choices=("linkedin", "reddit", "x"), default="linkedin")
+    sign_in.add_argument("--provider", choices=("linkedin", "reddit", "x"), default="linkedin")
+    status.add_argument("--provider", choices=("linkedin", "reddit", "x", "ga4", "posthog"), default="linkedin")
     commands.add_parser("serve", help="Run the MCP server over stdio")
     commands.add_parser("serve-instinct", help="Connect Instinct to the shared Telos Campaign MCP")
     commands.add_parser("serve-http", help="Run the private shared Campaign service over HTTP")
@@ -159,11 +162,11 @@ def main() -> None:
         except drafts.DraftError as error:
             parser.exit(1, f"{error}\n")
 
-    provider = {"linkedin": linkedin, "reddit": reddit, "x": x_ads}[args.provider]
+    provider = {"linkedin": linkedin, "reddit": reddit, "x": x_ads, "ga4": ga4, "posthog": posthog}[args.provider]
     if args.command == "status":
         result = provider.connection_status()
         print(result["message"])
-        sys.exit(0 if result["status"] in {"connected", "no_ad_accounts"} else 1)
+        sys.exit(0 if result["status"] in {"connected", "no_ad_accounts", "no_properties"} else 1)
 
     if provider is x_ads:
         if args.client_id and args.client_id != x_ads.PUBLIC_CLIENT_ID:

@@ -18,5 +18,11 @@ dependencies = [
 [project.optional-dependencies]
 google = ["google-auth[requests]>=2.43,<3"]
 
+[dependency-groups]
+dev = ["pytest>=8.3,<10"]
+
 [project.scripts]
 campaign-mcp = "campaign_mcp.cli:main"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
