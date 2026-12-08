@@ -8,10 +8,10 @@ from typing import Any, Literal
 
 import httpx
 
-from . import credential_context, drafts, oauth, reporting, shared_auth
+from . import credential_context, drafts, oauth, reporting
 
 API = "https://googleads.googleapis.com/v26"
-SCOPE = shared_auth.GOOGLE_SCOPE
+SCOPE = "https://www.googleapis.com/auth/adwords"
 DISPLAY = "Responsive Display"
 AUDIENCE = {"location_mode": "presence", "optimized_targeting": False}
 HOSTED_REPORT_RESOURCES = {
@@ -34,7 +34,7 @@ def _headers() -> dict[str, str]:
         if developer_token := os.environ.get("GOOGLE_ADS_DEVELOPER_TOKEN"):
             headers["developer-token"] = developer_token
         return headers
-    if shared_auth.configured_origin():
+    if oauth.sign_in_broker() is not None:
         grant = oauth.load_grant("google", "connect_ad_accounts")
         return {"Authorization": f"Bearer {grant.access_token}"}
     try:

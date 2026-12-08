@@ -5,40 +5,26 @@ A local stdio MCP server with browser sign-in for LinkedIn Ads and Reddit Ads. T
 Advertising API. Campaign MCP also lists Reddit Ads campaigns and ads and runs
 performance reports with the authorized Reddit account.
 
-## Sign in through Telos in Claude
-
-For an enabled Telos deployment, register the installed MCP in Claude Code:
-
-```sh
-claude mcp add --transport stdio campaign-mcp \
-  --env CAMPAIGN_MCP_AUTH_URL=https://api.telosplatforms.com/api/campaign-mcp \
-  -- campaign-mcp serve
-```
-
-Ask Claude **“Log into all three.”** Open the links, sign in to
-Telos, and approve access at Reddit, LinkedIn, and Google. Ask Claude to finish
-connecting. Campaign MCP verifies account access and saves each platform grant
-in the local profile. You need permission to use each advertiser account.
-
-The default links request read access on Reddit and LinkedIn. Ask for write
-access explicitly to request their write permissions. Google uses one Ads
-scope for reads and writes. Request LinkedIn Page write access separately
-when an approved workflow needs to upload Page-owned images.
-
-The Telos operator registers the three provider apps and stores their secrets
-on the Telos backend. See the Campaign MCP section of the Telos backend setup
-guide for callback configuration. To run Campaign MCP independently with your
-own credentials, use the manual setup below.
+Everything runs on your machine with your own provider apps and accounts.
+No intermediary sign-in or hosting service is involved unless you install an extension that adds one.
 
 ## Connect X Ads
 
-Run `campaign-mcp login --provider x` for reporting permissions or add
-`--write` for ads and media permissions. Standalone installs use Campaign MCP's
-registered public client and the callback `http://127.0.0.1:8765/x/callback`.
-The browser grants consent and the local profile stores the rotating token.
-Use `campaign-mcp status --provider x` to verify discovery on X's Ads MCP.
-Signing in again on another standalone installation can revoke the earlier grant.
-Telos-connected installations use the hosted sign-in service with its own app registration.
+1. In the [X developer portal](https://developer.x.com/), create or select an app
+   with Ads API access and enable **OAuth 2.0** as a public (native) client.
+2. Add the callback `http://127.0.0.1:8765/x/callback`.
+3. Sign in with the app's OAuth 2.0 client ID. Add `--write` for ads and media
+   permissions.
+
+```sh
+export X_ADS_CLIENT_ID=YOUR_X_CLIENT_ID   # or pass --client-id
+campaign-mcp login --provider x
+campaign-mcp status --provider x
+```
+
+The browser grants consent and the local profile stores the rotating token
+together with the client ID used to refresh it. `status` verifies tool
+discovery on X's Ads MCP.
 
 ## Connect LinkedIn
 
@@ -81,7 +67,8 @@ account currency such as `CAD 10/day`. Use the audience settings
 
 LinkedIn requires the image and the Direct Sponsored Content author to belong
 to the same Page. Creating the ad uses `rw_ads`, and uploading the Page image
-requires a grant with `w_organization_social` and the appropriate Page role.
+requires a grant with `w_organization_social` (sign in with `--page-write`)
+and the appropriate Page role.
 After the advertiser approves the exact revision, use
 `linkedin_ads_create_paused_ad`. A new campaign is created paused. LinkedIn
 requires creative review before the creative can be set to paused. Use
@@ -173,9 +160,9 @@ performance report. Inventory includes ads with no activity in the report dates.
 - LinkedIn uses `linkedin_ads_list_inventory` for ad accounts, campaign groups,
   campaigns, and ads. `linkedin_ads_get_performance` supports LinkedIn's
   Analytics Finder pivots, daily breakdowns, and custom metric fields.
-  Reconnect with `linkedin_reporting=true` to grant `r_ads_reporting` through
-  an updated Telos sign-in service. Include approved write and Page permissions
-  when you want to retain them.
+  Sign in with `campaign-mcp login --provider linkedin --reporting` to grant
+  `r_ads_reporting`. Add `--write` and `--page-write` to keep write and Page
+  permissions in the same grant.
 
 The Google and LinkedIn performance tools return spend, impressions, clicks,
 CTR as a percentage, eCPM, CPC, conversions, conversion value, CPA, and ROAS.
@@ -322,7 +309,7 @@ Check legibility over the hero image and test the CTA on desktop and mobile.
 
 Tell the agent the brand, the landing-page goal, the destination project, and a
 reference website URL. The host uses `get_brand_design` with a stable brand
-identifier, such as `telos`. If no design exists, it inspects the reference site
+identifier, such as `acme`. If no design exists, it inspects the reference site
 at desktop and mobile sizes and uses `save_brand_design` to store Markdown that
 records the source URL, observed design patterns and uncertainties. The library
 stores a real file at `$XDG_CONFIG_HOME/campaign-mcp/brands/BRAND/DESIGN.md`
@@ -343,8 +330,8 @@ Run the site's checks and open the new route directly on desktop and mobile.
 Include the page location and preview URL in the review, then use the site's
 existing deployment workflow after publication is approved.
 
-Example: “Build a landing page for our MiniMax campaign in this project. Use
-brand `telos` and https://telosplatforms.com/ as the reference.”
+Example: “Build a landing page for our spring launch campaign in this project. Use
+brand `acme` and https://acme.example/ as the reference.”
 
 
 ## Campaign research
@@ -384,72 +371,13 @@ that are due and skips topics already running. A scheduler that
 runs outside the sandbox can wake it before invoking the command. The command
 still needs a configured research provider connection to collect findings.
 
-### Instinct with Telos-managed storage
+## Extensions
 
-Instinct and other MCP clients connect to the same Telos Campaign MCP over
-OAuth. Local and hosted Campaign register tools from the same catalog.
-The hosted endpoint lists the tools available for the acting account's
-permissions and runtime capabilities. Its first Campaign
-request calls `setup_campaign`, which creates or opens the authenticated
-account's private SQLite file. Saving a research topic schedules the first
-run. The worker reads that file and runs searches at 11 AM and 4 PM in
-`America/Toronto`, independently of chat activity.
-
-Ask Instinct to run research now to queue searches for every saved topic, or
-name a topic to search it on its own. The worker saves results to the same
-file and keeps the daily schedule. The saved topics include per-topic manual
-run status.
-
-The private worker uses a persistent Railway volume and Telos's xAI and
-Perplexity credentials. Telos supplies the account identity to the worker.
-The public client receives a status and schedule, and can read its saved
-topics and opportunities through the same gateway.
-
-### Optional Telos hosting
-
-Set `CAMPAIGN_MCP_RESEARCH_BACKEND=telos` in the MCP process environment
-to use the Telos account's topics, storage, and scheduler. Set
-`CAMPAIGN_MCP_TELOS_API_KEY` privately to an account key with
-`automations:read` and `automations:write`. Use `CAMPAIGN_MCP_TELOS_URL`
-for a different Telos origin. The local worker is for local storage.
-Each backend keeps its own topics and findings.
-
-## Shared Campaign in Galileo, Instinct, and Claude
-
-Connect each client to the same Telos Campaign MCP URL and authorize the
-same Telos account. Galileo uses the **Campaign** connector. Instinct can
-use the remote MCP directly or run `campaign-mcp serve-instinct` with
-`CAMPAIGN_MCP_INSTINCT_MCP_URL` and the path to its token in
-`CAMPAIGN_MCP_INSTINCT_TOKEN_FILE`. For local Claude, register the Telos
-URL as an HTTP MCP connection and complete browser consent. The full
-connection grants `campaign:read`, `campaign:research`, `campaign:preview`,
-and `campaign:ads`. Earlier read-only credentials need renewed consent.
-
-Find drafts with `list_ad_drafts`. Create the proposal with `prepare_ad` or
-save a Reddit copy with `reddit_ads_preview_paused_copy`. Open the returned
-`review_url` in Telos to view the creative and approve its exact revision for
-the selected platforms. Then ask any connected client to create the approved
-paused ad on Google, LinkedIn, or Reddit. Ad-provider write authorization is
-requested separately. The standalone stdio profile uses its local storage.
-
-### Private service
-
-Run `campaign-mcp serve-http` to serve the shared catalog at `/mcp`.
-Set `RAILWAY_VOLUME_MOUNT_PATH` to the persistent volume mount so each
-Telos user has a private Campaign state file.
-Configure `PORT` (default 8000), a random `CAMPAIGN_REPORTING_SERVICE_KEY`
-of at least 32 characters, and `GOOGLE_ADS_DEVELOPER_TOKEN` if required by
-your Google Ads deployment. The Dockerfile provides the same entry point.
-
-Deploy this interface on a private network for a trusted gateway. The gateway
-authenticates end users, verifies access, and sends the service key as a bearer
-credential. When calling a reporting tool, it supplies only that user's required
-provider grants in the `X-Campaign-Grants` header, as URL-safe base64 of a JSON
-object keyed by provider. Each value has `access_token`, `expires_at` (Unix
-seconds), and `scopes` (list of strings). The service uses these values only for
-the current request. Use HTTPS or encrypted private networking and omit the
-credential headers from request logs. The local stdio entry point continues to
-use the local profile.
+Campaign MCP loads optional packages that register a `Plugin` under the
+`campaign_mcp.plugins` entry point group (see `src/campaign_mcp/plugins.py`).
+A plugin can add MCP tools or replace a core tool of the same name, add CLI
+commands and server instructions, or register a hosted sign-in broker with
+`oauth.set_sign_in_broker`. The core never needs one.
 
 ## License
 

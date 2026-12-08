@@ -1,11 +1,18 @@
-## Telos AI application development
+## Campaign MCP development
 
-For AI application programming in this project, use the installed `galileo` skill and any other relevant installed Telos skills. Read the applicable skill references before implementing authentication, model calls, chat, connected context, or AI UI. Prefer an enabled Telos router unless an explicit model has been chosen. Use documented Telos APIs and preserve explicit user choices about technologies and providers.
+Campaign MCP is an open source, local-first MCP server. The public core must run
+entirely on the user's own provider apps and credentials: their LinkedIn, Reddit
+and X developer apps, Google Application Default Credentials, and their own xAI
+and Perplexity keys for research. Do not add hardcoded client IDs, hosted
+endpoints, or vendor-specific services to the core.
 
-Campaign MCP runs locally. The optional Telos sign-in endpoint handles ad consent for Reddit, LinkedIn, and Google Ads. Configure it with `CAMPAIGN_MCP_AUTH_URL`. The provider app credentials live on the Telos backend. Keep the independent provider credential setup available.
+Hosted deployments and vendor integrations belong in separate packages that
+register a `campaign_mcp.plugins` entry point (see `src/campaign_mcp/plugins.py`).
 
+Campaign MCP does not send messages to people. Keep outreach (email, DMs,
+comments or other AI-generated messages) out of scope.
 
 Campaign research defaults to SQLite in the Campaign MCP profile. The local
-worker uses Grok for X and Perplexity for Reddit and news. Opt in to hosted
-Telos research with CAMPAIGN_MCP_RESEARCH_BACKEND=telos. Only hosted research
-uses the user's Telos account credential. Ad consent is independent.
+worker uses Grok for X and Perplexity for Reddit and news.
+
+Run the tests with `uv sync --extra google` and `uv run pytest`.

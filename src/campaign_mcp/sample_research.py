@@ -1,4 +1,4 @@
-"""Synthetic saved topics and search runs for the Telos campaign demo."""
+"""Synthetic saved topics and search runs for the campaign demo."""
 
 from datetime import datetime
 from zoneinfo import ZoneInfo

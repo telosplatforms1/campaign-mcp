@@ -69,3 +69,13 @@ class LinkedInLoginTests(unittest.TestCase):
                 with self.assertRaisesRegex(oauth.SignInError, "denied Advertising API access"):
                     linkedin.login("test-client")
                 self.assertFalse(oauth.credential_path("linkedin").exists())
+
+
+class LinkedInScopeTests(unittest.TestCase):
+    def test_requested_scopes(self):
+        self.assertEqual(linkedin.requested_scopes(), ("r_ads",))
+        self.assertEqual(linkedin.requested_scopes(reporting=True), ("r_ads", "r_ads_reporting"))
+        self.assertEqual(
+            linkedin.requested_scopes(write=True, reporting=True, page_write=True),
+            ("rw_ads", "r_ads_reporting", "w_organization_social"),
+        )

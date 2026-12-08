@@ -6,60 +6,61 @@ from getpass import getpass
 from pathlib import Path
 from typing import get_args
 
-import anyio
 from mcp.server.fastmcp import FastMCP
 
-from .catalog import AD_CREATIVE_CHECK, LANDING_PAGE_GUIDANCE, campaign, register_tools
-from . import drafts, instinct, linkedin, local_research, oauth, reddit, research, summary, x_ads
+from .catalog import AD_CREATIVE_CHECK, LANDING_PAGE_GUIDANCE, campaign, merge_tools, register_tools
+from . import drafts, linkedin, local_research, oauth, reddit, research, summary, x_ads
+from .plugins import load_plugins
 
-server = FastMCP(
-    "Campaign MCP",
-    instructions=(
-        "When the user asks to start or create a campaign, call the campaign tool and follow its workflow in order. "
-        "When someone asks to log in, use connect_ad_accounts to get sign-in links. "
-        "Show the links, let the user authorize each account, then call complete_ad_sign_in. "
-        "Never ask a user to paste app secrets or OAuth tokens in chat. "
-        "For an overall ad performance summary, use ads_summary and show the date range, "
-        "overall totals, a compact table by platform, and any missing accounts. "
-        "When the user asks for sample or test ads data, use sample_ads_summary. In a sample budget recommendation, "
-        "compare cost per qualified signup, paying-customer acquisition cost, and projected ad ROI by campaign. "
-        "Report branded search separately and account for the full budget. Describe LTV-based ROI as projected "
-        "and the sample figures as synthetic. "
-        f"{AD_CREATIVE_CHECK} This applies when using connected platform tools or Ads Manager. "
-        "To make a paused Reddit copy of an existing ad, use reddit_ads_preview_paused_copy "
-        "and use reddit_ads_create_paused_copy only when the user has approved that copy. "
-        "For a shared ad upload, use prepare_ad to save the proposed paused ads. "
-        "Use the host's available tools to prepare proposed image and headline variations. "
-        "Show the advertiser the preview, including the image variations from ad_preview_image. "
-        "Keep shared restrictions such as countries on every platform. "
-        "The advertiser can review and approve the exact preview in the local approve-ad command. "
-        "When asked separately to create the approved ads, use only the approved "
-        "revision and selected platforms. Verify the account, audience, placement and paused state. "
-        f"{LANDING_PAGE_GUIDANCE} "
-        "For a landing page, use get_brand_design with the brand identifier. If the brand has "
-        "no saved design and the user provided a reference website, inspect it with the host's "
-        "browser tools at desktop and mobile sizes and save a DESIGN.md using save_brand_design. "
-        "Record the source URL, observed colors, typography, spacing, layout, components, "
-        "interaction states and uncertainties. If inspection fails, report the limitation "
-        "rather than inventing a design. Preserve the project's DESIGN.md unless the user requests "
-        "an edit. Report any preview limitations. For a reusable example, save the verified page URL "
-        "or absolute local path "
-        "using save_example_landing_page. Publishing is a separate action, only when requested. "
-        "For ad tasks, discover the tools exposed by the platform's connected MCP server "
-        "and use them for the actions they support. For a requested action with no "
-        "available MCP capability, use the host's browser tool in the platform's "
-        "official Ads Manager, if browser access is available and the user allows it. Verify the correct ad "
-        "account and check the current state before retrying an action that may have "
-        "already taken effect. Carry over the user's creative, destination, targeting, "
-        "budget, and requested draft or live status. Follow the same permissions and "
-        "approval requirements through either route. Report what was verified and any "
-        "remaining blocker."
-    ),
+INSTRUCTIONS = (
+    "When the user asks to start or create a campaign, call the campaign tool and follow its workflow in order. "
+    "When someone asks to log in, check the platform's auth status tool. If it is signed out, show the "
+    "terminal login command it returns; the user runs it with their own provider app credentials. "
+    "Never ask a user to paste app secrets or OAuth tokens in chat. "
+    "For an overall ad performance summary, use ads_summary and show the date range, "
+    "overall totals, a compact table by platform, and any missing accounts. "
+    "When the user asks for sample or test ads data, use sample_ads_summary. In a sample budget recommendation, "
+    "compare cost per qualified signup, paying-customer acquisition cost, and projected ad ROI by campaign. "
+    "Report branded search separately and account for the full budget. Describe LTV-based ROI as projected "
+    "and the sample figures as synthetic. "
+    f"{AD_CREATIVE_CHECK} This applies when using connected platform tools or Ads Manager. "
+    "To make a paused Reddit copy of an existing ad, use reddit_ads_preview_paused_copy "
+    "and use reddit_ads_create_paused_copy only when the user has approved that copy. "
+    "For a shared ad upload, use prepare_ad to save the proposed paused ads. "
+    "Use the host's available tools to prepare proposed image and headline variations. "
+    "Show the advertiser the preview, including the image variations from ad_preview_image. "
+    "Keep shared restrictions such as countries on every platform. "
+    "The advertiser can review and approve the exact preview in the local approve-ad command. "
+    "When asked separately to create the approved ads, use only the approved "
+    "revision and selected platforms. Verify the account, audience, placement and paused state. "
+    f"{LANDING_PAGE_GUIDANCE} "
+    "For a landing page, use get_brand_design with the brand identifier. If the brand has "
+    "no saved design and the user provided a reference website, inspect it with the host's "
+    "browser tools at desktop and mobile sizes and save a DESIGN.md using save_brand_design. "
+    "Record the source URL, observed colors, typography, spacing, layout, components, "
+    "interaction states and uncertainties. If inspection fails, report the limitation "
+    "rather than inventing a design. Preserve the project's DESIGN.md unless the user requests "
+    "an edit. Report any preview limitations. For a reusable example, save the verified page URL "
+    "or absolute local path "
+    "using save_example_landing_page. Publishing is a separate action, only when requested. "
+    "For ad tasks, discover the tools exposed by the platform's connected MCP server "
+    "and use them for the actions they support. For a requested action with no "
+    "available MCP capability, use the host's browser tool in the platform's "
+    "official Ads Manager, if browser access is available and the user allows it. Verify the correct ad "
+    "account and check the current state before retrying an action that may have "
+    "already taken effect. Carry over the user's creative, destination, targeting, "
+    "budget, and requested draft or live status. Follow the same permissions and "
+    "approval requirements through either route. Report what was verified and any "
+    "remaining blocker."
 )
 
-
+PLUGINS = load_plugins()
+server = FastMCP(
+    "Campaign MCP",
+    instructions=" ".join([INSTRUCTIONS, *(plugin.instructions for plugin in PLUGINS if plugin.instructions)]),
+)
 server.prompt(title="Start a campaign")(campaign)
-register_tools(server)
+register_tools(server, tools=merge_tools(*(plugin.tools for plugin in PLUGINS)))
 
 
 def main() -> None:
@@ -68,12 +69,13 @@ def main() -> None:
     sign_in = commands.add_parser("login", help="Connect an ads account in the system browser")
     sign_in.add_argument("--client-id")
     sign_in.add_argument("--write", action="store_true", help="Request ads write authorization")
+    sign_in.add_argument("--reporting", action="store_true", help="LinkedIn: also request r_ads_reporting")
+    sign_in.add_argument("--page-write", action="store_true",
+                         help="LinkedIn: also request w_organization_social for Page-owned ad images")
     status = commands.add_parser("status", help="Check ads account access")
     for command in (sign_in, status):
         command.add_argument("--provider", choices=("linkedin", "reddit", "x"), default="linkedin")
     commands.add_parser("serve", help="Run the MCP server over stdio")
-    commands.add_parser("serve-instinct", help="Connect Instinct to the shared Telos Campaign MCP")
-    commands.add_parser("serve-http", help="Run the private shared Campaign service over HTTP")
     summary_parser = commands.add_parser("summary", help="Summarize delivery across connected ad platforms")
     summary_parser.add_argument("--days", type=int, default=7)
     summary_parser.add_argument("--start-date")
@@ -83,27 +85,29 @@ def main() -> None:
     research_now = commands.add_parser("research-now", help="Search the saved local topics now")
     research_now.add_argument("--topic", help="Search only this saved topic")
     commands.add_parser("research-due", help="Search the saved topics that are due")
-    commands.add_parser("instinct-research-due", help="Run due research through the Telos gateway")
     import_image = commands.add_parser("import-ad-image", help="Import a local PNG or JPEG into an ad preview")
     import_image.add_argument("path", type=Path)
     approve = commands.add_parser("approve-ad", help="Review and approve a revision for paused ad creation")
     approve.add_argument("draft_id")
     approve.add_argument("revision")
     approve.add_argument("platforms", nargs="+", choices=get_args(drafts.Platform))
+    plugin_commands = {}
+    for plugin in PLUGINS:
+        for command in plugin.commands:
+            if command.name in commands.choices:
+                continue
+            plugin_parser = commands.add_parser(command.name, help=command.help)
+            if command.configure is not None:
+                command.configure(plugin_parser)
+            plugin_commands[command.name] = command
     args = parser.parse_args()
+
+    if args.command in plugin_commands:
+        plugin_commands[args.command].run(args)
+        return
 
     if args.command == "serve":
         server.run()
-        return
-
-    if args.command == "serve-instinct":
-        anyio.run(instinct.serve_gateway)
-        return
-
-    if args.command == "serve-http":
-        from .reporting_http import serve
-
-        serve()
         return
 
     if args.command == "summary":
@@ -114,17 +118,13 @@ def main() -> None:
         print(json.dumps(result, indent=2))
         return
 
-    if args.command in {"research-worker", "research-now", "research-due", "instinct-research-due"}:
+    if args.command in {"research-worker", "research-now", "research-due"}:
         try:
-            if args.command == "instinct-research-due":
-                instinct.configure()
-            if research.uses_telos():
-                raise research.CampaignResearchError("Telos runs the schedule when its research backend is selected.")
             if args.command == "research-worker":
                 local_research.run_worker()
             else:
                 due_only = args.command != "research-now"
-                options = {"fetch": instinct.fetch_research} if args.command == "instinct-research-due" else {}
+                options = {}
                 if not due_only and args.topic is not None:
                     options["topic"] = research.validate_topic(args.topic)
                 result = local_research.run_search(due_only=due_only, **options)
@@ -166,10 +166,8 @@ def main() -> None:
         sys.exit(0 if result["status"] in {"connected", "no_ad_accounts"} else 1)
 
     if provider is x_ads:
-        if args.client_id and args.client_id != x_ads.PUBLIC_CLIENT_ID:
-            sign_in.error("Standalone X sign-in uses the registered Campaign MCP app.")
         try:
-            result = x_ads.login(write=args.write)
+            result = x_ads.login(args.client_id, write=args.write)
         except (oauth.SignInError, OSError) as error:
             parser.exit(1, f"{error}\n")
         print(result["message"])
@@ -189,7 +187,8 @@ def main() -> None:
                 sign_in.error("set REDDIT_ADS_CLIENT_SECRET or run login in an interactive terminal")
             result = reddit.login(client_id, client_secret, write=args.write)
         else:
-            result = linkedin.login(client_id, write=args.write)
+            result = linkedin.login(client_id, write=args.write, reporting=args.reporting,
+                                    page_write=args.page_write)
         print(result["message"])
     except oauth.SignInError as error:
         parser.exit(1, f"{error}\n")

@@ -32,10 +32,10 @@ class SandboxStorageTests(unittest.TestCase):
 
     def test_workflows_share_one_private_file(self):
         research.set_campaign_research_topic("Model releases")
-        designs.save_brand_design("telos", "# Design guidance")
-        designs.save_example_landing_page("telos", "https://example.org/product")
+        designs.save_brand_design("acme", "# Design guidance")
+        designs.save_example_landing_page("acme", "https://example.org/product")
         with self.assertRaisesRegex(ValueError, "already has DESIGN.md"):
-            designs.save_brand_design("telos", "Replacement")
+            designs.save_brand_design("acme", "Replacement")
         source = self.root / "source.png"
         source.write_bytes(b"\x89PNG\r\n\x1a\n" + b"fixture")
         image_id = drafts.import_image(source)["image_id"]
@@ -44,7 +44,7 @@ class SandboxStorageTests(unittest.TestCase):
             [sys.executable, "-c",
              "from campaign_mcp import designs, research; "
              "print(research.get_campaign_research_topic()['topic']); "
-             "print(designs.get_brand_design('telos')['content'])"],
+             "print(designs.get_brand_design('acme')['content'])"],
             check=True, capture_output=True, text=True,
         )
         self.assertEqual(result.stdout.splitlines(), ["Model releases", "# Design guidance"])
@@ -55,15 +55,15 @@ class SandboxStorageTests(unittest.TestCase):
 
         with patch.dict(os.environ, {"CAMPAIGN_MCP_SANDBOX_FILE": str(self.root / "second-user" / self.file.name)}):
             self.assertIsNone(research.get_campaign_research_topic()["topic"])
-            self.assertFalse(designs.get_brand_design("telos")["exists"])
+            self.assertFalse(designs.get_brand_design("acme")["exists"])
 
     def test_concurrent_reference_writes_preserve_both_updates(self):
         with ThreadPoolExecutor(max_workers=2) as executor:
-            design = executor.submit(designs.save_brand_design, "telos", "# Design guidance")
-            page = executor.submit(designs.save_example_landing_page, "telos", "https://example.org/product")
+            design = executor.submit(designs.save_brand_design, "acme", "# Design guidance")
+            page = executor.submit(designs.save_example_landing_page, "acme", "https://example.org/product")
             design.result()
             page.result()
-        brand = designs.get_brand_design("telos")
+        brand = designs.get_brand_design("acme")
         self.assertEqual(brand["content"], "# Design guidance")
         self.assertEqual(brand["example_landing_page"], "https://example.org/product")
 

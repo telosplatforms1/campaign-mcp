@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 import httpx
 
-from campaign_mcp import google, linkedin_ads, oauth, shared_auth
+from campaign_mcp import google, linkedin, linkedin_ads, oauth
 
 
 class AdsReportingTests(unittest.TestCase):
@@ -54,9 +54,9 @@ class AdsReportingTests(unittest.TestCase):
 
         self.use_transport(reply)
         grant = self.enterContext(patch.object(oauth, "load_grant", return_value=oauth.Grant("test-token", 0)))
-        with self.assertRaisesRegex(linkedin_ads.LinkedInAdsError, "linkedin_reporting=true"):
+        with self.assertRaisesRegex(linkedin_ads.LinkedInAdsError, "--reporting"):
             linkedin_ads.get_performance("123", "2026-11-01", "2026-11-30")
-        grant.return_value = oauth.Grant("test-token", 0, (shared_auth.LINKEDIN_REPORTING_SCOPE,))
+        grant.return_value = oauth.Grant("test-token", 0, (linkedin.REPORTING_SCOPE,))
         report = linkedin_ads.get_performance("123", "2026-11-01", "2026-11-30", "CREATIVE", daily=True)
         self.assertEqual(report["currency"], "CAD")
         self.assertEqual(report["data"][0]["performance"]["ecpm"], 10)

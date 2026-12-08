@@ -1,4 +1,4 @@
-"""Execute a hosted ad provider action from the approved draft."""
+"""Execute an ad provider action from the approved draft."""
 
 from typing import Literal
 
@@ -11,14 +11,14 @@ def create_approved_ad(draft_id: str, revision: str, provider: AdProvider) -> di
     """Create the exact approved ad on the selected provider, with delivery paused.
 
     Call only when the advertiser separately requests creation after approving
-    the draft in Telos. For LinkedIn, the preview must explicitly include
+    the exact revision (locally with campaign-mcp approve-ad, or in the host's review). For LinkedIn, the preview must explicitly include
     extra_creative.submit_for_review=true to submit a creative for review under
     the paused campaign. For Reddit, use the saved preview of an existing ad copy.
     """
     with drafts.change_hosted_draft():
         draft = drafts.get_preview(draft_id)
         if revision != draft["revision"] or provider not in draft["approved_platforms"]:
-            raise drafts.DraftError("Approve this exact ad preview in Telos before creating it.")
+            raise drafts.DraftError("Approve this exact ad preview before creating it.")
         variant = draft["preview"]["platforms"][provider]
         if provider == "google":
             return google.create_paused_ad(draft_id, revision, validate_only=False)

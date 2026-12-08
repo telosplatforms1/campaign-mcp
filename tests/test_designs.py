@@ -15,14 +15,14 @@ class DesignLibraryTests(unittest.TestCase):
         self.enterContext(patch.dict(os.environ, {"XDG_CONFIG_HOME": str(self.root)}))
 
     def test_save_and_reuse_without_overwriting(self):
-        self.assertFalse(designs.get_brand_design("telos")["exists"])
-        content = "# Telos\nSource: https://telosplatforms.com/\n"
-        saved = designs.save_brand_design("Telos", content)
+        self.assertFalse(designs.get_brand_design("acme")["exists"])
+        content = "# Acme\nSource: https://example.com/\n"
+        saved = designs.save_brand_design("Acme", content)
         self.assertEqual(Path(saved["path"]).read_text(), content)
-        self.assertEqual(designs.get_brand_design("telos")["content"], content)
+        self.assertEqual(designs.get_brand_design("acme")["content"], content)
         with self.assertRaises(ValueError):
-            designs.save_brand_design("telos", "replacement")
-        self.assertEqual(designs.get_brand_design("telos")["content"], content)
+            designs.save_brand_design("acme", "replacement")
+        self.assertEqual(designs.get_brand_design("acme")["content"], content)
 
     def test_landing_page_skill_is_verified_and_reused(self):
         archive = self.root / "fixture.zip"
@@ -49,26 +49,26 @@ class DesignLibraryTests(unittest.TestCase):
         self.assertFalse(list(self.root.rglob("hooks.json")))
 
     def test_brand_cannot_escape_library(self):
-        for brand in ("../telos", "/tmp/x", ".", ""):
+        for brand in ("../acme", "/tmp/x", ".", ""):
             with self.subTest(brand=brand), self.assertRaises(ValueError):
                 designs.get_brand_design(brand)
 
     def test_design_and_example_can_be_registered_independently(self):
-        self.assertNotIn("example_landing_page", designs.get_brand_design("telos"))
+        self.assertNotIn("example_landing_page", designs.get_brand_design("acme"))
         page = "https://example.com/campaign"
-        designs.save_example_landing_page("Telos", page)
+        designs.save_example_landing_page("Acme", page)
         self.assertEqual(
-            designs.get_brand_design("telos"),
-            {"brand": "telos", "exists": False, "example_landing_page": page},
+            designs.get_brand_design("acme"),
+            {"brand": "acme", "exists": False, "example_landing_page": page},
         )
-        designs.save_brand_design("telos", "# Telos")
-        references = designs.get_brand_design("telos")
+        designs.save_brand_design("acme", "# Acme")
+        references = designs.get_brand_design("acme")
         self.assertTrue(references["exists"])
         self.assertEqual(references["example_landing_page"], page)
         self.assertNotIn("example_landing_page", designs.get_brand_design("another-brand"))
         with self.assertRaises(ValueError):
-            designs.save_example_landing_page("telos", "https://example.com/replacement")
-        self.assertEqual(designs.get_brand_design("telos")["example_landing_page"], page)
+            designs.save_example_landing_page("acme", "https://example.com/replacement")
+        self.assertEqual(designs.get_brand_design("acme")["example_landing_page"], page)
 
 
 if __name__ == "__main__":

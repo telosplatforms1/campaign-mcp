@@ -10,8 +10,9 @@ from anyio import to_thread
 from mcp.server.fastmcp import Image
 from mcp.types import ToolAnnotations
 
-from . import ad_creation, connections, designs, drafts, google, linkedin, linkedin_ads, managed, reddit, research, sample_ads, summary, x_ads
+from . import ad_creation, designs, drafts, google, linkedin, linkedin_ads, reddit, research, sample_ads, summary, x_ads
 
+MANAGED_META = "campaignManaged"
 CONNECTION_META = "campaignConnection"
 DRAFT_META = "campaignDraft"
 WRITE_META = "campaignWrite"
@@ -83,12 +84,6 @@ def campaign(topic: str = "") -> str:
 
 
 
-async def complete_ad_sign_in(platforms: list[connections.Provider] | None = None):
-    """Finish sign-ins after the user approves the links and verify account access."""
-    import anyio
-    return await anyio.to_thread.run_sync(connections.complete_ad_sign_in, platforms)
-
-
 async def x_ads_auth_status() -> dict[str, str]:
     """Check the authorized X Ads MCP connection."""
     import anyio
@@ -132,8 +127,6 @@ CONNECT = ToolAnnotations(destructiveHint=False, openWorldHint=True)
 
 TOOLS = (
     Tool(campaign, START_CAMPAIGN, access="managed"),
-    Tool(connections.connect_ad_accounts, CONNECT, access="connection", connection_action="begin"),
-    Tool(complete_ad_sign_in, CONNECT, access="connection", connection_action="status"),
     Tool(x_ads_auth_status, READ_RESEARCH, access="report", provider="x"),
     Tool(linkedin_auth_status, READ_RESEARCH, access="report", provider="linkedin"),
     Tool(reddit_ads_auth_status, READ_RESEARCH, access="report", provider="reddit"),
@@ -172,9 +165,9 @@ TOOLS = (
          description=f"{getdoc(google.create_paused_ad)}\n\n{AD_CREATIVE_CHECK}"),
     Tool(linkedin_ads.create_paused_ad, CONNECT, "linkedin_ads_create_paused_ad",
          description=f"{getdoc(linkedin_ads.create_paused_ad)}\n\n{AD_CREATIVE_CHECK}"),
-    Tool(managed.setup_campaign, ToolAnnotations(destructiveHint=False, idempotentHint=True, openWorldHint=False),
+    Tool(research.setup_campaign, ToolAnnotations(destructiveHint=False, idempotentHint=True, openWorldHint=False),
          access="managed"),
-    Tool(managed.run_campaign_research_now, CONNECT, access="managed"),
+    Tool(research.run_campaign_research_now, CONNECT, access="managed"),
     Tool(research.set_campaign_research_topic, SAVE_RESEARCH, access="managed"),
     Tool(research.get_campaign_research_topic, READ_RESEARCH, access="managed"),
     Tool(research.list_campaign_opportunities, READ_RESEARCH, access="managed"),
@@ -189,8 +182,23 @@ def _threaded(function):
     return run
 
 
-def register_tools(server, *, hosted: bool = False, state_enabled: bool = False, demo_enabled: bool = False):
-    for tool in TOOLS:
+def tool_name(tool: Tool) -> str:
+    return tool.name or tool.function.__name__
+
+
+def merge_tools(*extensions: tuple[Tool, ...]) -> tuple[Tool, ...]:
+    """Return the core catalog with extension tools added, replacing core tools of the same name."""
+    merged = {tool_name(tool): tool for tool in TOOLS}
+    for tools in extensions:
+        merged.update({tool_name(tool): tool for tool in tools})
+    return tuple(merged.values())
+
+
+def register_tools(
+    server, *, hosted: bool = False, state_enabled: bool = False, demo_enabled: bool = False,
+    tools: tuple[Tool, ...] = TOOLS,
+):
+    for tool in tools:
         if hosted and (
             tool.access == "local"
             or (tool.access in {"managed", "draft", "write"} and not state_enabled)
@@ -201,7 +209,7 @@ def register_tools(server, *, hosted: bool = False, state_enabled: bool = False,
         if tool.access == "report":
             meta = {"reportingProvider": tool.provider}
         elif tool.access == "managed" or (tool.access == "demo" and hosted):
-            meta = {managed.META: True}
+            meta = {MANAGED_META: True}
         elif tool.access == "connection":
             meta = {CONNECTION_META: tool.connection_action}
         elif tool.access == "draft":

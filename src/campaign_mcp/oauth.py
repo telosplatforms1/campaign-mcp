@@ -28,6 +28,33 @@ class Grant:
     scopes: tuple[str, ...] = ()
     refresh_token: str | None = field(default=None, repr=False)
     issuer: str | None = None
+    client_id: str | None = None
+
+
+@dataclass(frozen=True)
+class SignInBroker:
+    """A hosted sign-in service that issues grants on behalf of its own provider apps.
+
+    The public core never configures one. An installed plugin can register a
+    broker so grants it issued (marked with an issuer) can be refreshed.
+    """
+
+    refresh: Callable[[str, "Grant"], "Grant"]
+    signed_out_message: str
+    # Lets an installed broker stay inactive until its own configuration is present.
+    enabled: Callable[[], bool] = lambda: True
+
+
+_broker: SignInBroker | None = None
+
+
+def set_sign_in_broker(broker: SignInBroker | None) -> None:
+    global _broker
+    _broker = broker
+
+
+def sign_in_broker() -> SignInBroker | None:
+    return _broker if _broker is not None and _broker.enabled() else None
 
 
 def credential_path(provider: str) -> Path:
@@ -60,7 +87,7 @@ def save_private_json(path: Path, values: dict) -> None:
 def save_grant(provider: str, grant: Grant) -> None:
     save_private_json(credential_path(provider), {
         "access_token": grant.access_token, "expires_at": grant.expires_at, "scopes": grant.scopes,
-        "refresh_token": grant.refresh_token, "issuer": grant.issuer,
+        "refresh_token": grant.refresh_token, "issuer": grant.issuer, "client_id": grant.client_id,
     })
 
 
@@ -78,15 +105,13 @@ def _read_grant(provider: str, login_command: str) -> Grant:
             raise ValueError
         grant = Grant(
             stored["access_token"], float(stored["expires_at"]), tuple(scopes),
-            stored.get("refresh_token"), stored.get("issuer"),
+            stored.get("refresh_token"), stored.get("issuer"), stored.get("client_id"),
         )
         if not isinstance(grant.access_token, str) or not grant.access_token or not math.isfinite(grant.expires_at):
             raise ValueError
     except FileNotFoundError:
-        message = (
-            "Request a sign-in link in your chat using connect_ad_accounts."
-            if os.environ.get("CAMPAIGN_MCP_AUTH_URL") else f"Run {login_command} in your terminal."
-        )
+        broker = sign_in_broker()
+        message = broker.signed_out_message if broker else f"Run {login_command} in your terminal."
         raise GrantUnavailable("signed_out", message) from None
     except (OSError, KeyError, TypeError, ValueError, OverflowError):
         raise GrantUnavailable("credentials_unreadable", f"Run {login_command} again.") from None
@@ -109,8 +134,7 @@ def load_grant(provider: str, login_command: str) -> Grant:
             if grant.expires_at > time.time() + 30:
                 return grant
             if grant.issuer:
-                from .connections import refresh_grant
-                return refresh_grant(provider, grant)
+                return _broker_refresh(provider, grant)
             from .x_ads import refresh
             try:
                 updated = refresh(grant)
@@ -120,11 +144,16 @@ def load_grant(provider: str, login_command: str) -> Grant:
             return updated
     if grant.expires_at <= time.time():
         if grant.issuer and grant.refresh_token:
-            from .connections import refresh_grant
-            return refresh_grant(provider, grant)
+            return _broker_refresh(provider, grant)
         message = "Request a new sign-in link in your chat." if grant.issuer else f"Run {login_command} again."
         raise GrantUnavailable("expired", message)
     return grant
+
+
+def _broker_refresh(provider: str, grant: Grant) -> Grant:
+    if (broker := sign_in_broker()) is None:
+        raise GrantUnavailable("expired", "The sign-in service that issued this grant is not installed. Sign in again.")
+    return broker.refresh(provider, grant)
 
 
 def connection_status(

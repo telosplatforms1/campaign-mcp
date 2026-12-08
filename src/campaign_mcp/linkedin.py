@@ -10,10 +10,22 @@ TOKEN_URL = "https://www.linkedin.com/oauth/v2/accessToken"
 API = "https://api.linkedin.com/rest"
 ACCOUNT_USERS_URL = f"{API}/adAccountUsers"
 API_VERSION = "202611"
+REPORTING_SCOPE = "r_ads_reporting"
+PAGE_WRITE_SCOPE = "w_organization_social"
+LOGIN = "campaign-mcp login --provider linkedin"
+
+
+def requested_scopes(*, write: bool = False, reporting: bool = False, page_write: bool = False) -> tuple[str, ...]:
+    scopes = ["rw_ads" if write or page_write else "r_ads"]
+    if reporting:
+        scopes.append(REPORTING_SCOPE)
+    if page_write:
+        scopes.append(PAGE_WRITE_SCOPE)
+    return tuple(scopes)
 
 
 def connection_status() -> dict[str, str]:
-    return oauth.connection_status("linkedin", "campaign-mcp login", check_access)
+    return oauth.connection_status("linkedin", LOGIN, check_access)
 
 
 def check_access(grant: oauth.Grant) -> dict[str, str]:
@@ -49,22 +61,25 @@ def check_access(grant: oauth.Grant) -> dict[str, str]:
     return {"status": "connected", "message": "LinkedIn Advertising API access verified."}
 
 
-def await_authorization(client_id: str, verifier: str, *, write: bool = False) -> tuple[str, str]:
+def await_authorization(client_id: str, verifier: str, *, scopes: tuple[str, ...] = ("r_ads",)) -> tuple[str, str]:
     challenge = oauth.pkce_challenge(verifier)
     return oauth.await_authorization(
         AUTHORIZE_URL,
         {
             "client_id": client_id,
-            "scope": "rw_ads" if write else "r_ads",
+            "scope": " ".join(scopes),
             "code_challenge": challenge,
             "code_challenge_method": "S256",
         },
     )
 
 
-def login(client_id: str, *, write: bool = False) -> dict[str, str]:
+def login(
+    client_id: str, *, write: bool = False, reporting: bool = False, page_write: bool = False,
+) -> dict[str, str]:
+    scopes = requested_scopes(write=write, reporting=reporting, page_write=page_write)
     verifier = secrets.token_urlsafe(64)
-    code, redirect_uri = await_authorization(client_id, verifier, write=write)
+    code, redirect_uri = await_authorization(client_id, verifier, scopes=scopes)
     grant = oauth.exchange_code(
         TOKEN_URL,
         {
@@ -76,11 +91,11 @@ def login(client_id: str, *, write: bool = False) -> dict[str, str]:
         },
         platform="LinkedIn",
     )
-    if write:
-        if grant.scopes and "rw_ads" not in grant.scopes:
-            raise oauth.SignInError("LinkedIn did not grant rw_ads.")
-        # An omitted scope means the OAuth grant matches the requested scope.
-        grant = replace(grant, scopes=grant.scopes or ("rw_ads",))
+    if grant.scopes and not set(scopes).issubset(grant.scopes):
+        missing = ", ".join(scope for scope in scopes if scope not in grant.scopes)
+        raise oauth.SignInError(f"LinkedIn did not grant {missing}.")
+    # An omitted scope means the OAuth grant matches the requested scope.
+    grant = replace(grant, scopes=grant.scopes or scopes)
     status = check_access(grant)
     if status["status"] not in {"connected", "no_ad_accounts"}:
         raise oauth.SignInError(status["message"])
