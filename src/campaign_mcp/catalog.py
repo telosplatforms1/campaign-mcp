@@ -10,7 +10,7 @@ from anyio import to_thread
 from mcp.server.fastmcp import Image
 from mcp.types import ToolAnnotations
 
-from . import ad_creation, connections, designs, drafts, google, linkedin, linkedin_ads, managed, reddit, research, sample_ads, summary, x_ads
+from . import ad_creation, connections, designs, drafts, ga4, google, linkedin, linkedin_ads, managed, posthog, reddit, research, sample_ads, summary, x_ads
 
 CONNECTION_META = "campaignConnection"
 DRAFT_META = "campaignDraft"
@@ -150,6 +150,12 @@ TOOLS = (
     Tool(reddit.preview_paused_copy, READ_PROVIDER, "reddit_ads_preview_paused_copy", "report", "reddit"),
     Tool(reddit.get_performance, READ_PROVIDER, "reddit_ads_get_performance", "report", "reddit"),
     Tool(summary.ads_summary, READ_PROVIDER, access="report"),
+    Tool(ga4.connection_status, READ_PROVIDER, "ga4_auth_status"),
+    Tool(ga4.list_properties, READ_PROVIDER, "ga4_list_properties"),
+    Tool(ga4.run_report, READ_PROVIDER, "ga4_run_report"),
+    Tool(posthog.connection_status, READ_PROVIDER, "posthog_auth_status"),
+    Tool(posthog.query, READ_PROVIDER, "posthog_query"),
+    Tool(posthog.get_event_trends, READ_PROVIDER, "posthog_get_event_trends"),
     Tool(sample_ads.sample_ads_summary, READ_LOCAL, access="demo"),
     Tool(ad_preview_image, READ_LOCAL, access="draft"),
     Tool(drafts.list_ad_drafts, READ_LOCAL, access="draft"),

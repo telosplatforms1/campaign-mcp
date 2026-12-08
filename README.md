@@ -451,6 +451,54 @@ the current request. Use HTTPS or encrypted private networking and omit the
 credential headers from request logs. The local stdio entry point continues to
 use the local profile.
 
+## Read product analytics (GA4 and PostHog)
+
+Campaign MCP reads your own analytics so ad results can be tied to what users
+do in the product. These tools are read-only and run locally with credentials
+you already have.
+
+**Google Analytics 4.** Install with the google extra and sign in with
+Application Default Credentials that include the read-only Analytics scope:
+
+```sh
+gcloud auth application-default login \
+  --scopes=https://www.googleapis.com/auth/analytics.readonly,https://www.googleapis.com/auth/cloud-platform
+uv run campaign-mcp status --provider ga4
+```
+
+A service account key in `GOOGLE_APPLICATION_CREDENTIALS` with Viewer access to
+the property also works. Tools: `ga4_auth_status`, `ga4_list_properties` and
+`ga4_run_report` (any GA4 metrics and dimensions for a date range).
+
+**PostHog.** Create a personal API key with only the **Query Read** permission
+and set:
+
+```sh
+export POSTHOG_PERSONAL_API_KEY=phx_...
+export POSTHOG_PROJECT_ID=12345
+export POSTHOG_HOST=https://us.posthog.com   # or https://eu.posthog.com
+uv run campaign-mcp status --provider posthog
+```
+
+Tools: `posthog_auth_status`, `posthog_get_event_trends` (daily events and
+unique users for events such as `$pageview` or your signup event) and
+`posthog_query` (a single HogQL `SELECT`).
+
+## No outreach
+
+Campaign MCP covers ads, spend, analytics, research, creative and landing
+pages. It never sends emails, DMs, comments or other messages to people. See
+[NO_OUTREACH.md](NO_OUTREACH.md); CI fails if sending code is added.
+
+## Development
+
+```sh
+uv sync --extra google --group dev
+uv run pytest
+```
+
+GitHub Actions runs the same tests on Python 3.11, 3.12 and 3.13.
+
 ## License
 
 Campaign MCP is released under the [MIT License](LICENSE).
