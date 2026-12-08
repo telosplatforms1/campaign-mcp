@@ -1,4 +1,4 @@
-"""Synthetic Telos campaign data for the local demo."""
+"""Synthetic campaign data for a fictional advertiser, used by the local demo."""
 
 from typing import Any
 
@@ -7,7 +7,7 @@ from .sample_research import sample_research
 
 
 def sample_ads_summary() -> dict[str, Any]:
-    """Return synthetic Telos ads and research for a demo or budget-planning dry run.
+    """Return synthetic ads and research for a demo or budget-planning dry run.
 
     Call this when the user says “start a demo” or asks for sample Campaign data.
     During that conversation's demo, use this data for ad reports, saved research
@@ -21,7 +21,7 @@ def sample_ads_summary() -> dict[str, Any]:
     when planning new-customer acquisition.
     """
     campaigns = [
-        _campaign("google", "Telos brand search", "brand_search", 650, 8_000, 640, 38, 21,
+        _campaign("google", "Acme brand search", "brand_search", 650, 8_000, 640, 38, 21,
                   paying_customers=8, ltv=180),
         _campaign("google", "High-intent inference API search", "prospecting", 1_650, 20_000, 900, 31, 17,
                   paying_customers=7, ltv=310),
@@ -45,7 +45,7 @@ def sample_ads_summary() -> dict[str, Any]:
     )
     return {
         "source": "synthetic",
-        "advertiser": "Telos",
+        "advertiser": "Acme Inference (fictional)",
         "product": "Inference API",
         "countries": ["US", "CA"],
         "audience": "Developers and AI infrastructure teams",

@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "campaign-mcp"
 version = "0.1.0"
-description = "Local MCP server for checking LinkedIn Ads and Reddit Ads connections"
+description = "Local MCP server for running ad campaigns with your own Google, LinkedIn, Reddit and X Ads credentials"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
@@ -20,3 +20,6 @@ google = ["google-auth[requests]>=2.43,<3"]
 
 [project.scripts]
 campaign-mcp = "campaign_mcp.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8", "anyio>=4"]

@@ -15,18 +15,18 @@ class GooglePausedAdTests(unittest.TestCase):
         image.write_bytes(b"\x89PNG\r\n\x1a\n")
         image_id = drafts.import_image(image)["image_id"]
         creative = {
-            "business_name": "Telos", "long_headline": "17.5% off MiniMax M4 with Telos",
+            "business_name": "Acme", "long_headline": "17.5% off inference with Acme",
             "landscape_image_id": image_id, "square_image_id": image_id,
         }
         brief = drafts.AdBrief(
-            image_id=image_id, headline="17.5% off MiniMax M4",
-            description="Save up to 80% on your AI infrastructure with Telos",
-            destination_url="https://telosplatforms.com/products/minimax-m4",
+            image_id=image_id, headline="17.5% off Inference API",
+            description="Save up to 80% on your AI infrastructure with Acme",
+            destination_url="https://example.com/products/inference-api",
             countries=["US", "CA"], audience="US and Canada only",
         )
         variant = drafts.AdVariant(
-            account_id="1234567890", account_name="Telos", format=google.DISPLAY,
-            placement=drafts.AdPlacement(action="new_campaign", campaign_name="MiniMax M4",
+            account_id="1234567890", account_name="Acme", format=google.DISPLAY,
+            placement=drafts.AdPlacement(action="new_campaign", campaign_name="Inference API",
                                          group_name="US and Canada", budget="CAD 10/day"),
             audience=google.AUDIENCE, extra_creative=creative,
         )

@@ -8,7 +8,7 @@ from urllib.parse import quote, urlsplit
 
 import httpx
 
-from . import credential_context, drafts, linkedin, oauth, reporting, shared_auth
+from . import credential_context, drafts, linkedin, oauth, reporting
 
 LOCATIONS = "urn:li:adTargetingFacet:locations"
 LOCALES = "urn:li:adTargetingFacet:interfaceLocales"
@@ -78,7 +78,7 @@ def list_inventory(
     for ads and servingStatuses for campaigns. Inventory includes objects
     with no recent impressions.
     """
-    grant = oauth.load_grant("linkedin", "connect_ad_accounts")
+    grant = oauth.load_grant("linkedin", linkedin.LOGIN)
     with httpx.Client(headers=_headers(grant), timeout=30) as client:
         if level == "account":
             rows = list(_find(client, "adAccounts", "q=search"))
@@ -110,9 +110,9 @@ def get_performance(
     """
     account = _numeric_id(account_id)
     start, end = reporting.date_range(start_date, end_date)
-    grant = oauth.load_grant("linkedin", "connect_ad_accounts")
-    if shared_auth.LINKEDIN_REPORTING_SCOPE not in grant.scopes:
-        raise LinkedInAdsError("Reconnect LinkedIn using connect_ad_accounts with linkedin_reporting=true and approve reporting access.")
+    grant = oauth.load_grant("linkedin", linkedin.LOGIN)
+    if linkedin.REPORTING_SCOPE not in grant.scopes:
+        raise LinkedInAdsError(f"Sign in to LinkedIn again with {linkedin.LOGIN} --reporting and approve reporting access.")
 
     selected = fields if fields is not None else [
         "costInLocalCurrency", "impressions", "clicks", "landingPageClicks", "externalWebsiteConversions",

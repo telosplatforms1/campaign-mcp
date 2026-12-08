@@ -103,7 +103,7 @@ def _topic_info(row):
 
 
 def _info(rows, topic=None):
-    storage = {"storage": "telos"} if managed_file() else {"storage": "local", "database_path": str(_path())}
+    storage = {"storage": "hosted"} if managed_file() else {"storage": "local", "database_path": str(_path())}
     topics = [_topic_info(row) for row in rows]
     selected = next((item for item in topics if item["topic"] == topic), None)
     if selected is None and len(topics) == 1:

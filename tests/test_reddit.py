@@ -92,11 +92,11 @@ class RedditCopyTests(unittest.TestCase):
         self.enterContext(patch.dict(os.environ, {"XDG_CONFIG_HOME": self.config}))
         self.enterContext(patch.object(oauth, "load_grant", return_value=oauth.Grant("test-token", 0, ("adsread", "adsedit"))))
         self.ad = {"id": "source", "ad_account_id": "a2_test", "ad_group_id": "group", "campaign_id": "campaign",
-                   "name": "MiniMax", "post_id": "t3_post", "configured_status": "ACTIVE", "click_url": None}
+                   "name": "Inference", "post_id": "t3_post", "configured_status": "ACTIVE", "click_url": None}
         self.group = {"id": "group", "name": "Audience", "ad_account_id": "a2_test", "campaign_id": "campaign",
                       "configured_status": "ACTIVE", "targeting": {"geolocations": ["US", "CA"], "expand_targeting": False}}
         self.post = {"id": "t3_post", "creative": {"type": "TEXT", "headline": "17.5% off", "body": "Pricing link and original inline artwork"}}
-        self.campaign = {"id": "campaign", "name": "MiniMax", "ad_account_id": "a2_test", "configured_status": "ACTIVE",
+        self.campaign = {"id": "campaign", "name": "Inference", "ad_account_id": "a2_test", "configured_status": "ACTIVE",
                          "objective": "CLICKS", "goal_type": "DAILY_SPEND", "goal_value": 10_000_000}
         self.new_ad = None
         self.attempts = 0
@@ -112,7 +112,7 @@ class RedditCopyTests(unittest.TestCase):
             self.assertEqual(path, "/ad_accounts/a2_test/ads")
             self.attempts += 1
             payload = json.loads(request.content)["data"]
-            self.assertEqual(payload, {"name": "MiniMax paused", "post_id": "t3_post", "ad_group_id": "group",
+            self.assertEqual(payload, {"name": "Inference paused", "post_id": "t3_post", "ad_group_id": "group",
                                        "configured_status": "PAUSED"})
             self.new_ad = {**self.ad, **payload, "id": "copy"}
             if self.timeout:
@@ -126,10 +126,10 @@ class RedditCopyTests(unittest.TestCase):
         return httpx.Response(200, json={"data": resources[path]})
 
     def preview(self):
-        return reddit.preview_paused_copy("a2_test", "source", "MiniMax paused")
+        return reddit.preview_paused_copy("a2_test", "source", "Inference paused")
 
     def create(self, preview):
-        return reddit.create_paused_copy("a2_test", "source", "MiniMax paused", preview["revision"])
+        return reddit.create_paused_copy("a2_test", "source", "Inference paused", preview["revision"])
 
     def test_paused_copy_is_verified_and_reused(self):
         preview = self.preview()

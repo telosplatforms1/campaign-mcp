@@ -22,9 +22,9 @@ class AdPreviewTests(unittest.TestCase):
         source.unlink()
         self.brief = drafts.AdBrief(
             image_id=self.image_id,
-            headline="17.5% off MiniMax M4",
-            description="Save up to 80% on your AI infrastructure with Telos",
-            destination_url="https://telosplatforms.com/products/minimax-m4",
+            headline="17.5% off Inference API",
+            description="Save up to 80% on your AI infrastructure with Acme",
+            destination_url="https://example.com/products/inference-api",
             countries=["US", "CA"],
             audience="AI developers",
         )
@@ -52,7 +52,7 @@ class AdPreviewTests(unittest.TestCase):
         with self.assertRaises(drafts.DraftError):
             drafts.prepare_ad(self.brief, variants, draft_id, original_revision)
 
-        self.brief.destination_url = drafts.HttpUrl("https://telosplatforms.com/products/minimax-m4?utm_source=ads")
+        self.brief.destination_url = drafts.HttpUrl("https://example.com/products/inference-api?utm_source=ads")
         changed = drafts.prepare_ad(self.brief, variants, draft_id, changed["revision"])
         self.assertEqual(changed["approved_platforms"], [])
         for variant in changed["preview"]["platforms"].values():
