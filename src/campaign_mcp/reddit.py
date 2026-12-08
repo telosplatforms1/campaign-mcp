@@ -42,12 +42,13 @@ def _request(
     report_query: dict[str, Any] | None = None,
     *,
     mutation: bool = False,
+    method: str = "POST",
 ) -> dict[str, Any]:
     try:
         if report_query is None:
             response = client.get(url)
         else:
-            response = client.post(url, json={"data": report_query})
+            response = client.request(method, url, json={"data": report_query})
     except httpx.RequestError:
         if mutation:
             raise RedditAdsError("outcome_unknown", "Reddit did not confirm the write. Check for the ad before retrying.") from None
@@ -66,7 +67,7 @@ def _request(
         if mutation:
             if response.status_code == 408 or response.status_code >= 500:
                 raise RedditAdsError("outcome_unknown", f"Reddit did not confirm the write (HTTP {response.status_code}).")
-            raise RedditAdsError("write_rejected", f"Reddit rejected the ad creation (HTTP {response.status_code}).")
+            raise RedditAdsError("write_rejected", f"Reddit rejected the write (HTTP {response.status_code}).")
         raise RedditAdsError("api_error", f"Reddit Ads returned HTTP {response.status_code}.")
 
     try:

@@ -10,7 +10,7 @@ from anyio import to_thread
 from mcp.server.fastmcp import Image
 from mcp.types import ToolAnnotations
 
-from . import ad_creation, connections, designs, drafts, google, linkedin, linkedin_ads, managed, reddit, research, sample_ads, summary, x_ads
+from . import ad_creation, connections, designs, drafts, google, linkedin, linkedin_ads, managed, reddit, research, sample_ads, spend, summary, x_ads
 
 CONNECTION_META = "campaignConnection"
 DRAFT_META = "campaignDraft"
@@ -172,6 +172,12 @@ TOOLS = (
          description=f"{getdoc(google.create_paused_ad)}\n\n{AD_CREATIVE_CHECK}"),
     Tool(linkedin_ads.create_paused_ad, CONNECT, "linkedin_ads_create_paused_ad",
          description=f"{getdoc(linkedin_ads.create_paused_ad)}\n\n{AD_CREATIVE_CHECK}"),
+    # Spend changes stay local: approval happens in the advertiser's own terminal.
+    Tool(spend.get_spend_state, READ_PROVIDER),
+    Tool(spend.prepare_spend_change, SAVE_STATE),
+    Tool(spend.get_spend_change, READ_LOCAL),
+    Tool(spend.list_spend_changes, READ_LOCAL),
+    Tool(spend.apply_spend_change, ToolAnnotations(destructiveHint=True, idempotentHint=True, openWorldHint=True)),
     Tool(managed.setup_campaign, ToolAnnotations(destructiveHint=False, idempotentHint=True, openWorldHint=False),
          access="managed"),
     Tool(managed.run_campaign_research_now, CONNECT, access="managed"),

@@ -292,6 +292,34 @@ and ad paused in one Google Ads API request. It reads back the three statuses,
 the approved location settings and the destination. Retry with the same
 preview after a connection failure to check the existing campaign first.
 
+## Change budgets, pause or resume campaigns
+
+Campaign MCP can set a daily budget, pause, or resume a Google Ads campaign,
+a LinkedIn campaign, or a Reddit campaign or ad group. Each change needs the
+advertiser's approval in their own terminal, the same way as ad creation.
+
+1. `get_spend_state` reads the current status and daily budget.
+2. `prepare_spend_change` saves a proposal such as `set_daily_budget` with
+   `USD 25/day`, `pause`, or `resume`. It writes nothing to the ad platform and
+   returns the before and after values with an approval command.
+3. The advertiser reviews and approves that exact revision:
+
+   ```sh
+   campaign-mcp approve-spend CHANGE_ID REVISION
+   ```
+
+4. `apply_spend_change` writes the change and reads it back to verify it.
+
+The change is refused if the live value moved after the proposal was prepared.
+Calling `apply_spend_change` again after a lost response verifies the change
+without writing twice. Budgets use the account currency. Google refuses
+shared budgets. Reddit campaigns without campaign budget optimization keep
+budgets on their ad groups, so pass `level="ad_group"` for those. Writes need
+the provider's write authorization: Google Ads credentials with write access,
+`campaign-mcp login --provider linkedin --write` (rw_ads), or
+`campaign-mcp login --provider reddit --write` (adsedit). `list_spend_changes`
+shows past proposals. These tools run only in the local server, not in hosted mode.
+
 ## Use Ads Manager when an MCP action is unavailable
 
 Campaign MCP sends this workflow to the host when it connects. Use the tools
