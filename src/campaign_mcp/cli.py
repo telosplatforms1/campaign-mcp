@@ -10,7 +10,7 @@ import anyio
 from mcp.server.fastmcp import FastMCP
 
 from .catalog import AD_CREATIVE_CHECK, LANDING_PAGE_GUIDANCE, campaign, register_tools
-from . import drafts, instinct, linkedin, local_research, oauth, reddit, research, summary, x_ads
+from . import drafts, instinct, linkedin, local_research, oauth, reddit, research, spend, summary, x_ads
 
 server = FastMCP(
     "Campaign MCP",
@@ -33,6 +33,10 @@ server = FastMCP(
         "Show the advertiser the preview, including the image variations from ad_preview_image. "
         "Keep shared restrictions such as countries on every platform. "
         "The advertiser can review and approve the exact preview in the local approve-ad command. "
+        "To change a budget, pause or resume a Google, LinkedIn or Reddit campaign, read it with get_spend_state, "
+        "then call prepare_spend_change and show the before and after values with the approve_command. "
+        "The advertiser approves the exact revision in their own terminal. Call apply_spend_change only after "
+        "they confirm, and never approve or run the approval command on their behalf. "
         "When asked separately to create the approved ads, use only the approved "
         "revision and selected platforms. Verify the account, audience, placement and paused state. "
         f"{LANDING_PAGE_GUIDANCE} "
@@ -90,6 +94,9 @@ def main() -> None:
     approve.add_argument("draft_id")
     approve.add_argument("revision")
     approve.add_argument("platforms", nargs="+", choices=get_args(drafts.Platform))
+    approve_spend = commands.add_parser("approve-spend", help="Review and approve a budget, pause or resume change")
+    approve_spend.add_argument("change_id")
+    approve_spend.add_argument("revision")
     args = parser.parse_args()
 
     if args.command == "serve":
@@ -137,6 +144,29 @@ def main() -> None:
         except KeyboardInterrupt:
             return
         return
+
+    if args.command == "approve-spend":
+        try:
+            if not sys.stdin.isatty():
+                approve_spend.error("Run approval in an interactive terminal.")
+            change = spend.get_spend_change(args.change_id)
+            if args.revision != change["revision"]:
+                approve_spend.error("Approve the exact revision that was prepared.")
+            if change["result"] is not None:
+                approve_spend.error("This spend change was already applied.")
+            proposal = change["proposal"]
+            print(json.dumps({
+                "platform": proposal["platform"], "account_id": proposal["account_id"],
+                "level": proposal["level"], "target_id": proposal["target_id"], "action": proposal["action"],
+                "before": proposal["before"],
+                "after": {k: v for k, v in proposal["after"].items() if k != "daily_budget_amount"},
+            }, indent=2))
+            if input("Approve this spend change? Type yes to confirm: ").strip().lower() == "yes":
+                spend.approve_spend_change(args.change_id, args.revision)
+                print(json.dumps({"approved": True, "change_id": args.change_id}))
+            return
+        except spend.SpendError as error:
+            parser.exit(1, f"{error}\n")
 
     if args.command in {"import-ad-image", "approve-ad"}:
         try:
