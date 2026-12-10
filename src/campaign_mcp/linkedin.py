@@ -1,9 +1,8 @@
 import secrets
-from dataclasses import replace
 
 import httpx
 
-from . import oauth
+from . import oauth, shared_auth
 
 AUTHORIZE_URL = "https://www.linkedin.com/oauth/native-pkce/authorization"
 TOKEN_URL = "https://www.linkedin.com/oauth/v2/accessToken"
@@ -49,22 +48,29 @@ def check_access(grant: oauth.Grant) -> dict[str, str]:
     return {"status": "connected", "message": "LinkedIn Advertising API access verified."}
 
 
-def await_authorization(client_id: str, verifier: str, *, write: bool = False) -> tuple[str, str]:
+def scopes(*, read_only: bool = False) -> tuple[str, ...]:
+    """Every scope Campaign MCP uses by default: ad writes, Page image uploads and reporting."""
+    ads = ("r_ads",) if read_only else ("rw_ads", "w_organization_social")
+    return (*ads, shared_auth.LINKEDIN_REPORTING_SCOPE)
+
+
+def await_authorization(client_id: str, verifier: str, requested: tuple[str, ...] = ("r_ads",)) -> tuple[str, str]:
     challenge = oauth.pkce_challenge(verifier)
     return oauth.await_authorization(
         AUTHORIZE_URL,
         {
             "client_id": client_id,
-            "scope": "rw_ads" if write else "r_ads",
+            "scope": " ".join(requested),
             "code_challenge": challenge,
             "code_challenge_method": "S256",
         },
     )
 
 
-def login(client_id: str, *, write: bool = False) -> dict[str, str]:
+def login(client_id: str, *, read_only: bool = False) -> dict[str, str]:
+    requested = scopes(read_only=read_only)
     verifier = secrets.token_urlsafe(64)
-    code, redirect_uri = await_authorization(client_id, verifier, write=write)
+    code, redirect_uri = await_authorization(client_id, verifier, requested)
     grant = oauth.exchange_code(
         TOKEN_URL,
         {
@@ -75,12 +81,8 @@ def login(client_id: str, *, write: bool = False) -> dict[str, str]:
             "code_verifier": verifier,
         },
         platform="LinkedIn",
+        requested_scopes=requested,
     )
-    if write:
-        if grant.scopes and "rw_ads" not in grant.scopes:
-            raise oauth.SignInError("LinkedIn did not grant rw_ads.")
-        # An omitted scope means the OAuth grant matches the requested scope.
-        grant = replace(grant, scopes=grant.scopes or ("rw_ads",))
     status = check_access(grant)
     if status["status"] not in {"connected", "no_ad_accounts"}:
         raise oauth.SignInError(status["message"])

@@ -19,7 +19,8 @@ from mcp.server.transport_security import TransportSecuritySettings
 from starlette.datastructures import Headers
 from starlette.responses import Response
 
-from . import managed
+from . import managed, shared_auth
+from .ads_mcp import AdsMCPError
 from .catalog import APPROVE_TOOL, CONNECTION_META, DRAFT_META, WRITE_META, register_tools
 from .credential_context import ReportingAccessDenied, use_grants
 from .designs import BUILD_DESIGN_TOOL, BuildDesign, DesignSkillError, get_campaign_build_design
@@ -27,6 +28,7 @@ from .drafts import DraftError, Platform, approve_ad, change_hosted_draft
 from .google import GoogleAdsError
 from .linkedin_ads import LinkedInAdsError
 from .oauth import Grant, GrantUnavailable
+from .openai_ads import OpenAIAdsError
 from .reddit import RedditAdsError
 from .research_batch import TOOL, ResearchBatch, ResearchResult, run_campaign_research_batch
 from .research_sources import CampaignResearchError
@@ -59,7 +61,7 @@ class ReportingServer(FastMCP):
                 payload = {"error_code": "research_unavailable", "error": str(cause)}
             elif isinstance(cause, DraftError):
                 payload = {"error_code": "campaign_draft_error", "error": str(cause)}
-            elif isinstance(cause, RedditAdsError):
+            elif isinstance(cause, (RedditAdsError, AdsMCPError, OpenAIAdsError)):
                 payload = {"error_code": cause.status, "error": str(cause)}
             elif isinstance(cause, (GoogleAdsError, LinkedInAdsError)) and policy.get(WRITE_META):
                 payload = {"error_code": "ad_creation_failed", "error": str(cause)}
@@ -96,7 +98,7 @@ class ReportingCredentials:
                 provider: Grant(access_token=grant["access_token"], expires_at=grant["expires_at"],
                                 scopes=tuple(grant["scopes"]))
                 for provider, grant in payload.items()
-                if provider in {"google", "linkedin", "reddit", "x"} and grant["expires_at"] > time()
+                if provider in shared_auth.PROVIDERS and grant["expires_at"] > time()
             }
         except (AttributeError, ValueError, KeyError, TypeError):
             await Response(status_code=400)(scope, receive, send)

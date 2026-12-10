@@ -10,7 +10,7 @@ import anyio
 from mcp.server.fastmcp import FastMCP
 
 from .catalog import AD_CREATIVE_CHECK, LANDING_PAGE_GUIDANCE, campaign, register_tools
-from . import drafts, instinct, linkedin, local_research, oauth, reddit, research, summary, x_ads
+from . import ads_mcp, drafts, instinct, linkedin, local_research, oauth, openai_ads, reddit, research, summary
 
 server = FastMCP(
     "Campaign MCP",
@@ -18,6 +18,7 @@ server = FastMCP(
         "When the user asks to start or create a campaign, call the campaign tool and follow its workflow in order. "
         "When someone asks to log in, use connect_ad_accounts to get sign-in links. "
         "Show the links, let the user authorize each account, then call complete_ad_sign_in. "
+        "For ChatGPT Ads, use openai_ads_auth_status to verify the Advertiser API key. "
         "Never ask a user to paste app secrets or OAuth tokens in chat. "
         "For an overall ad performance summary, use ads_summary and show the date range, "
         "overall totals, a compact table by platform, and any missing accounts. "
@@ -67,10 +68,12 @@ def main() -> None:
     commands = parser.add_subparsers(dest="command", required=True)
     sign_in = commands.add_parser("login", help="Connect an ads account in the system browser")
     sign_in.add_argument("--client-id")
-    sign_in.add_argument("--write", action="store_true", help="Request ads write authorization")
+    sign_in.add_argument("--read-only", action="store_true",
+                         help="Request only read access instead of every permission Campaign MCP uses")
     status = commands.add_parser("status", help="Check ads account access")
-    for command in (sign_in, status):
-        command.add_argument("--provider", choices=("linkedin", "reddit", "x"), default="linkedin")
+    oauth_providers = {"linkedin": linkedin, "reddit": reddit, **ads_mcp.PLATFORMS}
+    sign_in.add_argument("--provider", choices=tuple(oauth_providers), default="linkedin")
+    status.add_argument("--provider", choices=(*oauth_providers, "openai"), default="linkedin")
     commands.add_parser("serve", help="Run the MCP server over stdio")
     commands.add_parser("serve-instinct", help="Connect Instinct to the shared Telos Campaign MCP")
     commands.add_parser("serve-http", help="Run the private shared Campaign service over HTTP")
@@ -78,7 +81,7 @@ def main() -> None:
     summary_parser.add_argument("--days", type=int, default=7)
     summary_parser.add_argument("--start-date")
     summary_parser.add_argument("--end-date")
-    summary_parser.add_argument("--platform", action="append", choices=("reddit", "google", "linkedin"))
+    summary_parser.add_argument("--platform", action="append", choices=get_args(summary.ReportingProvider))
     commands.add_parser("research-worker", help="Run the local campaign research scheduler")
     research_now = commands.add_parser("research-now", help="Search the saved local topics now")
     research_now.add_argument("--topic", help="Search only this saved topic")
@@ -159,17 +162,19 @@ def main() -> None:
         except drafts.DraftError as error:
             parser.exit(1, f"{error}\n")
 
-    provider = {"linkedin": linkedin, "reddit": reddit, "x": x_ads}[args.provider]
     if args.command == "status":
+        provider = openai_ads if args.provider == "openai" else oauth_providers[args.provider]
         result = provider.connection_status()
         print(result["message"])
         sys.exit(0 if result["status"] in {"connected", "no_ad_accounts"} else 1)
 
-    if provider is x_ads:
-        if args.client_id and args.client_id != x_ads.PUBLIC_CLIENT_ID:
-            sign_in.error("Standalone X sign-in uses the registered Campaign MCP app.")
+    provider = oauth_providers[args.provider]
+    if isinstance(provider, ads_mcp.AdsMCP):
+        if args.client_id:
+            # The ID must stay set: rotating refresh tokens are exchanged with it later.
+            sign_in.error(f"set {provider.client_id_env} instead of passing --client-id")
         try:
-            result = x_ads.login(write=args.write)
+            result = provider.login(write=not args.read_only)
         except (oauth.SignInError, OSError) as error:
             parser.exit(1, f"{error}\n")
         print(result["message"])
@@ -187,9 +192,9 @@ def main() -> None:
                 client_secret = getpass("Reddit Ads app secret: ")
             if not client_secret:
                 sign_in.error("set REDDIT_ADS_CLIENT_SECRET or run login in an interactive terminal")
-            result = reddit.login(client_id, client_secret, write=args.write)
+            result = reddit.login(client_id, client_secret, write=not args.read_only)
         else:
-            result = linkedin.login(client_id, write=args.write)
+            result = linkedin.login(client_id, read_only=args.read_only)
         print(result["message"])
     except oauth.SignInError as error:
         parser.exit(1, f"{error}\n")

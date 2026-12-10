@@ -1,44 +1,112 @@
 # Campaign MCP
 
-A local stdio MCP server with browser sign-in for LinkedIn Ads and Reddit Ads. The
-`linkedin_auth_status` tool checks whether the signed-in member can reach the
-Advertising API. Campaign MCP also lists Reddit Ads campaigns and ads and runs
-performance reports with the authorized Reddit account.
+A local MCP server for campaign planning, ad previews, research, and
+ad-platform reporting. Codex and Claude Code can launch it over stdio.
 
-## Sign in through Telos in Claude
+## Install locally
 
-For an enabled Telos deployment, register the installed MCP in Claude Code:
+Install Git, [uv](https://docs.astral.sh/uv/getting-started/installation/), and
+either Codex or Claude Code. Campaign MCP requires Python 3.11 or later. uv can
+download a compatible Python if you need one.
 
 ```sh
-claude mcp add --transport stdio campaign-mcp \
-  --env CAMPAIGN_MCP_AUTH_URL=https://api.telosplatforms.com/api/campaign-mcp \
-  -- campaign-mcp serve
+git clone https://github.com/telosplatforms1/campaign-mcp.git
+cd campaign-mcp
+uv sync
 ```
 
-Ask Claude **“Log into all three.”** Open the links, sign in to
-Telos, and approve access at Reddit, LinkedIn, and Google. Ask Claude to finish
-connecting. Campaign MCP verifies account access and saves each platform grant
-in the local profile. You need permission to use each advertiser account.
+### Add the MCP server
 
-The default links request read access on Reddit and LinkedIn. Ask for write
-access explicitly to request their write permissions. Google uses one Ads
-scope for reads and writes. Request LinkedIn Page write access separately
-when an approved workflow needs to upload Page-owned images.
+From the checkout, run the line for your client. `$PWD` supplies the absolute
+path so the client can launch Campaign MCP from any project.
 
-The Telos operator registers the three provider apps and stores their secrets
-on the Telos backend. See the Campaign MCP section of the Telos backend setup
-guide for callback configuration. To run Campaign MCP independently with your
-own credentials, use the manual setup below.
+```sh
+codex mcp add campaign -- uv --directory "$PWD" run campaign-mcp serve
+claude mcp add --transport stdio campaign -- uv --directory "$PWD" run campaign-mcp serve
+```
 
-## Connect X Ads
+Open a new chat and ask **“Show me a sample ads summary.”** The
+`sample_ads_summary` tool returns synthetic campaigns and research data
+without credentials. This setup was verified from a clean macOS clone with an
+empty Campaign profile.
 
-Run `campaign-mcp login --provider x` for reporting permissions or add
-`--write` for ads and media permissions. Standalone installs use Campaign MCP's
-registered public client and the callback `http://127.0.0.1:8765/x/callback`.
-The browser grants consent and the local profile stores the rotating token.
-Use `campaign-mcp status --provider x` to verify discovery on X's Ads MCP.
+### What works without a Telos account
+
+These workflows also work without ad accounts or research API keys.
+
+- Open the guided campaign prompt and explore synthetic ad and research data.
+- Save a brand's `DESIGN.md` and a reference landing page.
+- Import an image, prepare and review an ad draft with supplied account and
+  placement details, and approve its exact revision in an interactive
+  terminal. Creating the ad requires provider authorization.
+- Save research topics and read any findings already saved on the machine.
+
+Drafts, approvals, brand references, and research persist across restarts.
+The default profile is `~/.config/campaign-mcp`. To use a different profile,
+set `XDG_CONFIG_HOME` to the same value for the MCP process and terminal
+commands.
+
+### Credentials and tools for optional features
+
+| Feature | What you need |
+| --- | --- |
+| Reddit inventory, reporting, and paused ad copies | A [Reddit Ads developer app](#connect-reddit-ads), its client ID and secret, and access to the ad account. Request write access for paused copies. |
+| LinkedIn inventory | A [LinkedIn Advertising API app with native OAuth and PKCE](#connect-linkedin), its client ID, and access to the ad account. |
+| LinkedIn performance reporting | `r_ads_reporting`, requested by default locally and through the [hosted Campaign MCP](#shared-campaign-in-galileo-instinct-and-claude). |
+| New LinkedIn Single Image Ads | `rw_ads` and `w_organization_social`, requested by default locally and through the [hosted Campaign MCP](#shared-campaign-in-galileo-instinct-and-claude), as a LinkedIn member with the required Page role. |
+| Google Ads inventory, reporting, and paused ad creation | The optional `google` dependency, [Google Application Default Credentials with the Ads scope](#connect-google-ads), and access to the ad account. |
+| ChatGPT Ads inventory, reporting and paused ad creation | An [Advertiser API key](#connect-chatgpt-ads) for the ad account. Use a read-only key for reporting or a key with write access for creating ads. |
+| X Ads and Meta Ads through their own Ads MCP servers | [Browser consent for the ad account](#connect-x-ads-and-meta-ads). X needs your own X app in `X_ADS_CLIENT_ID`. Meta needs your own Meta app in `META_ADS_CLIENT_ID`. |
+| Fetching new research or running the local research worker | Your own `XAI_API_KEY` and `PERPLEXITY_API_KEY` in the [research process environment](#run-local-searches-with-your-own-keys). |
+| Loading the landing-page design skill | GitHub CLI (`gh`) and network access for the [first Impeccable download](#build-a-landing-page-from-a-reference-site). The verified copy is cached locally. |
+| Browser sign-in links from `connect_ad_accounts` | A Telos account and the [hosted Campaign MCP](#shared-campaign-in-galileo-instinct-and-claude), plus access to the ad accounts you connect. |
+| Research through the hosted Campaign MCP | A [Telos account and browser OAuth](#instinct-with-telos-managed-storage). The hosted worker uses Telos's provider keys. |
+| Direct access to the Telos research API from a trusted local process | A [Telos account API key](#optional-telos-hosting) with `automations:read` and `automations:write`. |
+
+## Two ways to connect ad accounts
+
+A local install connects with your own platform apps and keys. Ask your
+assistant to connect ad accounts and `connect_ad_accounts` returns the steps
+for each platform, such as `campaign-mcp login` or Application Default
+Credentials. Grants stay in your local profile.
+
+The [hosted Campaign MCP over OAuth](#shared-campaign-in-galileo-instinct-and-claude)
+connects through Telos's platform apps instead. You sign in to Telos, approve
+access at each platform, and the grants stay on Telos's servers for your Telos
+account. Telos never hands those grants to a local install.
+
+## Connect X Ads and Meta Ads
+
+A local install signs in to X with your own X app. In the X developer portal,
+enable OAuth 2.0 for the app as a public client (Native App, no client secret),
+add the callback `http://127.0.0.1:8765/x/callback`, and make sure the app has
+X Ads API access. Set `X_ADS_CLIENT_ID` to the app's OAuth 2.0 client ID in the
+environment that runs Campaign MCP; it must stay set because refreshing the
+rotating token uses it.
+
+Run `uv run campaign-mcp login --provider x`. It asks for reporting, ads and
+media permissions; add `--read-only` for reporting only. The browser grants consent and the
+local profile stores the rotating token.
+Use `uv run campaign-mcp status --provider x` to verify discovery on X's Ads MCP.
 Signing in again on another standalone installation can revoke the earlier grant.
-Telos-connected installations use the hosted sign-in service with its own app registration.
+The hosted Campaign MCP uses Telos's own X app registration.
+
+A local install signs in to Meta Ads with your own Meta app. In Meta for
+Developers, add the "Create & manage ads with ads MCP server" use case, add the
+callback `http://127.0.0.1:8765/meta/callback`, and set `META_ADS_CLIENT_ID` to
+the app ID. Meta signs in with PKCE, so no app secret is needed. Only people with
+a role on the app can sign in until Meta approves it through App Review. Run
+`uv run campaign-mcp login --provider meta`; add `--read-only` to skip ad management.
+Meta issues no refresh token, so sign in again when the grant expires. The
+[hosted Campaign MCP](#shared-campaign-in-galileo-instinct-and-claude) uses
+Telos's own Meta app instead.
+
+Each platform has the same tools. `x_ads_list_tools` and `meta_ads_list_tools`
+list the platform's own Ads MCP tools. `x_ads_call_tool` and `meta_ads_call_tool`
+run only the ones the platform marks read-only. Every other tool changes the
+account: save it with `prepare_x_ads_action` or `prepare_meta_ads_action`,
+approve it with `campaign-mcp approve-ad <draft> <revision> <x|meta>`, then run
+it with `create_approved_ad`. Each approval runs the saved call once.
 
 ## Connect LinkedIn
 
@@ -47,8 +115,7 @@ Telos-connected installations use the hosted sign-in service with its own app re
 2. Ask LinkedIn to enable
    [native OAuth with PKCE](https://learn.microsoft.com/en-us/linkedin/shared/authentication/authorization-code-flow-native)
    for the app. It must expose the read-only `r_ads` scope.
-3. Run the following from the checkout with Python 3.11+ and
-   [uv](https://docs.astral.sh/uv/). The client ID is public.
+3. Run the following from the checkout. The client ID is public.
 
 ```sh
 uv run campaign-mcp login --client-id YOUR_LINKEDIN_CLIENT_ID
@@ -63,13 +130,18 @@ revoked grant.
 
 For LinkedIn Ads write access, add the advertiser's account under **Products**
 → **Advertising API** → **View Ad Accounts** for apps on Development Tier.
-Verify your ad account role allows the requested changes. Then run:
+Verify your ad account role allows the requested changes, then run the command.
 
 ```sh
-campaign-mcp login --provider linkedin --client-id YOUR_LINKEDIN_CLIENT_ID --write
+uv run campaign-mcp login --provider linkedin --client-id YOUR_LINKEDIN_CLIENT_ID
 ```
 
-The prompt requests `rw_ads` and saves the resulting grant locally.
+The prompt requests `rw_ads`, `r_ads_reporting` for performance reports and
+`w_organization_social` for uploading a Page-owned image, and saves the grant
+locally. Add `--read-only` to request only `r_ads` and `r_ads_reporting`. Your
+LinkedIn app needs the Advertising API, plus the Community Management API for
+Page uploads. If LinkedIn grants only some scopes, the sign-in keeps them, and a
+tool that needs a missing one asks you to sign in again.
 
 ### Prepare a paused LinkedIn Single Image Ad
 
@@ -95,8 +167,9 @@ LinkedIn approves it.
 
 Create a [Reddit Ads developer application](https://ads-api.reddit.com/docs/v3/guides/quick-start/create-dev-app)
 with the redirect URI `http://127.0.0.1:8765/reddit/callback`. Use an app reserved
-for this callback. Run the following from this checkout and enter the app secret
-at the terminal prompt or supply it through `REDDIT_ADS_CLIENT_SECRET`.
+for this callback. Run the following yourself from the checkout and enter the
+app secret at the hidden terminal prompt. For a managed login process, inject
+`REDDIT_ADS_CLIENT_SECRET` into that process only.
 
 ```sh
 uv run campaign-mcp login --provider reddit --client-id YOUR_REDDIT_ADS_CLIENT_ID
@@ -109,12 +182,11 @@ the OAuth exchange and stays out of the credential file and the MCP responses.
 Run login again after expiration. Call `reddit_ads_auth_status` to verify the
 connection.
 
-To authorize paused ad copies, sign in with `--write` and approve the Reddit
-OAuth prompt. The command asks for `adsread` and `adsedit`. The client secret is
-entered locally as above, and the token response must confirm both scopes.
+Sign-in asks for `adsread` and `adsedit` so paused ad copies work; add
+`--read-only` for `adsread` alone. The client secret is entered locally as above.
 
 ```sh
-campaign-mcp login --provider reddit --client-id YOUR_REDDIT_ADS_CLIENT_ID --write
+uv run campaign-mcp login --provider reddit --client-id YOUR_REDDIT_ADS_CLIENT_ID
 ```
 
 Use `reddit_ads_preview_paused_copy` to review the exact source post, audience,
@@ -133,25 +205,15 @@ read-only access, and preserve the API's metric units. For example, divide
 See the [Reddit report reference](https://ads-api.reddit.com/docs/v3/api/get-a-report)
 for supported fields and breakdowns.
 
-## Add the MCP server
-
-Run the command for your client with the absolute path to this checkout.
-
-```sh
-codex mcp add campaign -- uv --directory /absolute/path/to/campaign-mcp run campaign-mcp serve
-claude mcp add --transport stdio campaign -- uv --directory /absolute/path/to/campaign-mcp run campaign-mcp serve
-```
-
-Call `linkedin_auth_status` from your MCP client to verify the connection.
-
 ## List ads and report performance
 
-Ask your MCP client **“Show me my ads summary”** or run `campaign-mcp summary`
-with the same credential profile. The summary includes spend, impressions,
-clicks, eCPM, CPC, and CTR overall and by platform for the last seven complete
-calendar dates. Use `--days 30`, both `--start-date` and `--end-date` for an
-inclusive date range, or repeat `--platform` to filter. Google uses the account's
-time zone. Reddit and LinkedIn use UTC.
+After connecting an ad account, ask your MCP client **“Show me my ads summary”**
+or run `uv run campaign-mcp summary` with the same credential profile. The
+summary includes spend, impressions, clicks, eCPM, CPC, and CTR overall and by
+platform for the last seven complete calendar dates. Use `--days 30`, both
+`--start-date` and `--end-date` for an inclusive date range, or repeat
+`--platform` to filter. Google and ChatGPT Ads use the account's time zone.
+Reddit and LinkedIn use UTC.
 
 The rollup recalculates rates from the underlying totals and groups monetary
 metrics by currency without applying exchange rates. It identifies missing
@@ -173,39 +235,79 @@ performance report. Inventory includes ads with no activity in the report dates.
 - LinkedIn uses `linkedin_ads_list_inventory` for ad accounts, campaign groups,
   campaigns, and ads. `linkedin_ads_get_performance` supports LinkedIn's
   Analytics Finder pivots, daily breakdowns, and custom metric fields.
-  Reconnect with `linkedin_reporting=true` to grant `r_ads_reporting` through
-  an updated Telos sign-in service. Include approved write and Page permissions
-  when you want to retain them.
+  Sign-in requests `r_ads_reporting` by default; reconnect if LinkedIn did not
+  grant it.
 
 The Google and LinkedIn performance tools return spend, impressions, clicks,
 CTR as a percentage, eCPM, CPC, conversions, conversion value, CPA, and ROAS.
 Unavailable metrics and ratios with a zero denominator are null.
 
-## Connect Google Ads and Meta Ads
+## Connect ChatGPT Ads
 
-Add the official servers alongside Campaign MCP in the same MCP client. Each
-server uses its own account authorization.
+Create an Advertiser API key in Ads Manager settings and inject it as
+`OPENAI_ADS_API_KEY` into the trusted local Campaign MCP process from your
+secret store. Each key is scoped to one ad account. [OpenAI Ads authentication](https://developers.openai.com/ads/api-reference/authentication)
 
-For Google Ads, enable the API in a Google Cloud project and configure
-Application Default Credentials with the Google Ads scope. To use a production
-ad account, the project also needs an appropriate API access level. Follow the
-[Google Ads MCP setup guide](https://developers.google.com/google-ads/api/docs/developer-toolkit/mcp-server).
-The example below uses `uvx` to run the version listed in the guide.
+Run `uv run campaign-mcp status --provider openai` in a process with the same
+key, or call `openai_ads_auth_status` from the MCP client. Use
+`openai_ads_list_inventory` for campaigns, ad groups and ads, and
+`openai_ads_get_performance` for delivery reports. The standard summary
+includes ChatGPT Ads when the key is configured. Use
+`uv run campaign-mcp summary --platform openai` for just that account.
+
+On the [hosted Campaign MCP](#shared-campaign-in-galileo-instinct-and-claude),
+ask your assistant to connect ChatGPT Ads and open the link. Enter the key on
+the signed-in Telos page, never in chat. Telos checks it with ChatGPT Ads,
+stores it encrypted for your Telos account and passes it only to the hosted
+service. Paused ad creation then uses the same approval as other platforms.
+
+### Create a paused ChatGPT ad
+
+With a write-capable key, prepare an `openai` variant through `prepare_ad`.
+Use `chat_card` with one imported PNG or JPEG of at least 640 × 640 pixels,
+`new_campaign` placement with campaign and ad group names, and a daily budget
+in the account currency such as `USD 50/day`. Set `audience.bidding_strategy`
+to `maximize_clicks` and optionally set `audience.context_hints`. The campaign
+targets the countries in the shared brief.
+
+Review the preview and run `uv run campaign-mcp approve-ad DRAFT_ID REVISION openai`.
+Then call `openai_ads_create_paused_ad` with the approved draft ID and revision.
+It creates and verifies a paused campaign, ad group and ad. If a request fails
+partway through, retry the same approved revision to resume. Manage activation
+and edits in Ads Manager. [OpenAI campaign management](https://developers.openai.com/ads/campaign-management)
+
+## Connect Google Ads
+
+### Google Ads in Campaign MCP
+
+For direct Google Ads access, install the optional Google dependency from the
+checkout.
+
+```sh
+uv sync --extra google
+```
+
+Enable the Google Ads API in a Google Cloud project and configure Application
+Default Credentials with the `https://www.googleapis.com/auth/adwords` scope.
+For a production ad account, the project needs Explorer access or higher.
+Make the credentials available to the MCP process and call
+`google_ads_auth_status` to check the connection. [Google Ads credential
+setup](https://developers.google.com/google-ads/api/docs/developer-toolkit/mcp-server)
+
+### Official Google MCP server
+
+You can add Google's server alongside Campaign MCP. It uses its own account
+authorization.
 
 ```sh
 codex mcp add google-ads -- uvx --from google-ads-mcp==0.0.6 google-ads-mcp
-codex mcp add meta-ads --url https://mcp.facebook.com/ads
 ```
-
-For Meta, follow [Meta's connection instructions](https://www.facebook.com/business/help/1456422242197840)
-to sign in and authorize an eligible ad account. If your host needs a custom OAuth
-client, use the [Meta developer setup](https://developers.facebook.com/documentation/ads-commerce/ads-ai-connectors/ads-mcp-server/ads-mcp-server-get-started).
 
 ## Start a campaign
 
 Say **campaign** or **start a campaign** in a chat with Campaign MCP connected.
-In Claude Code, use the MCP prompt `/mcp__campaign-mcp__campaign` when the server
-is registered as `campaign-mcp`.
+In Claude Code, the `campaign` registration above exposes the MCP prompt
+`/mcp__campaign__campaign`.
 
 1. Give a campaign topic. The agent asks for a `DESIGN.md` or an example landing
    page only if the corresponding reference is missing.
@@ -242,7 +344,7 @@ Import the original image and any proposed variations into your local preview
 store. Pass the returned image IDs to the MCP tools.
 
 ```sh
-campaign-mcp import-ad-image /path/to/minimax-m4.png
+uv run campaign-mcp import-ad-image /path/to/minimax-m4.png
 ```
 
 Call `prepare_ad` with a shared image, headline, description, destination URL,
@@ -258,7 +360,7 @@ interactive terminal. The command displays the platform proposals and asks
 for confirmation.
 
 ```sh
-campaign-mcp approve-ad DRAFT_ID REVISION reddit meta google linkedin
+uv run campaign-mcp approve-ad DRAFT_ID REVISION reddit meta google linkedin
 ```
 
 `ad_preview_status` shows approvals. To edit a preview, call `prepare_ad`
@@ -271,10 +373,8 @@ separate workflow.
 
 ## Create a paused Google Responsive Display ad
 
-Use the Google Ads scope and an API-enabled Cloud project with Explorer access
-or higher for a production account. Install the optional Google auth dependency
-with `uv sync --extra google`. Campaign MCP reads the same Application Default
-Credentials as the official Google Ads MCP server.
+Connect your ad account using the [Google Ads setup](#google-ads-in-campaign-mcp)
+or the [hosted Campaign MCP](#shared-campaign-in-galileo-instinct-and-claude).
 
 Prepare a Google preview with format `Responsive Display`, a proposed new
 campaign and ad group, and an average daily budget in the account currency
@@ -356,19 +456,53 @@ the worker. Saving a topic and reading findings work without an account or
 provider keys.
 
 Tell your agent “Track inference pricing and new model releases for campaigns”
-to save both topics. Adding a topic preserves the topics already saved. To
-collect results, set `XAI_API_KEY` and `PERPLEXITY_API_KEY` in the worker's
-private environment. Grok searches X and evaluates the evidence. Perplexity
-searches Reddit and news. The worker sends the topic to these providers.
+to save both topics. Adding a topic preserves the topics already saved.
 
-- Run `campaign-mcp research-now` to search all saved topics immediately, or use
-  `--topic "inference pricing"` to search one saved topic.
-- Run `campaign-mcp research-worker` in a separate terminal or in your OS
-  service manager for the **11 AM and 4 PM Eastern** schedule. Claude Code
-  can close while the worker runs. Leave the computer awake for on-time
-  runs. If a run is missed, the worker can catch up when it next starts.
-- Ask your agent “What campaign opportunities came up this week?” to read
-  saved findings across topics. Name a topic to filter the findings.
+### Run local searches with your own keys
+
+Store `XAI_API_KEY` and `PERPLEXITY_API_KEY` in your secret manager or service
+manager and inject them as environment variables only into the trusted
+research process below. Keep the values out of chat, the repository, the
+agent's MCP configuration, and any shell that launches the coding agent.
+Grok searches X and evaluates the evidence. Perplexity searches Reddit and
+news. The search sends the topic to these providers.
+
+#### Start the worker with hidden prompts
+
+On macOS or Linux, open a terminal yourself outside Codex or Claude Code.
+From the checkout where you ran `uv sync`, paste this block, then enter each
+key at its prompt.
+
+```sh
+.venv/bin/python - <<'PY'
+import getpass
+import os
+import warnings
+
+warnings.simplefilter("error", getpass.GetPassWarning)
+worker_env = os.environ.copy()
+worker_env["XAI_API_KEY"] = getpass.getpass("xAI API key: ")
+worker_env["PERPLEXITY_API_KEY"] = getpass.getpass("Perplexity API key: ")
+worker = ".venv/bin/campaign-mcp"
+os.execve(worker, [worker, "research-worker"], worker_env)
+PY
+```
+
+The prompts hide what you type, or stop if hidden input is unavailable.
+The keys stay out of command history and go only into the worker's
+environment. The agent can still read findings from the shared Campaign
+profile.
+
+The worker runs at **11 AM and 4 PM Eastern** while the computer is awake. It
+can catch up after a missed run. Press Ctrl+C to stop it. For a one-off run,
+replace `research-worker` with `research-now` in the block, or use
+`research-now --topic "inference pricing"` for a single saved topic.
+
+A separate terminal limits which processes inherit the keys. If the agent
+has shell access under the same OS user, isolate the worker, its executable
+code, and its secrets from that user for a stronger boundary. To have the
+agent start searches while keeping provider keys on the server, use
+[Telos-managed research over browser OAuth](#instinct-with-telos-managed-storage).
 
 ### Persistent sandbox storage
 
@@ -407,12 +541,17 @@ topics and opportunities through the same gateway.
 
 ### Optional Telos hosting
 
+For coding agents, connect to the
+[hosted Campaign MCP over OAuth](#shared-campaign-in-galileo-instinct-and-claude).
+The settings below apply to a trusted local MCP process that calls the Telos
+research API directly.
+
 Set `CAMPAIGN_MCP_RESEARCH_BACKEND=telos` in the MCP process environment
 to use the Telos account's topics, storage, and scheduler. Set
-`CAMPAIGN_MCP_TELOS_API_KEY` privately to an account key with
-`automations:read` and `automations:write`. Use `CAMPAIGN_MCP_TELOS_URL`
-for a different Telos origin. The local worker is for local storage.
-Each backend keeps its own topics and findings.
+`CAMPAIGN_MCP_TELOS_API_KEY` through that process's secret store using an
+account key with `automations:read` and `automations:write`. Use
+`CAMPAIGN_MCP_TELOS_URL` for a different Telos origin. Each backend keeps its
+own topics and findings.
 
 ## Shared Campaign in Galileo, Instinct, and Claude
 

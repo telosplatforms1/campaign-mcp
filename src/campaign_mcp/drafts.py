@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field, HttpUrl, JsonValue
 from .oauth import credential_path
 from .storage import database, managed_file, sandbox_file
 
-Platform = Literal["reddit", "meta", "google", "linkedin", "x"]
+Platform = Literal["reddit", "meta", "google", "linkedin", "x", "openai"]
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
 MAX_IMAGE_CHUNK = 180 * 1024
 
@@ -211,8 +211,9 @@ def list_ad_drafts(limit: Annotated[int, Field(ge=1, le=50)] = 20) -> dict:
         rows = connection.execute("SELECT id, revision, preview, approvals FROM drafts ORDER BY rowid DESC LIMIT ?", (limit,))
         for draft_id, revision, preview, approvals in rows:
             view = json.loads(preview)
+            proposal = next(iter(view["platforms"].values()))
             headline = (view["brief"]["headline"] if "brief" in view else
-                        view["platforms"]["reddit"]["create"]["name"])
+                        proposal.get("create", {}).get("name") or proposal.get("tool"))
             drafts.append({
                 "draft_id": draft_id, "revision": revision, "headline": headline,
                 "platforms": sorted(view["platforms"]), "approved_platforms": json.loads(approvals),
@@ -220,11 +221,11 @@ def list_ad_drafts(limit: Annotated[int, Field(ge=1, le=50)] = 20) -> dict:
     return {"drafts": drafts}
 
 
-def save_reddit_copy(proposal: dict) -> dict:
-    """Save the full provider preview so a hosted advertiser can review it."""
+def save_proposal(platform: Platform, proposal: dict) -> dict:
+    """Save the full provider preview so the advertiser can review it."""
     draft_id = uuid4().hex
     revision = uuid4().hex
-    preview = {"platforms": {"reddit": proposal}}
+    preview = {"platforms": {platform: proposal}}
     with _database() as connection:
         connection.execute("INSERT INTO drafts VALUES (?, ?, ?, '[]')", (draft_id, revision, _encode(preview)))
         return _read(connection, draft_id)
@@ -306,3 +307,15 @@ def approve_ad(draft_id: str, revision: str, platforms: list[Platform]) -> dict:
         approvals = sorted(set(platforms) | set(draft["approved_platforms"]))
         connection.execute("UPDATE drafts SET approvals = ? WHERE id = ?", (json.dumps(approvals), draft_id))
         return _read(connection, draft_id)
+
+
+def use_approval(draft_id: str, revision: str, platform: Platform) -> dict:
+    """Spend one approval, so an uncertain write is never repeated without a new approval."""
+    with _database() as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        draft = _read(connection, draft_id)
+        if revision != draft["revision"] or platform not in draft["approved_platforms"]:
+            raise DraftError("Approve this exact ad preview before running it.")
+        approvals = [approved for approved in draft["approved_platforms"] if approved != platform]
+        connection.execute("UPDATE drafts SET approvals = ? WHERE id = ?", (json.dumps(approvals), draft_id))
+        return draft["preview"]["platforms"][platform]

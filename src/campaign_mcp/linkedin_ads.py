@@ -112,7 +112,7 @@ def get_performance(
     start, end = reporting.date_range(start_date, end_date)
     grant = oauth.load_grant("linkedin", "connect_ad_accounts")
     if shared_auth.LINKEDIN_REPORTING_SCOPE not in grant.scopes:
-        raise LinkedInAdsError("Reconnect LinkedIn using connect_ad_accounts with linkedin_reporting=true and approve reporting access.")
+        raise LinkedInAdsError("Reconnect LinkedIn using connect_ad_accounts and approve reporting access.")
 
     selected = fields if fields is not None else [
         "costInLocalCurrency", "impressions", "clicks", "landingPageClicks", "externalWebsiteConversions",
@@ -331,7 +331,7 @@ def create_paused_ad(draft_id: str, revision: str, submit_for_review: bool = Fal
     ):
         raise LinkedInAdsError("The approved LinkedIn proposal must specify one image, US or Canada, and a new campaign in an existing group.")
 
-    grant = oauth.load_grant("linkedin", "campaign-mcp login --provider linkedin --write")
+    grant = oauth.load_grant("linkedin", "campaign-mcp login --provider linkedin")
     if "rw_ads" not in grant.scopes:
         raise LinkedInAdsError("Authorize the LinkedIn Ads rw_ads scope before creating an ad.")
     name = f"{placement['campaign_name']} [{draft_id[:12]}]"

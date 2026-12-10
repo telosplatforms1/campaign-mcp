@@ -69,3 +69,26 @@ class LinkedInLoginTests(unittest.TestCase):
                 with self.assertRaisesRegex(oauth.SignInError, "denied Advertising API access"):
                     linkedin.login("test-client")
                 self.assertFalse(oauth.credential_path("linkedin").exists())
+
+
+class LinkedInScopeTests(unittest.TestCase):
+    def _login(self, token_scope, **options):
+        token = {"access_token": "test-token", "expires_in": 120, **({"scope": token_scope} if token_scope else {})}
+        accounts = httpx.Response(200, json={"elements": [{"account": "test-account"}]})
+        with patch.object(linkedin, "await_authorization", return_value=("test-code", "http://127.0.0.1:1/callback")) as consent, \
+                patch.object(linkedin.httpx, "post", return_value=httpx.Response(200, json=token)), \
+                patch.object(linkedin.httpx, "get", return_value=accounts):
+            linkedin.login("test-client", **options)
+        return consent.call_args.args[2]
+
+    def test_every_scope_is_requested_unless_read_only(self):
+        with tempfile.TemporaryDirectory() as config, patch.dict(os.environ, {"XDG_CONFIG_HOME": config}):
+            self.assertEqual(self._login(None, read_only=True), ("r_ads", "r_ads_reporting"))
+            requested = self._login(None)
+            self.assertEqual(requested, ("rw_ads", "w_organization_social", "r_ads_reporting"))
+            self.assertEqual(oauth.load_grant("linkedin", "campaign-mcp login").scopes, requested)
+
+    def test_a_partial_grant_is_kept(self):
+        with tempfile.TemporaryDirectory() as config, patch.dict(os.environ, {"XDG_CONFIG_HOME": config}):
+            self._login("r_ads")
+            self.assertEqual(oauth.load_grant("linkedin", "campaign-mcp login").scopes, ("r_ads",))
