@@ -1,7 +1,10 @@
 # Distribution Factory
 
-A local MCP server for campaign planning, ad previews, research, and
-ad-platform reporting. Codex and Claude Code can launch it over stdio.
+An open-source (MIT) MCP server for campaign planning, ad previews, research,
+and ad-platform reporting. Codex and Claude Code launch it locally over stdio.
+It needs no Telos account: your brand files, drafts and ad platform sign-ins
+stay on your machine. [Telos hosting](#two-ways-to-connect-ad-accounts) is an
+optional shortcut that skips registering your own platform developer apps.
 
 ## Install locally
 
@@ -32,7 +35,8 @@ with its own web tools and saves three documents for the brand: `PRODUCT.md`
 (what it does and its features), `CLIENTS.md` (who it sells to) and
 `COMPETITION.md` (competitors and a feature comparison table). It also saves a
 `DESIGN.md` if the brand has none. It then asks you to connect your ad
-accounts, through Telos or with your own platform apps. The audit itself needs
+accounts with your own platform apps, and mentions Telos as an optional
+shortcut. The audit itself needs
 no ad accounts, only an assistant that can browse the web.
 
 To explore without a website, ask **“Show me a sample ads summary.”** The
@@ -81,8 +85,9 @@ assistant to connect ad accounts and `connect_ad_accounts` returns the steps
 for each platform, such as `campaign-mcp login` or Application Default
 Credentials. Grants stay in your local profile.
 
-The [hosted Distribution Factory over OAuth](#shared-distribution-factory-in-galileo-instinct-and-claude)
-connects through Telos's platform apps instead. You sign in to Telos, approve
+Optionally, the [hosted Distribution Factory over OAuth](#shared-distribution-factory-in-galileo-instinct-and-claude)
+connects through Telos's platform apps instead, so you skip registering your
+own. You sign in to Telos, approve
 access at each platform, and the grants stay on Telos's servers for your Telos
 account. Telos never hands those grants to a local install.
 

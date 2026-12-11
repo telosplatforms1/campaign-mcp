@@ -23,6 +23,7 @@ class SelfHostedSignInTests(unittest.TestCase):
         self.assertIn("META_ADS_CLIENT_ID", links["meta"]["message"])
         self.assertNotIn("http", json.dumps(links))
         self.assertEqual(read_only["telos_option"]["url"], connections.TELOS_MCP_URL)
+        self.assertTrue(read_only["telos_option"]["message"].startswith("Optional:"))
         with patch.dict(os.environ, {"CAMPAIGN_MCP_TELOS_MCP_URL": "https://staging.example/mcp"}):
             self.assertIn("https://staging.example/mcp", connections.connect_ad_accounts()["telos_option"]["message"])
 

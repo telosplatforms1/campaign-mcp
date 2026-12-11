@@ -49,8 +49,8 @@ def connect_ad_accounts(platforms: list[Provider] | None = None, read_only: bool
     With no platforms supplied, cover every supported platform. Through Telos,
     this returns browser sign-in links: show them without opening them and call
     complete_ad_sign_in after the user approves. A self-hosted install returns
-    the steps to sign in with the advertiser's own platform apps instead,
-    plus telos_option: offer both and let the user choose.
+    the steps to sign in with the advertiser's own platform apps instead:
+    lead with those, and offer telos_option only as an optional shortcut.
     Sign-in requests every permission Distribution Factory can use, including ad
     writes, LinkedIn reporting and LinkedIn Page posting; changes still need
     the advertiser's approval. Set read_only only when the user asks for
@@ -60,9 +60,10 @@ def connect_ad_accounts(platforms: list[Provider] | None = None, read_only: bool
     return {
         "connections": {provider: _steps(provider, read_only) for provider in _selected(platforms)},
         "telos_option": {"url": telos_url, "message": (
-            f"To skip platform developer apps, add {telos_url} as a connector in this client and sign in with "
-            "Telos. Telos then returns browser sign-in links for each ad account and keeps the grants on its "
-            "servers. Saved audits and designs on this machine stay here.")},
+            f"Optional: to skip registering platform developer apps, add {telos_url} as a connector in this "
+            "client and sign in with Telos. Telos then returns browser sign-in links for each ad account and "
+            "keeps the grants on its servers. Everything else works without a Telos account, and saved audits "
+            "and designs on this machine stay here.")},
     }
 
 
