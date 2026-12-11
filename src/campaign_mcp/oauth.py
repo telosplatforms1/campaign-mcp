@@ -27,7 +27,6 @@ class Grant:
     expires_at: float
     scopes: tuple[str, ...] = ()
     refresh_token: str | None = field(default=None, repr=False)
-    issuer: str | None = None
 
 
 def credential_path(provider: str) -> Path:
@@ -60,7 +59,7 @@ def save_private_json(path: Path, values: dict) -> None:
 def save_grant(provider: str, grant: Grant) -> None:
     save_private_json(credential_path(provider), {
         "access_token": grant.access_token, "expires_at": grant.expires_at, "scopes": grant.scopes,
-        "refresh_token": grant.refresh_token, "issuer": grant.issuer,
+        "refresh_token": grant.refresh_token,
     })
 
 
@@ -73,21 +72,20 @@ class GrantUnavailable(SignInError):
 def _read_grant(provider: str, login_command: str) -> Grant:
     try:
         stored = json.loads(credential_path(provider).read_text(encoding="utf-8"))
+        if stored.get("issuer"):
+            # Telos-issued grants stay on Telos's servers; ignore copies saved by older versions.
+            raise FileNotFoundError
         scopes = stored.get("scopes", [])
         if not isinstance(scopes, list) or not all(isinstance(scope, str) for scope in scopes):
             raise ValueError
         grant = Grant(
             stored["access_token"], float(stored["expires_at"]), tuple(scopes),
-            stored.get("refresh_token"), stored.get("issuer"),
+            stored.get("refresh_token"),
         )
         if not isinstance(grant.access_token, str) or not grant.access_token or not math.isfinite(grant.expires_at):
             raise ValueError
     except FileNotFoundError:
-        message = (
-            "Request a sign-in link in your chat using connect_ad_accounts."
-            if os.environ.get("CAMPAIGN_MCP_AUTH_URL") else f"Run {login_command} in your terminal."
-        )
-        raise GrantUnavailable("signed_out", message) from None
+        raise GrantUnavailable("signed_out", "Use connect_ad_accounts for the sign-in steps.") from None
     except (OSError, KeyError, TypeError, ValueError, OverflowError):
         raise GrantUnavailable("credentials_unreadable", f"Run {login_command} again.") from None
 
@@ -101,29 +99,22 @@ def load_grant(provider: str, login_command: str) -> Grant:
     if provided is not None:
         return provided
     grant = _read_grant(provider, login_command)
-    if provider == "x" and grant.refresh_token and grant.expires_at <= time.time() + 30:
+    from .ads_mcp import PLATFORMS
+    if provider in PLATFORMS and grant.refresh_token and grant.expires_at <= time.time() + 30:
         # Processes using the same profile must consume each rotating refresh token once.
         with sqlite3.connect(credential_path(provider).with_suffix(".lock"), timeout=30) as lock:
             lock.execute("BEGIN IMMEDIATE")
             grant = _read_grant(provider, login_command)
             if grant.expires_at > time.time() + 30:
                 return grant
-            if grant.issuer:
-                from .connections import refresh_grant
-                return refresh_grant(provider, grant)
-            from .x_ads import refresh
             try:
-                updated = refresh(grant)
+                updated = PLATFORMS[provider].refresh(grant)
             except SignInError as error:
                 raise GrantUnavailable("refresh_failed", str(error)) from None
             save_grant(provider, updated)
             return updated
     if grant.expires_at <= time.time():
-        if grant.issuer and grant.refresh_token:
-            from .connections import refresh_grant
-            return refresh_grant(provider, grant)
-        message = "Request a new sign-in link in your chat." if grant.issuer else f"Run {login_command} again."
-        raise GrantUnavailable("expired", message)
+        raise GrantUnavailable("expired", f"Run {login_command} again.")
     return grant
 
 
@@ -228,7 +219,6 @@ def exchange_code(
     refresh_token = payload.get("refresh_token")
     if refresh_token is not None and (not isinstance(refresh_token, str) or not refresh_token):
         raise SignInError(f"{platform} returned an invalid refresh token.")
+    # Keep what the platform granted; each tool checks the scope it needs when it runs.
     scopes = tuple(scope.replace(",", " ").split())
-    if not set(requested_scopes).issubset(scopes):
-        raise SignInError(f"{platform} did not grant all requested permissions.")
     return Grant(access_token, time.time() + expires_in, scopes, refresh_token)

@@ -10,7 +10,7 @@ from anyio import to_thread
 from mcp.server.fastmcp import Image
 from mcp.types import ToolAnnotations
 
-from . import ad_creation, connections, designs, drafts, google, linkedin, linkedin_ads, managed, reddit, research, sample_ads, summary, x_ads
+from . import ad_creation, ads_mcp, connections, designs, drafts, google, linkedin, linkedin_ads, managed, openai_ads, reddit, research, sample_ads, summary
 
 CONNECTION_META = "campaignConnection"
 DRAFT_META = "campaignDraft"
@@ -89,12 +89,6 @@ async def complete_ad_sign_in(platforms: list[connections.Provider] | None = Non
     return await anyio.to_thread.run_sync(connections.complete_ad_sign_in, platforms)
 
 
-async def x_ads_auth_status() -> dict[str, str]:
-    """Check the authorized X Ads MCP connection."""
-    import anyio
-    return await anyio.to_thread.run_sync(x_ads.connection_status)
-
-
 def linkedin_auth_status() -> dict[str, str]:
     """Check the locally authorized LinkedIn Ads connection."""
     return linkedin.connection_status()
@@ -116,7 +110,7 @@ class Tool:
     function: Callable
     annotations: ToolAnnotations
     name: str | None = None
-    access: Literal["local", "demo", "report", "managed", "connection", "draft", "write"] = "local"
+    access: Literal["local", "local_report", "demo", "report", "managed", "connection", "draft", "write"] = "local"
     provider: str | None = None
     description: str | None = None
     connection_action: Literal["begin", "status"] | None = None
@@ -134,7 +128,6 @@ TOOLS = (
     Tool(campaign, START_CAMPAIGN, access="managed"),
     Tool(connections.connect_ad_accounts, CONNECT, access="connection", connection_action="begin"),
     Tool(complete_ad_sign_in, CONNECT, access="connection", connection_action="status"),
-    Tool(x_ads_auth_status, READ_RESEARCH, access="report", provider="x"),
     Tool(linkedin_auth_status, READ_RESEARCH, access="report", provider="linkedin"),
     Tool(reddit_ads_auth_status, READ_RESEARCH, access="report", provider="reddit"),
     Tool(google.connection_status, READ_PROVIDER, "google_ads_auth_status", "report", "google"),
@@ -149,6 +142,9 @@ TOOLS = (
     Tool(reddit.list_ads, READ_PROVIDER, "reddit_ads_list_ads", "report", "reddit"),
     Tool(reddit.preview_paused_copy, READ_PROVIDER, "reddit_ads_preview_paused_copy", "report", "reddit"),
     Tool(reddit.get_performance, READ_PROVIDER, "reddit_ads_get_performance", "report", "reddit"),
+    Tool(openai_ads.connection_status, READ_PROVIDER, "openai_ads_auth_status", "report", "openai"),
+    Tool(openai_ads.list_inventory, READ_PROVIDER, "openai_ads_list_inventory", "report", "openai"),
+    Tool(openai_ads.get_performance, READ_PROVIDER, "openai_ads_get_performance", "report", "openai"),
     Tool(summary.ads_summary, READ_PROVIDER, access="report"),
     Tool(sample_ads.sample_ads_summary, READ_LOCAL, access="demo"),
     Tool(ad_preview_image, READ_LOCAL, access="draft"),
@@ -172,12 +168,24 @@ TOOLS = (
          description=f"{getdoc(google.create_paused_ad)}\n\n{AD_CREATIVE_CHECK}"),
     Tool(linkedin_ads.create_paused_ad, CONNECT, "linkedin_ads_create_paused_ad",
          description=f"{getdoc(linkedin_ads.create_paused_ad)}\n\n{AD_CREATIVE_CHECK}"),
+    Tool(openai_ads.create_paused_ad, CONNECT, "openai_ads_create_paused_ad",
+         description=f"{getdoc(openai_ads.create_paused_ad)}\n\n{AD_CREATIVE_CHECK}"),
     Tool(managed.setup_campaign, ToolAnnotations(destructiveHint=False, idempotentHint=True, openWorldHint=False),
          access="managed"),
     Tool(managed.run_campaign_research_now, CONNECT, access="managed"),
     Tool(research.set_campaign_research_topic, SAVE_RESEARCH, access="managed"),
     Tool(research.get_campaign_research_topic, READ_RESEARCH, access="managed"),
     Tool(research.list_campaign_opportunities, READ_RESEARCH, access="managed"),
+    *(tool for platform in ads_mcp.PLATFORMS.values() for tool in (
+        Tool(platform.connection_status, READ_RESEARCH, f"{platform.key}_ads_auth_status", "report", platform.key,
+             platform.tool_descriptions()["auth_status"]),
+        Tool(platform.list_tools, READ_PROVIDER, f"{platform.key}_ads_list_tools", "report", platform.key,
+             platform.tool_descriptions()["list_tools"]),
+        Tool(platform.call_tool, READ_PROVIDER, f"{platform.key}_ads_call_tool", "report", platform.key,
+             platform.tool_descriptions()["call_tool"]),
+        Tool(platform.prepare_action, SAVE_STATE, f"prepare_{platform.key}_ads_action", "draft", platform.key,
+             description=f"{platform.tool_descriptions()['prepare_action']}\n\n{AD_CREATIVE_CHECK}"),
+    )),
 )
 
 
@@ -192,7 +200,7 @@ def _threaded(function):
 def register_tools(server, *, hosted: bool = False, state_enabled: bool = False, demo_enabled: bool = False):
     for tool in TOOLS:
         if hosted and (
-            tool.access == "local"
+            tool.access in {"local", "local_report"}
             or (tool.access in {"managed", "draft", "write"} and not state_enabled)
             or (tool.access == "demo" and not (state_enabled and demo_enabled))
         ):
@@ -208,7 +216,9 @@ def register_tools(server, *, hosted: bool = False, state_enabled: bool = False,
             meta = {DRAFT_META: True}
         elif tool.access == "write":
             meta = {WRITE_META: True}
+        if tool.provider:
+            meta = {**(meta or {}), "reportingProvider": tool.provider}
         function = tool.function
-        if (hosted or tool.access == "report") and not iscoroutinefunction(function):
+        if (hosted or tool.access in {"report", "local_report"}) and not iscoroutinefunction(function):
             function = _threaded(function)
         server.add_tool(function, name=tool.name, annotations=tool.annotations, description=tool.description, meta=meta)

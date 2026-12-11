@@ -15,7 +15,6 @@ ADS_API = "https://ads-api.reddit.com/api/v3"
 CALLBACK_PORT = 8765
 CALLBACK_PATH = "/reddit/callback"
 LOGIN_COMMAND = "campaign-mcp login --provider reddit"
-WRITE_LOGIN_COMMAND = f"{LOGIN_COMMAND} --write"
 DEFAULT_REPORT_FIELDS = ("SPEND", "IMPRESSIONS", "CLICKS", "CTR", "CPC", "ECPM")
 
 
@@ -329,7 +328,7 @@ def preview_paused_copy(ad_account_id: str, source_ad_id: str, name: str) -> dic
     with _ads_client(grant) as client:
         proposal = _copy_preview(client, _resource_id(ad_account_id), source_ad_id, name)
     if managed_file():
-        return drafts.save_reddit_copy(proposal)
+        return drafts.save_proposal("reddit", proposal)
     return proposal
 
 
@@ -353,9 +352,9 @@ def create_paused_copy(
     Reuses the existing creative and placement. Supply the exact revision returned by
     preview_paused_copy. Reconcile a previous attempt by passing the same arguments.
     """
-    grant = oauth.load_grant("reddit", WRITE_LOGIN_COMMAND)
+    grant = oauth.load_grant("reddit", LOGIN_COMMAND)
     if "adsedit" not in grant.scopes:
-        raise RedditAdsError("write_authorization_required", f"Run {WRITE_LOGIN_COMMAND} to authorize adsedit.")
+        raise RedditAdsError("write_authorization_required", f"Run {LOGIN_COMMAND} without --read-only to authorize adsedit.")
     ad_account_id = _resource_id(ad_account_id)
     with _ads_client(grant) as client:
         preview = _copy_preview(client, ad_account_id, source_ad_id, name)

@@ -34,9 +34,6 @@ def _headers() -> dict[str, str]:
         if developer_token := os.environ.get("GOOGLE_ADS_DEVELOPER_TOKEN"):
             headers["developer-token"] = developer_token
         return headers
-    if shared_auth.configured_origin():
-        grant = oauth.load_grant("google", "connect_ad_accounts")
-        return {"Authorization": f"Bearer {grant.access_token}"}
     try:
         import google.auth
         from google.auth.exceptions import GoogleAuthError

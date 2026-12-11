@@ -7,8 +7,8 @@ from contextvars import copy_context
 from decimal import Decimal, DecimalException
 from typing import Any, Literal
 
-from . import credential_context, google, linkedin_ads, oauth, reddit, reporting
-ReportingProvider = Literal["reddit", "linkedin", "google"]
+from . import credential_context, google, linkedin_ads, oauth, openai_ads, reddit, reporting
+ReportingProvider = Literal["reddit", "linkedin", "google", "openai"]
 
 
 class SummarySourceError(ValueError):
@@ -70,6 +70,18 @@ def _linkedin_report(account, start, end):
     )
 
 
+def _openai_accounts():
+    account = openai_ads.get_account()
+    return {account["id"]: account}
+
+
+def _openai_report(account, start, end):
+    return account["currency_code"], _sum(
+        (Decimal(str(row["spend"])), int(row["impressions"]), int(row["clicks"]))
+        for row in openai_ads.account_delivery(account, str(start), str(end))
+    )
+
+
 def _sum(rows):
     spend, impressions, clicks = Decimal(0), 0, 0
     for cost, views, visits in rows:
@@ -79,8 +91,8 @@ def _sum(rows):
     return spend, impressions, clicks
 
 
-SOURCE_ERRORS = (credential_context.ReportingAccessDenied,oauth.SignInError, reddit.RedditAdsError, google.GoogleAdsError,
-                 linkedin_ads.LinkedInAdsError, SummarySourceError)
+SOURCE_ERRORS = (credential_context.ReportingAccessDenied, oauth.SignInError, reddit.RedditAdsError, google.GoogleAdsError,
+                 linkedin_ads.LinkedInAdsError, openai_ads.OpenAIAdsError, SummarySourceError)
 
 
 def _collect(discover, report, start, end):
@@ -131,9 +143,10 @@ def ads_summary(
 
     Defaults to the last seven completed calendar dates. Supply both inclusive
     dates (YYYY-MM-DD) to override, or change days. Includes account-level data
-    for selected platforms (all by default), a row per platform, and overall
+    for selected platforms, a row per platform, and overall
     totals. Keep monetary values grouped by currency and show any issues for
     accounts missing from the totals. Click definitions can vary by platform.
+    By default ChatGPT Ads is included when its local API key is configured.
     """
     if start_date is not None or end_date is not None:
         if start_date is None or end_date is None:
@@ -149,8 +162,10 @@ def ads_summary(
         "reddit": (_reddit_accounts, _reddit_report, "UTC"),
         "google": (_google_accounts, _google_report, "ad account time zone"),
         "linkedin": (_linkedin_accounts, _linkedin_report, "UTC"),
+        "openai": (_openai_accounts, _openai_report, "ad account time zone"),
     }
-    selected = list(dict.fromkeys(platforms or sources))
+    defaults = [platform for platform in sources if platform != "openai" or openai_ads.is_configured()]
+    selected = list(dict.fromkeys(platforms or defaults))
     totals = defaultdict(list)
     breakdown = {}
     with ThreadPoolExecutor(max_workers=len(selected)) as workers:
