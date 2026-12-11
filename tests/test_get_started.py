@@ -15,6 +15,8 @@ class GetStartedTests(unittest.TestCase):
         given = asyncio.run(server.get_prompt("get_started", {"website": "https://example.com"})).messages[0].content.text
         self.assertIn('"https://example.com"', given)
         self.assertIn("COMPETITION.md", given)
+        self.assertIn("RESEARCH.md", given)
+        self.assertIn("set_campaign_research_topic", given)
         self.assertIn("connect_ad_accounts", given)
         self.assertIn("already have tools from other connectors", given)
         self.assertIn("lead with them", given)
