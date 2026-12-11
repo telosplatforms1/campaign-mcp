@@ -6,6 +6,7 @@ import subprocess
 from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 from tempfile import SpooledTemporaryFile, TemporaryDirectory
 from zipfile import BadZipFile, ZipFile
 
@@ -175,7 +176,7 @@ def get_campaign_build_design(brand: str | None = None) -> BuildDesign:
     """Return the hosted user's saved design references and pinned skill for a private build."""
     state = managed_file()
     if state is None:
-        raise DesignSkillError("Campaign build design requires an authenticated owner.")
+        raise DesignSkillError("Distribution Factory build design requires an authenticated owner.")
     if brand is None:
         with _reference_database(state) as db:
             brands = [row[0] for row in db.execute("SELECT DISTINCT brand FROM brand_references ORDER BY brand")]
@@ -195,12 +196,13 @@ def _reference_location(path: Path) -> str:
     return f"{state}#{path.parent.name}/{path.name}" if state else str(path)
 
 
-def _save_reference(path: Path, content: str) -> None:
+def _save_reference(path: Path, content: str, replace: bool = False) -> None:
     if state := sandbox_file():
+        upsert = " ON CONFLICT (brand, name) DO UPDATE SET content = excluded.content" if replace else ""
         try:
             with _reference_database(state) as db:
                 db.execute(
-                    "INSERT INTO brand_references (brand, name, content) VALUES (?, ?, ?)",
+                    "INSERT INTO brand_references (brand, name, content) VALUES (?, ?, ?)" + upsert,
                     (path.parent.name, path.name, content),
                 )
         except sqlite3.IntegrityError:
@@ -208,7 +210,7 @@ def _save_reference(path: Path, content: str) -> None:
         return
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     try:
-        with path.open("x", encoding="utf-8") as file:
+        with path.open("w" if replace else "x", encoding="utf-8") as file:
             file.write(content)
     except FileExistsError:
         raise ValueError(f"This brand already has {path.name}. Read it before making changes.") from None
@@ -218,14 +220,89 @@ def save_brand_design(brand: str, content: str) -> dict[str, str | bool]:
     """Save a new brand DESIGN.md from an inspected reference website.
 
     For ad preparation, ask for permission before deriving missing guidance
-    from the advertiser's website. Include the source URL, observed design
-    decisions and uncertainties. Read existing files with get_brand_design.
+    from the advertiser's website. Inspect it at desktop and mobile sizes and
+    record the source URL, colors, typography, spacing, layout, components,
+    interaction states and uncertainties. Read existing files with
+    get_brand_design.
     """
     if not content.strip():
         raise ValueError("The design document is empty.")
     path = _design_path(brand)
     _save_reference(path, content)
     return {"brand": brand.lower(), "exists": True, "path": _reference_location(path)}
+
+
+PROFILE_DOCUMENTS = ("PRODUCT.md", "COMPETITION.md", "CLIENTS.md")
+
+
+def get_brand_profile(brand: str) -> dict:
+    """Read a brand's saved audit: PRODUCT.md (what it does and its features),
+    COMPETITION.md (competitors and a feature comparison table) and CLIENTS.md
+    (who it sells to).
+
+    Check it before planning a campaign so the brief starts from the saved
+    audit. If a document is missing, offer to audit the advertiser's marketing
+    website and wait for agreement, then follow save_brand_profile. When you
+    audit, also check get_brand_design. If the brand has no DESIGN.md, create
+    one from the same website in the same pass and save it with
+    save_brand_design; the agreement to read the site covers both.
+    """
+    folder = _design_path(brand).parent
+    documents = {}
+    for name in PROFILE_DOCUMENTS:
+        try:
+            documents[name] = {"content": _read_reference(folder / name), "path": _reference_location(folder / name)}
+        except FileNotFoundError:
+            pass
+    return {"brand": brand.lower(), "documents": documents,
+            "missing": [name for name in PROFILE_DOCUMENTS if name not in documents]}
+
+
+def save_brand_profile(
+    brand: str, document: Literal["PRODUCT.md", "COMPETITION.md", "CLIENTS.md"], content: str, replace: bool = False,
+) -> dict[str, str | bool]:
+    """Save one Markdown document of a brand's audit, built from its marketing website.
+
+    Read the site with the host's web tools: the home page and the product or
+    features, solutions, pricing, customers or case studies, integrations and
+    comparison pages it links to, including comparison or "vs" blog posts.
+    Tabs, accordions and FAQs count as the site; if a reader misses them,
+    read the page source. Save each document separately. Each starts with
+    Sources (each URL read, with the date you read it) and ends with
+    Uncertainties (anything you could not confirm).
+
+    - PRODUCT.md: an overview of what the product does, for whom, and its main
+      promise in a short paragraph, then features, one line per capability,
+      grouped by product (or product area for a single product), with the
+      page that states it.
+    - CLIENTS.md: the segments, roles and industries the site targets, named
+      customers and logos, and the use cases or outcomes it claims. Label each
+      item stated or inferred.
+    - COMPETITION.md: up to six products a buyer would compare it with,
+      covering each of its product areas, starting with any the site names,
+      then confirmed on each competitor's own site. Give each one's URL, the
+      product areas where it competes, and why. Then a Markdown feature
+      comparison table with the brand's 8 to 12 most important capabilities
+      as rows and the brand and each competitor as columns. Mark each cell
+      from that company's own pages and docs: yes (stated), partial (a
+      narrower version, explained under the table), no (absent from its
+      product pages and docs index), n/a (it does not sell in that product
+      area) or unknown (could not be settled). Label the brand's column as its
+      own claims. List the sources under the table.
+
+    If the brand has no DESIGN.md yet, create it from the same site with
+    save_brand_design. Summarize each document in at most three bullets with
+    its path; do not paste it unless the user asks. Pass
+    replace only to update a document you have read with get_brand_profile,
+    when the user asks for a refresh or a correction.
+    """
+    if document not in PROFILE_DOCUMENTS:
+        raise ValueError(f"Choose one of {', '.join(PROFILE_DOCUMENTS)}.")
+    if not content.strip():
+        raise ValueError(f"{document} is empty.")
+    path = _design_path(brand).with_name(document)
+    _save_reference(path, content, replace)
+    return {"brand": brand.lower(), "document": document, "path": _reference_location(path)}
 
 
 def save_example_landing_page(brand: str, reference: str) -> dict[str, str]:

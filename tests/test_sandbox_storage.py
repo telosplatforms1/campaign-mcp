@@ -36,6 +36,10 @@ class SandboxStorageTests(unittest.TestCase):
         designs.save_example_landing_page("telos", "https://example.org/product")
         with self.assertRaisesRegex(ValueError, "already has DESIGN.md"):
             designs.save_brand_design("telos", "Replacement")
+        designs.save_brand_profile("telos", "CLIENTS.md", "# Clients")
+        designs.save_brand_profile("telos", "CLIENTS.md", "# Refreshed clients", replace=True)
+        self.assertEqual(designs.get_brand_profile("telos")["documents"]["CLIENTS.md"]["content"], "# Refreshed clients")
+        self.assertEqual(designs.get_brand_design("telos")["content"], "# Design guidance")
         source = self.root / "source.png"
         source.write_bytes(b"\x89PNG\r\n\x1a\n" + b"fixture")
         image_id = drafts.import_image(source)["image_id"]

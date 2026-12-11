@@ -19,7 +19,7 @@ def owner_file(root: Path, owner: UUID) -> Path:
 
 
 def setup_campaign() -> dict:
-    """Open private Campaign storage. Safe to repeat and keeps saved research topics and findings."""
+    """Open private Distribution Factory storage. Safe to repeat and keeps saved research topics and findings."""
     state = local_research.get_topic()
     return {
         "status": "ready",
@@ -33,13 +33,13 @@ def setup_campaign() -> dict:
 
 
 def run_campaign_research_now(topic: str | None = None) -> dict:
-    """Search all saved Campaign research topics now, or supply one saved topic. Managed searches run in the background. Use get_campaign_research_topic for status and list_campaign_opportunities for findings."""
+    """Search all saved Distribution Factory research topics now, or supply one saved topic. Managed searches run in the background. Use get_campaign_research_topic for status and list_campaign_opportunities for findings."""
     if topic is not None:
         topic = research.validate_topic(topic)
     if managed_file():
         return local_research.request_research_now(topic)
     if research.uses_telos():
-        raise CampaignResearchError("Run on-demand Telos research through the hosted Campaign MCP.")
+        raise CampaignResearchError("Run on-demand Telos research through the hosted Distribution Factory.")
     result = local_research.run_search(topic=topic)
     if result is None:
         return {"status": "running"}

@@ -39,7 +39,7 @@ def _headers() -> dict[str, str]:
         from google.auth.exceptions import GoogleAuthError
         from google.auth.transport.requests import Request
     except ImportError:
-        raise GoogleAdsError("Install Campaign MCP with the google extra to connect Google Ads.") from None
+        raise GoogleAdsError("Install Distribution Factory with the google extra to connect Google Ads.") from None
 
     try:
         credentials, _ = google.auth.default(scopes=[SCOPE])

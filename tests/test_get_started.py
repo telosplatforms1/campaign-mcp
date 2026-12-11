@@ -1,0 +1,19 @@
+import asyncio
+import unittest
+
+from campaign_mcp.cli import server
+
+
+class GetStartedTests(unittest.TestCase):
+    def test_prompt_and_tool_start_with_the_brand_audit(self):
+        prompts = {prompt.name: prompt for prompt in asyncio.run(server.list_prompts())}
+        self.assertEqual(prompts["get_started"].title, "Get started")
+        self.assertIn("get_started", {tool.name for tool in asyncio.run(server.list_tools())})
+
+        asked = asyncio.run(server.get_prompt("get_started", {})).messages[0].content.text
+        self.assertIn("Ask for their marketing website", asked)
+        given = asyncio.run(server.get_prompt("get_started", {"website": "https://example.com"})).messages[0].content.text
+        self.assertIn('"https://example.com"', given)
+        self.assertIn("COMPETITION.md", given)
+        self.assertIn("connect_ad_accounts", given)
+        self.assertIn("already have tools from other connectors", given)

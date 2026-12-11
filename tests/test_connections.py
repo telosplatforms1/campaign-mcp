@@ -22,6 +22,25 @@ class SelfHostedSignInTests(unittest.TestCase):
         self.assertIn("login --provider linkedin --read-only", read_only["connections"]["linkedin"]["message"])
         self.assertIn("META_ADS_CLIENT_ID", links["meta"]["message"])
         self.assertNotIn("http", json.dumps(links))
+        self.assertEqual(read_only["telos_option"]["url"], connections.TELOS_MCP_URL)
+        with patch.dict(os.environ, {"CAMPAIGN_MCP_TELOS_MCP_URL": "https://staging.example/mcp"}):
+            self.assertIn("https://staging.example/mcp", connections.connect_ad_accounts()["telos_option"]["message"])
+
+    def test_saved_sign_ins_are_listed_and_disconnected(self):
+        oauth.save_private_json(oauth.credential_path("reddit"), {
+            "access_token": "secret", "expires_at": time() - 60, "scopes": ["adsread"], "refresh_token": "r"})
+        oauth.save_private_json(oauth.credential_path("linkedin"), {
+            "access_token": "secret", "expires_at": time() + 3600, "scopes": ["r_ads"]})
+        listed = {row["platform"]: row for row in connections.ad_connections()["connections"]}
+        self.assertEqual(listed["reddit"]["status"], "connected")
+        self.assertTrue(listed["reddit"]["renews_automatically"])
+        self.assertEqual(listed["linkedin"]["status"], "expiring")
+        self.assertEqual(listed["x"]["status"], "not_connected")
+        self.assertEqual(listed["google"]["status"], "managed_outside")
+        self.assertNotIn("secret", json.dumps(listed))
+        self.assertEqual(connections.disconnect_ad_account("reddit")["status"], "disconnected")
+        self.assertFalse(oauth.credential_path("reddit").exists())
+        self.assertEqual(connections.disconnect_ad_account("reddit")["status"], "not_connected")
 
     def test_grants_issued_by_telos_are_not_used_locally(self):
         path = oauth.credential_path("reddit")

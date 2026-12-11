@@ -24,6 +24,21 @@ class DesignLibraryTests(unittest.TestCase):
             designs.save_brand_design("telos", "replacement")
         self.assertEqual(designs.get_brand_design("telos")["content"], content)
 
+    def test_audit_documents_are_saved_separately_and_replaced_on_request(self):
+        self.assertEqual(designs.get_brand_profile("telos")["missing"], list(designs.PROFILE_DOCUMENTS))
+        designs.save_brand_profile("Telos", "PRODUCT.md", "# Product")
+        designs.save_brand_profile("telos", "COMPETITION.md", "# Competition")
+        profile = designs.get_brand_profile("telos")
+        self.assertEqual(profile["missing"], ["CLIENTS.md"])
+        self.assertEqual(profile["documents"]["COMPETITION.md"]["content"], "# Competition")
+        with self.assertRaisesRegex(ValueError, "already has PRODUCT.md"):
+            designs.save_brand_profile("telos", "PRODUCT.md", "# Other")
+        designs.save_brand_profile("telos", "PRODUCT.md", "# Refreshed", replace=True)
+        self.assertEqual(designs.get_brand_profile("telos")["documents"]["PRODUCT.md"]["content"], "# Refreshed")
+        with self.assertRaisesRegex(ValueError, "Choose one of"):
+            designs.save_brand_profile("telos", "../DESIGN.md", "# Escape")
+        self.assertFalse(designs.get_brand_design("telos")["exists"])
+
     def test_landing_page_skill_is_verified_and_reused(self):
         archive = self.root / "fixture.zip"
         folder = ".agents/skills/impeccable"

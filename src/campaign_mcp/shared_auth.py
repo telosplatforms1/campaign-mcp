@@ -1,4 +1,4 @@
-"""Ad platforms Campaign MCP connects to, and scopes shared across modules."""
+"""Ad platforms Distribution Factory connects to, and scopes shared across modules."""
 
 from typing import Literal, get_args
 

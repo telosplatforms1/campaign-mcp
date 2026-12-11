@@ -205,7 +205,7 @@ def get_preview(draft_id: str) -> dict[str, Any]:
 
 
 def list_ad_drafts(limit: Annotated[int, Field(ge=1, le=50)] = 20) -> dict:
-    """Find the latest ad drafts in the current Campaign profile."""
+    """Find the latest ad drafts in the current Distribution Factory profile."""
     drafts = []
     with _database() as connection:
         rows = connection.execute("SELECT id, revision, preview, approvals FROM drafts ORDER BY rowid DESC LIMIT ?", (limit,))
