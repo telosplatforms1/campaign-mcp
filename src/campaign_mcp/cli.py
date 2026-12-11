@@ -17,8 +17,9 @@ server = FastMCP(
     instructions=(
         f"{REPLY_STYLE} "
         "Start a new user, or a brand without a saved audit, with the get_started workflow: ask for their "
-        "marketing website and permission to read it, save PRODUCT.md, CLIENTS.md, COMPETITION.md and any "
-        "missing DESIGN.md as get_brand_profile describes, then ask them to connect ad accounts with their "
+        "marketing website and permission to read it, save PRODUCT.md, CLIENTS.md, COMPETITION.md, RESEARCH.md "
+        "and any missing DESIGN.md as save_brand_profile describes, offer the suggested research topics to "
+        "track, then ask them to connect ad accounts with their "
         f"own platform apps, mentioning Telos only as an optional shortcut. {EXISTING_CONNECTORS} "
         "Use the same audit when the user asks to audit their website, product or competitors. "
         "When the user asks to start or create a campaign, call the campaign tool and follow its workflow in order. "

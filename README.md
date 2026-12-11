@@ -31,10 +31,14 @@ claude mcp add --transport stdio campaign -- uv --directory "$PWD" run campaign-
 Open a new chat and start with a brand audit: run the **Get started** prompt
 (`/mcp__campaign__get_started` in Claude Code) or ask **“Audit my website
 https://example.com.”** With your permission, the assistant reads the site
-with its own web tools and saves three documents for the brand: `PRODUCT.md`
-(what it does and its features), `CLIENTS.md` (who it sells to) and
-`COMPETITION.md` (competitors and a feature comparison table). It also saves a
-`DESIGN.md` if the brand has none. It then asks you to connect your ad
+with its own web tools and saves four documents for the brand: `PRODUCT.md`
+(what it does and its features), `CLIENTS.md` (who it sells to),
+`COMPETITION.md` (competitors and a feature comparison table) and
+`RESEARCH.md` (suggested topics to track). It also saves a `DESIGN.md` if the
+brand has none. It then asks which suggested topics to track, saves your
+picks as [research topics](#distribution-factory-research) and marks them in
+`RESEARCH.md`. Saving topics needs no keys; fetching results needs your own
+`XAI_API_KEY` and `PERPLEXITY_API_KEY`. It then asks you to connect your ad
 accounts with your own platform apps, and mentions Telos as an optional
 shortcut. The audit itself needs
 no ad accounts, only an assistant that can browse the web.

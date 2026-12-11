@@ -232,13 +232,13 @@ def save_brand_design(brand: str, content: str) -> dict[str, str | bool]:
     return {"brand": brand.lower(), "exists": True, "path": _reference_location(path)}
 
 
-PROFILE_DOCUMENTS = ("PRODUCT.md", "COMPETITION.md", "CLIENTS.md")
+PROFILE_DOCUMENTS = ("PRODUCT.md", "COMPETITION.md", "CLIENTS.md", "RESEARCH.md")
 
 
 def get_brand_profile(brand: str) -> dict:
     """Read a brand's saved audit: PRODUCT.md (what it does and its features),
-    COMPETITION.md (competitors and a feature comparison table) and CLIENTS.md
-    (who it sells to).
+    COMPETITION.md (competitors and a feature comparison table), CLIENTS.md
+    (who it sells to) and RESEARCH.md (topics to track).
 
     Check it before planning a campaign so the brief starts from the saved
     audit. If a document is missing, offer to audit the advertiser's marketing
@@ -259,7 +259,8 @@ def get_brand_profile(brand: str) -> dict:
 
 
 def save_brand_profile(
-    brand: str, document: Literal["PRODUCT.md", "COMPETITION.md", "CLIENTS.md"], content: str, replace: bool = False,
+    brand: str, document: Literal["PRODUCT.md", "COMPETITION.md", "CLIENTS.md", "RESEARCH.md"], content: str,
+    replace: bool = False,
 ) -> dict[str, str | bool]:
     """Save one Markdown document of a brand's audit, built from its marketing website.
 
@@ -289,6 +290,13 @@ def save_brand_profile(
       product pages and docs index), n/a (it does not sell in that product
       area) or unknown (could not be settled). Label the brand's column as its
       own claims. List the sources under the table.
+    - RESEARCH.md: save it last, from the other three. Suggest 5 to 8 topics
+      to track: competitor launches and pricing, the problems and questions
+      of the clients named in CLIENTS.md, category and keyword trends, and
+      the communities or channels where those buyers talk. Give each topic as
+      a search phrase of one line, why it matters with the document it comes
+      from, and its status: suggested or tracking. It needs no Sources
+      section; end with Uncertainties.
 
     If the brand has no DESIGN.md yet, create it from the same site with
     save_brand_design. Summarize each document in at most three bullets with
