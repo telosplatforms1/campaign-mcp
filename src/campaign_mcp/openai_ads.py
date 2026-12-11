@@ -45,7 +45,7 @@ def _client() -> httpx.Client:
     if not key:
         if credential_context.uses_reporting_grants():
             raise OpenAIAdsError("signed_out", "Connect ChatGPT Ads with an Advertiser API key in Telos.")
-        raise OpenAIAdsError("signed_out", f"Set {KEY_ENV} in the local Campaign MCP process.")
+        raise OpenAIAdsError("signed_out", f"Set {KEY_ENV} in the local Distribution Factory process.")
     if not re.fullmatch(r"[!-~]+", key):
         raise OpenAIAdsError("unauthorized", f"Check the format of {KEY_ENV}.")
     return httpx.Client(base_url=API, headers={"Authorization": f"Bearer {key}"}, timeout=20)

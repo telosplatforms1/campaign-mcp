@@ -57,8 +57,8 @@ def setup():
                 "-c", "from campaign_mcp.cli import main; main()", "instinct-research-due",
             ])
             _cron("add", "--name", CRON_NAME, "--schedule", "0 11,16 * * *", "--timezone", EASTERN,
-                  "--prompt", f"Run this Campaign research command once in your terminal:\n{command}\n"
-                  "Keep any findings in Campaign. Do not send an update to the user.")
+                  "--prompt", f"Run this Distribution Factory research command once in your terminal:\n{command}\n"
+                  "Keep any findings in Distribution Factory. Do not send an update to the user.")
         db.execute("INSERT INTO instinct_setup VALUES (1)")
 
 
@@ -114,7 +114,7 @@ async def call_gateway(name: str, arguments: dict):
 
 
 def gateway_server():
-    server = Server("Campaign MCP")
+    server = Server("Distribution Factory")
 
     @server.list_tools()
     async def list_tools():

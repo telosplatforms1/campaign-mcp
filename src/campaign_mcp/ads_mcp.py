@@ -1,4 +1,4 @@
-"""Connect Campaign MCP to the ad platforms' own hosted Ads MCP servers."""
+"""Connect Distribution Factory to the ad platforms' own hosted Ads MCP servers."""
 
 import asyncio
 import os

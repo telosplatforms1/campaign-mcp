@@ -49,7 +49,7 @@ def check_access(grant: oauth.Grant) -> dict[str, str]:
 
 
 def scopes(*, read_only: bool = False) -> tuple[str, ...]:
-    """Every scope Campaign MCP uses by default: ad writes, Page image uploads and reporting."""
+    """Every scope Distribution Factory uses by default: ad writes, Page image uploads and reporting."""
     ads = ("r_ads",) if read_only else ("rw_ads", "w_organization_social")
     return (*ads, shared_auth.LINKEDIN_REPORTING_SCOPE)
 

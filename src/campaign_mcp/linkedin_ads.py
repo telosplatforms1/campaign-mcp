@@ -104,6 +104,13 @@ def get_performance(
 
     Use inclusive YYYY-MM-DD dates in UTC. Choose ACCOUNT, CAMPAIGN_GROUP,
     CAMPAIGN, CREATIVE or another documented LinkedIn Analytics Finder pivot.
+    Campaign Manager's ad sets are API campaigns, so pass an ad set's ID as
+    campaign_id. For professional demographics use a member pivot such as
+    MEMBER_JOB_FUNCTION, MEMBER_SENIORITY, MEMBER_INDUSTRY,
+    MEMBER_COMPANY_SIZE, MEMBER_JOB_TITLE, MEMBER_COMPANY or MEMBER_COUNTRY_V2.
+    pivotValues are URNs; report their names, not the raw URNs. LinkedIn omits
+    member values below its privacy minimum and can take 24 to 48 hours to
+    report them, so a missing row is unreported, not zero.
     Pass fields to override the default selection, for example impressions,
     videoViews, or landingPageClicks. LinkedIn requires r_ads_reporting.
     Empty results may mean no activity or insufficient reporting access.

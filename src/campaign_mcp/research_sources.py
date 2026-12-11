@@ -1,4 +1,4 @@
-"""Direct, read-only research requests for the Campaign MCP local worker."""
+"""Direct, read-only research requests for the Distribution Factory local worker."""
 
 import json
 import os

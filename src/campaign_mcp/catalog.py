@@ -1,4 +1,4 @@
-"""Canonical Campaign MCP tool definitions for local and hosted clients."""
+"""Canonical Distribution Factory tool definitions for local and hosted clients."""
 
 import json
 from dataclasses import dataclass
@@ -16,6 +16,22 @@ CONNECTION_META = "campaignConnection"
 DRAFT_META = "campaignDraft"
 WRITE_META = "campaignWrite"
 APPROVE_TOOL = "approve_ad_revision"
+
+REPLY_STYLE = (
+    "Keep replies short. Lead with the result in one sentence. Do not narrate tool calls or repeat tool "
+    "output. Summarize each saved document in at most three bullets and give its path instead of pasting it. "
+    "Show a full table or document only when the user asks. Ask one question at a time, with each option "
+    "on one short line. Keep a warm, positive tone: frame gaps and competitor strengths as opportunities and "
+    "never criticize the user's site or product, while staying accurate."
+)
+
+EXISTING_CONNECTORS = (
+    "Before asking to connect ad accounts, check which ad platforms already have tools from other connectors "
+    "in this client. Say in one line which are already connected and use those for reports and account "
+    "details. Offer to connect only the missing platforms, plus any platform where the user wants to create "
+    "ads or change budgets, because those changes go through Distribution Factory's approval flow. If every "
+    "platform they use is connected and they only want reports, skip the connect step."
+)
 
 CREATIVE_REFERENCE_CHECK = (
     "Check get_brand_design for the advertiser and check the current project and user-provided references. "
@@ -54,6 +70,33 @@ LANDING_PAGE_GUIDANCE = (
     "site's deployment workflow when available."
 )
 
+def get_started(website: str = "") -> str:
+    """Start Distribution Factory for a new user with a brand audit of their marketing website."""
+    website = website.strip()
+    ask = (
+        f"Use the website supplied by the user: {json.dumps(website, ensure_ascii=False)}. "
+        "Ask for permission to read it and wait for their answer."
+        if website else
+        "Ask for their marketing website and, in the same question, for permission to read it. Wait for their answer."
+    )
+    return (
+        f"{REPLY_STYLE}\n\n"
+        "Welcome the user in one sentence: Distribution Factory audits their website, then plans campaigns, "
+        "ad graphics, landing pages and paused ads, with their approval at each step.\n\n"
+        f"1. {ask}\n"
+        "2. Use the site's domain name as the brand identifier. Call get_brand_profile and get_brand_design. "
+        "If nothing is missing, summarize them and go to step 4.\n"
+        "3. Audit the site and save PRODUCT.md, CLIENTS.md and COMPETITION.md separately, plus any missing "
+        "DESIGN.md, as get_brand_profile describes. Summarize each in at most three bullets, including where the "
+        "brand stands against competitors, and give the paths. Offer the full comparison table.\n"
+        f"4. Ask the user to connect their ad accounts so campaigns and reports use real data. {EXISTING_CONNECTORS} "
+        "For platforms still to connect, call connect_ad_accounts and offer both ways: through Telos, which "
+        "needs only a Telos sign-in and gives browser links for each platform, or self-hosted with their own "
+        "platform developer apps. Explain the trade-off in one line each and wait for their choice. If they "
+        "decline, offer to start a campaign with the campaign tool."
+    )
+
+
 def campaign(topic: str = "") -> str:
     """Start a guided campaign. Pass the topic if the user has already provided it."""
     topic = topic.strip()
@@ -64,7 +107,10 @@ def campaign(topic: str = "") -> str:
     return (
         f"{kickoff}\n\n"
         "Follow these steps in order. Reuse details the user has already supplied and keep each question concise.\n"
-        f"1. Identify the advertiser from the request or the project. Ask if it is unclear. {CREATIVE_REFERENCE_CHECK}\n"
+        f"1. Identify the advertiser from the request or the project. Ask if it is unclear. {CREATIVE_REFERENCE_CHECK} "
+        "Read the advertiser's audit with get_brand_profile and use it for the hook, the audience and the "
+        "landing page. If it is missing, offer to audit their marketing website with save_brand_profile "
+        "in the same question as any missing references.\n"
         "2. Ask which ad platform or platforms the campaign should target. Use their selection for "
         "the graphics. Ask about an ad format only when the choice affects the creative.\n"
         "3. Generate an ad graphic for each selected platform with the host's image tools. Use the verified "
@@ -113,7 +159,7 @@ class Tool:
     access: Literal["local", "local_report", "demo", "report", "managed", "connection", "draft", "write"] = "local"
     provider: str | None = None
     description: str | None = None
-    connection_action: Literal["begin", "status"] | None = None
+    connection_action: Literal["begin", "status", "list", "disconnect"] | None = None
 
 
 READ_PROVIDER = ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=True)
@@ -123,11 +169,15 @@ SAVE_STATE = ToolAnnotations(destructiveHint=False, openWorldHint=False)
 SAVE_RESEARCH = ToolAnnotations(destructiveHint=False, idempotentHint=True, openWorldHint=True)
 START_CAMPAIGN = ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False)
 CONNECT = ToolAnnotations(destructiveHint=False, openWorldHint=True)
+DISCONNECT = ToolAnnotations(destructiveHint=True, idempotentHint=True, openWorldHint=False)
 
 TOOLS = (
+    Tool(get_started, START_CAMPAIGN, access="managed"),
     Tool(campaign, START_CAMPAIGN, access="managed"),
     Tool(connections.connect_ad_accounts, CONNECT, access="connection", connection_action="begin"),
     Tool(complete_ad_sign_in, CONNECT, access="connection", connection_action="status"),
+    Tool(connections.ad_connections, READ_LOCAL, access="connection", connection_action="list"),
+    Tool(connections.disconnect_ad_account, DISCONNECT, access="connection", connection_action="disconnect"),
     Tool(linkedin_auth_status, READ_RESEARCH, access="report", provider="linkedin"),
     Tool(reddit_ads_auth_status, READ_RESEARCH, access="report", provider="reddit"),
     Tool(google.connection_status, READ_PROVIDER, "google_ads_auth_status", "report", "google"),
@@ -158,6 +208,8 @@ TOOLS = (
     ),
     Tool(designs.save_brand_design, SAVE_STATE, access="managed"),
     Tool(designs.save_example_landing_page, SAVE_STATE, access="managed"),
+    Tool(designs.get_brand_profile, START_CAMPAIGN, access="managed"),
+    Tool(designs.save_brand_profile, SAVE_STATE, access="managed"),
     Tool(designs.load_landing_page_skill, SAVE_RESEARCH, access="managed"),
     Tool(drafts.prepare_ad, SAVE_STATE, "prepare_ad", "draft",
          description=f"{getdoc(drafts.prepare_ad)}\n\n{AD_CREATIVE_CHECK}"),

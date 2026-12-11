@@ -9,12 +9,18 @@ from typing import get_args
 import anyio
 from mcp.server.fastmcp import FastMCP
 
-from .catalog import AD_CREATIVE_CHECK, LANDING_PAGE_GUIDANCE, campaign, register_tools
+from .catalog import AD_CREATIVE_CHECK, EXISTING_CONNECTORS, LANDING_PAGE_GUIDANCE, REPLY_STYLE, campaign, get_started, register_tools
 from . import ads_mcp, drafts, instinct, linkedin, local_research, oauth, openai_ads, reddit, research, summary
 
 server = FastMCP(
-    "Campaign MCP",
+    "Distribution Factory",
     instructions=(
+        f"{REPLY_STYLE} "
+        "Start a new user, or a brand without a saved audit, with the get_started workflow: ask for their "
+        "marketing website and permission to read it, save PRODUCT.md, CLIENTS.md, COMPETITION.md and any "
+        "missing DESIGN.md as get_brand_profile describes, then ask them to connect ad accounts through Telos "
+        f"or self-hosted. {EXISTING_CONNECTORS} "
+        "Use the same audit when the user asks to audit their website, product or competitors. "
         "When the user asks to start or create a campaign, call the campaign tool and follow its workflow in order. "
         "When someone asks to log in, use connect_ad_accounts to get sign-in links. "
         "Show the links, let the user authorize each account, then call complete_ad_sign_in. "
@@ -59,6 +65,7 @@ server = FastMCP(
 )
 
 
+server.prompt(title="Get started")(get_started)
 server.prompt(title="Start a campaign")(campaign)
 register_tools(server)
 
@@ -69,14 +76,14 @@ def main() -> None:
     sign_in = commands.add_parser("login", help="Connect an ads account in the system browser")
     sign_in.add_argument("--client-id")
     sign_in.add_argument("--read-only", action="store_true",
-                         help="Request only read access instead of every permission Campaign MCP uses")
+                         help="Request only read access instead of every permission Distribution Factory uses")
     status = commands.add_parser("status", help="Check ads account access")
     oauth_providers = {"linkedin": linkedin, "reddit": reddit, **ads_mcp.PLATFORMS}
     sign_in.add_argument("--provider", choices=tuple(oauth_providers), default="linkedin")
     status.add_argument("--provider", choices=(*oauth_providers, "openai"), default="linkedin")
     commands.add_parser("serve", help="Run the MCP server over stdio")
-    commands.add_parser("serve-instinct", help="Connect Instinct to the shared Telos Campaign MCP")
-    commands.add_parser("serve-http", help="Run the private shared Campaign service over HTTP")
+    commands.add_parser("serve-instinct", help="Connect Instinct to the shared Telos Distribution Factory")
+    commands.add_parser("serve-http", help="Run the private shared Distribution Factory service over HTTP")
     summary_parser = commands.add_parser("summary", help="Summarize delivery across connected ad platforms")
     summary_parser.add_argument("--days", type=int, default=7)
     summary_parser.add_argument("--start-date")

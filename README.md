@@ -1,4 +1,4 @@
-# Campaign MCP
+# Distribution Factory
 
 A local MCP server for campaign planning, ad previews, research, and
 ad-platform reporting. Codex and Claude Code can launch it over stdio.
@@ -6,7 +6,7 @@ ad-platform reporting. Codex and Claude Code can launch it over stdio.
 ## Install locally
 
 Install Git, [uv](https://docs.astral.sh/uv/getting-started/installation/), and
-either Codex or Claude Code. Campaign MCP requires Python 3.11 or later. uv can
+either Codex or Claude Code. Distribution Factory requires Python 3.11 or later. uv can
 download a compatible Python if you need one.
 
 ```sh
@@ -18,23 +18,34 @@ uv sync
 ### Add the MCP server
 
 From the checkout, run the line for your client. `$PWD` supplies the absolute
-path so the client can launch Campaign MCP from any project.
+path so the client can launch Distribution Factory from any project.
 
 ```sh
 codex mcp add campaign -- uv --directory "$PWD" run campaign-mcp serve
 claude mcp add --transport stdio campaign -- uv --directory "$PWD" run campaign-mcp serve
 ```
 
-Open a new chat and ask **“Show me a sample ads summary.”** The
+Open a new chat and start with a brand audit: run the **Get started** prompt
+(`/mcp__campaign__get_started` in Claude Code) or ask **“Audit my website
+https://example.com.”** With your permission, the assistant reads the site
+with its own web tools and saves three documents for the brand: `PRODUCT.md`
+(what it does and its features), `CLIENTS.md` (who it sells to) and
+`COMPETITION.md` (competitors and a feature comparison table). It also saves a
+`DESIGN.md` if the brand has none. It then asks you to connect your ad
+accounts, through Telos or with your own platform apps. The audit itself needs
+no ad accounts, only an assistant that can browse the web.
+
+To explore without a website, ask **“Show me a sample ads summary.”** The
 `sample_ads_summary` tool returns synthetic campaigns and research data
 without credentials. This setup was verified from a clean macOS clone with an
-empty Campaign profile.
+empty Distribution Factory profile.
 
 ### What works without a Telos account
 
 These workflows also work without ad accounts or research API keys.
 
 - Open the guided campaign prompt and explore synthetic ad and research data.
+- Audit a brand's website into saved product, clients and competition documents and a `DESIGN.md`.
 - Save a brand's `DESIGN.md` and a reference landing page.
 - Import an image, prepare and review an ad draft with supplied account and
   placement details, and approve its exact revision in an interactive
@@ -52,15 +63,15 @@ commands.
 | --- | --- |
 | Reddit inventory, reporting, and paused ad copies | A [Reddit Ads developer app](#connect-reddit-ads), its client ID and secret, and access to the ad account. Request write access for paused copies. |
 | LinkedIn inventory | A [LinkedIn Advertising API app with native OAuth and PKCE](#connect-linkedin), its client ID, and access to the ad account. |
-| LinkedIn performance reporting | `r_ads_reporting`, requested by default locally and through the [hosted Campaign MCP](#shared-campaign-in-galileo-instinct-and-claude). |
-| New LinkedIn Single Image Ads | `rw_ads` and `w_organization_social`, requested by default locally and through the [hosted Campaign MCP](#shared-campaign-in-galileo-instinct-and-claude), as a LinkedIn member with the required Page role. |
+| LinkedIn performance reporting | `r_ads_reporting`, requested by default locally and through the [hosted Distribution Factory](#shared-distribution-factory-in-galileo-instinct-and-claude). |
+| New LinkedIn Single Image Ads | `rw_ads` and `w_organization_social`, requested by default locally and through the [hosted Distribution Factory](#shared-distribution-factory-in-galileo-instinct-and-claude), as a LinkedIn member with the required Page role. |
 | Google Ads inventory, reporting, and paused ad creation | The optional `google` dependency, [Google Application Default Credentials with the Ads scope](#connect-google-ads), and access to the ad account. |
 | ChatGPT Ads inventory, reporting and paused ad creation | An [Advertiser API key](#connect-chatgpt-ads) for the ad account. Use a read-only key for reporting or a key with write access for creating ads. |
 | X Ads and Meta Ads through their own Ads MCP servers | [Browser consent for the ad account](#connect-x-ads-and-meta-ads). X needs your own X app in `X_ADS_CLIENT_ID`. Meta needs your own Meta app in `META_ADS_CLIENT_ID`. |
 | Fetching new research or running the local research worker | Your own `XAI_API_KEY` and `PERPLEXITY_API_KEY` in the [research process environment](#run-local-searches-with-your-own-keys). |
 | Loading the landing-page design skill | GitHub CLI (`gh`) and network access for the [first Impeccable download](#build-a-landing-page-from-a-reference-site). The verified copy is cached locally. |
-| Browser sign-in links from `connect_ad_accounts` | A Telos account and the [hosted Campaign MCP](#shared-campaign-in-galileo-instinct-and-claude), plus access to the ad accounts you connect. |
-| Research through the hosted Campaign MCP | A [Telos account and browser OAuth](#instinct-with-telos-managed-storage). The hosted worker uses Telos's provider keys. |
+| Browser sign-in links from `connect_ad_accounts` | A Telos account and the [hosted Distribution Factory](#shared-distribution-factory-in-galileo-instinct-and-claude), plus access to the ad accounts you connect. |
+| Research through the hosted Distribution Factory | A [Telos account and browser OAuth](#instinct-with-telos-managed-storage). The hosted worker uses Telos's provider keys. |
 | Direct access to the Telos research API from a trusted local process | A [Telos account API key](#optional-telos-hosting) with `automations:read` and `automations:write`. |
 
 ## Two ways to connect ad accounts
@@ -70,7 +81,7 @@ assistant to connect ad accounts and `connect_ad_accounts` returns the steps
 for each platform, such as `campaign-mcp login` or Application Default
 Credentials. Grants stay in your local profile.
 
-The [hosted Campaign MCP over OAuth](#shared-campaign-in-galileo-instinct-and-claude)
+The [hosted Distribution Factory over OAuth](#shared-distribution-factory-in-galileo-instinct-and-claude)
 connects through Telos's platform apps instead. You sign in to Telos, approve
 access at each platform, and the grants stay on Telos's servers for your Telos
 account. Telos never hands those grants to a local install.
@@ -81,7 +92,7 @@ A local install signs in to X with your own X app. In the X developer portal,
 enable OAuth 2.0 for the app as a public client (Native App, no client secret),
 add the callback `http://127.0.0.1:8765/x/callback`, and make sure the app has
 X Ads API access. Set `X_ADS_CLIENT_ID` to the app's OAuth 2.0 client ID in the
-environment that runs Campaign MCP; it must stay set because refreshing the
+environment that runs Distribution Factory; it must stay set because refreshing the
 rotating token uses it.
 
 Run `uv run campaign-mcp login --provider x`. It asks for reporting, ads and
@@ -89,7 +100,7 @@ media permissions; add `--read-only` for reporting only. The browser grants cons
 local profile stores the rotating token.
 Use `uv run campaign-mcp status --provider x` to verify discovery on X's Ads MCP.
 Signing in again on another standalone installation can revoke the earlier grant.
-The hosted Campaign MCP uses Telos's own X app registration.
+The hosted Distribution Factory uses Telos's own X app registration.
 
 A local install signs in to Meta Ads with your own Meta app. In Meta for
 Developers, add the "Create & manage ads with ads MCP server" use case, add the
@@ -98,7 +109,7 @@ the app ID. Meta signs in with PKCE, so no app secret is needed. Only people wit
 a role on the app can sign in until Meta approves it through App Review. Run
 `uv run campaign-mcp login --provider meta`; add `--read-only` to skip ad management.
 Meta issues no refresh token, so sign in again when the grant expires. The
-[hosted Campaign MCP](#shared-campaign-in-galileo-instinct-and-claude) uses
+[hosted Distribution Factory](#shared-distribution-factory-in-galileo-instinct-and-claude) uses
 Telos's own Meta app instead.
 
 Each platform has the same tools. `x_ads_list_tools` and `meta_ads_list_tools`
@@ -176,7 +187,7 @@ uv run campaign-mcp login --provider reddit --client-id YOUR_REDDIT_ADS_CLIENT_I
 uv run campaign-mcp status --provider reddit
 ```
 
-Campaign MCP requests `adsread` and saves the short-lived token in a user-only
+Distribution Factory requests `adsread` and saves the short-lived token in a user-only
 `reddit.json` beside the LinkedIn credential file. The app secret is needed for
 the OAuth exchange and stays out of the credential file and the MCP responses.
 Run login again after expiration. Call `reddit_ads_auth_status` to verify the
@@ -245,7 +256,7 @@ Unavailable metrics and ratios with a zero denominator are null.
 ## Connect ChatGPT Ads
 
 Create an Advertiser API key in Ads Manager settings and inject it as
-`OPENAI_ADS_API_KEY` into the trusted local Campaign MCP process from your
+`OPENAI_ADS_API_KEY` into the trusted local Distribution Factory process from your
 secret store. Each key is scoped to one ad account. [OpenAI Ads authentication](https://developers.openai.com/ads/api-reference/authentication)
 
 Run `uv run campaign-mcp status --provider openai` in a process with the same
@@ -255,7 +266,7 @@ key, or call `openai_ads_auth_status` from the MCP client. Use
 includes ChatGPT Ads when the key is configured. Use
 `uv run campaign-mcp summary --platform openai` for just that account.
 
-On the [hosted Campaign MCP](#shared-campaign-in-galileo-instinct-and-claude),
+On the [hosted Distribution Factory](#shared-distribution-factory-in-galileo-instinct-and-claude),
 ask your assistant to connect ChatGPT Ads and open the link. Enter the key on
 the signed-in Telos page, never in chat. Telos checks it with ChatGPT Ads,
 stores it encrypted for your Telos account and passes it only to the hosted
@@ -278,7 +289,7 @@ and edits in Ads Manager. [OpenAI campaign management](https://developers.openai
 
 ## Connect Google Ads
 
-### Google Ads in Campaign MCP
+### Google Ads in Distribution Factory
 
 For direct Google Ads access, install the optional Google dependency from the
 checkout.
@@ -296,7 +307,7 @@ setup](https://developers.google.com/google-ads/api/docs/developer-toolkit/mcp-s
 
 ### Official Google MCP server
 
-You can add Google's server alongside Campaign MCP. It uses its own account
+You can add Google's server alongside Distribution Factory. It uses its own account
 authorization.
 
 ```sh
@@ -305,7 +316,7 @@ codex mcp add google-ads -- uvx --from google-ads-mcp==0.0.6 google-ads-mcp
 
 ## Start a campaign
 
-Say **campaign** or **start a campaign** in a chat with Campaign MCP connected.
+Say **campaign** or **start a campaign** in a chat with Distribution Factory connected.
 In Claude Code, the `campaign` registration above exposes the MCP prompt
 `/mcp__campaign__campaign`.
 
@@ -335,7 +346,7 @@ asked for one or supplied the destination, ask once whether to build it.
 Combine the offer with any question about missing references.
 
 Use `save_example_landing_page` to remember a verified example page's URL or
-absolute local path. Campaign MCP stores the reference beside the brand's
+absolute local path. Distribution Factory stores the reference beside the brand's
 `DESIGN.md`. The page can stay local and should only be published on request.
 
 ## Prepare a shared ad preview
@@ -366,7 +377,7 @@ uv run campaign-mcp approve-ad DRAFT_ID REVISION reddit meta google linkedin
 `ad_preview_status` shows approvals. To edit a preview, call `prepare_ad`
 with its draft ID and expected revision. The edit clears approval for
 any platform whose executable proposal changed. Previews, imported images,
-and approvals are saved locally under the Campaign MCP configuration directory.
+and approvals are saved locally under the Distribution Factory configuration directory.
 For an existing Reddit post and audience, the Reddit copy tools above handle
 the paused ad creation directly. Uploading a newly prepared creative is a
 separate workflow.
@@ -374,7 +385,7 @@ separate workflow.
 ## Create a paused Google Responsive Display ad
 
 Connect your ad account using the [Google Ads setup](#google-ads-in-campaign-mcp)
-or the [hosted Campaign MCP](#shared-campaign-in-galileo-instinct-and-claude).
+or the [hosted Distribution Factory](#shared-distribution-factory-in-galileo-instinct-and-claude).
 
 Prepare a Google preview with format `Responsive Display`, a proposed new
 campaign and ad group, and an average daily budget in the account currency
@@ -387,14 +398,14 @@ images in the Google variant's image list.
 
 Call `google_ads_create_paused_ad` with the preview's draft ID and revision.
 The default is validate-only. Review and approve the exact preview, then call
-again with `validate_only=false`. Campaign MCP creates the campaign, ad group
+again with `validate_only=false`. Distribution Factory creates the campaign, ad group
 and ad paused in one Google Ads API request. It reads back the three statuses,
 the approved location settings and the destination. Retry with the same
 preview after a connection failure to check the existing campaign first.
 
 ## Use Ads Manager when an MCP action is unavailable
 
-Campaign MCP sends this workflow to the host when it connects. Use the tools
+Distribution Factory sends this workflow to the host when it connects. Use the tools
 available from the connected platform MCP first. When a step is unavailable
 through MCP, use the host's browser tool in the platform's official Ads Manager.
 For example, upload a Google creative with the Google Ads MCP and use Google Ads
@@ -405,10 +416,10 @@ platform. The host needs browser access and any required user approvals.
 
 ## Build a landing page from a reference site
 
-Campaign MCP automatically downloads a pinned [Impeccable skill](https://impeccable.style/docs/new-work/)
+Distribution Factory automatically downloads a pinned [Impeccable skill](https://impeccable.style/docs/new-work/)
 the first time the agent builds a landing page. The first download uses the
 GitHub CLI (`gh`) and verifies the archive checksum. Later calls use the copy
-cached in the Campaign MCP profile.
+cached in the Distribution Factory profile.
 
 Follow the skill and the brand's `DESIGN.md`. Ask a focused question if the
 audience, hook, offer, primary action, or destination is unclear. Match the
@@ -447,9 +458,9 @@ Example: “Build a landing page for our MiniMax campaign in this project. Use
 brand `telos` and https://telosplatforms.com/ as the reference.”
 
 
-## Campaign research
+## Distribution Factory research
 
-Campaign MCP keeps your research topics and their findings in
+Distribution Factory keeps your research topics and their findings in
 `~/.config/campaign-mcp/research.sqlite3` by default. Set `XDG_CONFIG_HOME`
 to use another profile directory. Use the same setting for the MCP process and
 the worker. Saving a topic and reading findings work without an account or
@@ -509,7 +520,7 @@ agent start searches while keeping provider keys on the server, use
 Set `CAMPAIGN_MCP_SANDBOX_FILE` to an absolute path on the user's persistent
 sandbox disk. Use the same path for `serve`, draft CLI commands, and research.
 Research topics and findings, brand references, drafts, and their images use
-this SQLite file. With the setting unset, Campaign reads its existing profile
+this SQLite file. With the setting unset, Distribution Factory reads its existing profile
 files from the usual locations.
 
 A sandbox scheduler can invoke `campaign-mcp research-due` with the same
@@ -520,8 +531,8 @@ still needs a configured research provider connection to collect findings.
 
 ### Instinct with Telos-managed storage
 
-Instinct and other MCP clients connect to the same Telos Campaign MCP over
-OAuth. Local and hosted Campaign register tools from the same catalog.
+Instinct and other MCP clients connect to the same Telos Distribution Factory over
+OAuth. Local and hosted Distribution Factory register tools from the same catalog.
 The hosted endpoint lists the tools available for the acting account's
 permissions and runtime capabilities. Its first Campaign
 request calls `setup_campaign`, which creates or opens the authenticated
@@ -542,7 +553,7 @@ topics and opportunities through the same gateway.
 ### Optional Telos hosting
 
 For coding agents, connect to the
-[hosted Campaign MCP over OAuth](#shared-campaign-in-galileo-instinct-and-claude).
+[hosted Distribution Factory over OAuth](#shared-distribution-factory-in-galileo-instinct-and-claude).
 The settings below apply to a trusted local MCP process that calls the Telos
 research API directly.
 
@@ -553,10 +564,10 @@ account key with `automations:read` and `automations:write`. Use
 `CAMPAIGN_MCP_TELOS_URL` for a different Telos origin. Each backend keeps its
 own topics and findings.
 
-## Shared Campaign in Galileo, Instinct, and Claude
+## Shared Distribution Factory in Galileo, Instinct, and Claude
 
-Connect each client to the same Telos Campaign MCP URL and authorize the
-same Telos account. Galileo uses the **Campaign** connector. Instinct can
+Connect each client to the same Telos Distribution Factory URL and authorize the
+same Telos account. Galileo uses the **Distribution Factory** connector. Instinct can
 use the remote MCP directly or run `campaign-mcp serve-instinct` with
 `CAMPAIGN_MCP_INSTINCT_MCP_URL` and the path to its token in
 `CAMPAIGN_MCP_INSTINCT_TOKEN_FILE`. For local Claude, register the Telos
@@ -575,7 +586,7 @@ requested separately. The standalone stdio profile uses its local storage.
 
 Run `campaign-mcp serve-http` to serve the shared catalog at `/mcp`.
 Set `RAILWAY_VOLUME_MOUNT_PATH` to the persistent volume mount so each
-Telos user has a private Campaign state file.
+Telos user has a private Distribution Factory state file.
 Configure `PORT` (default 8000), a random `CAMPAIGN_REPORTING_SERVICE_KEY`
 of at least 32 characters, and `GOOGLE_ADS_DEVELOPER_TOKEN` if required by
 your Google Ads deployment. The Dockerfile provides the same entry point.
@@ -592,4 +603,4 @@ use the local profile.
 
 ## License
 
-Campaign MCP is released under the [MIT License](LICENSE).
+Distribution Factory is released under the [MIT License](LICENSE).

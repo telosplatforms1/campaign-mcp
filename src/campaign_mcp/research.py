@@ -18,7 +18,7 @@ def uses_telos() -> bool:
         return False
     backend = os.getenv("CAMPAIGN_MCP_RESEARCH_BACKEND", "local").strip().lower()
     if backend not in {"local", "telos"}:
-        raise CampaignResearchError("Choose local or telos as the Campaign MCP research backend.")
+        raise CampaignResearchError("Choose local or telos as the Distribution Factory research backend.")
     if sandbox_file() is not None and backend == "telos":
         raise CampaignResearchError("Sandbox research requires local file storage.")
     return backend == "telos"
@@ -27,7 +27,7 @@ def uses_telos() -> bool:
 def _request(method: str, path: str, **options) -> dict:
     key = os.getenv("CAMPAIGN_MCP_TELOS_API_KEY", "").strip()
     if not key:
-        raise CampaignResearchError("Set up Campaign MCP with a Telos account key before using research tools.")
+        raise CampaignResearchError("Set up Distribution Factory with a Telos account key before using research tools.")
     origin = os.getenv("CAMPAIGN_MCP_TELOS_URL", DEFAULT_ORIGIN).rstrip("/")
     url = urlsplit(origin)
     loopback = url.hostname in {"localhost", "127.0.0.1", "::1"}
@@ -67,7 +67,7 @@ def validate_topic(topic: str) -> str:
 
 
 def set_campaign_research_topic(topic: str) -> dict:
-    """Add a Campaign research topic for daily searches at 11 AM and 4 PM Eastern. Call once per topic. Saving the same topic again keeps its search progress."""
+    """Add a Distribution Factory research topic for daily searches at 11 AM and 4 PM Eastern. Call once per topic. Saving the same topic again keeps its search progress."""
     topic = validate_topic(topic)
     if uses_telos():
         return _request("PUT", "topic", json={"topic": topic})
@@ -75,7 +75,7 @@ def set_campaign_research_topic(topic: str) -> dict:
 
 
 def get_campaign_research_topic() -> dict:
-    """List your saved Campaign research topics with each topic's next search, source progress and managed run status."""
+    """List your saved Distribution Factory research topics with each topic's next search, source progress and managed run status."""
     if uses_telos():
         return _request("GET", "topic")
     return local_research.get_topic()
@@ -84,7 +84,7 @@ def get_campaign_research_topic() -> dict:
 def list_campaign_opportunities(
     since: datetime | None = None, until: datetime | None = None, limit: int = 30, topic: str | None = None,
 ) -> dict:
-    """Read saved opportunities across all Campaign research topics, newest first. Supply a saved topic to filter and timezone-aware bounds for a requested period."""
+    """Read saved opportunities across all Distribution Factory research topics, newest first. Supply a saved topic to filter and timezone-aware bounds for a requested period."""
     if not 1 <= limit <= 100:
         raise CampaignResearchError("Choose a limit between 1 and 100.")
     if any(item is not None and item.utcoffset() is None for item in (since, until)):
