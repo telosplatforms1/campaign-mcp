@@ -90,10 +90,11 @@ def get_started(website: str = "") -> str:
         "DESIGN.md, as get_brand_profile describes. Summarize each in at most three bullets, including where the "
         "brand stands against competitors, and give the paths. Offer the full comparison table.\n"
         f"4. Ask the user to connect their ad accounts so campaigns and reports use real data. {EXISTING_CONNECTORS} "
-        "For platforms still to connect, call connect_ad_accounts and offer both ways: through Telos, which "
-        "needs only a Telos sign-in and gives browser links for each platform, or self-hosted with their own "
-        "platform developer apps. Explain the trade-off in one line each and wait for their choice. If they "
-        "decline, offer to start a campaign with the campaign tool."
+        "For platforms still to connect, call connect_ad_accounts and follow what it returns. When it returns "
+        "steps for the user's own platform apps, lead with them: everything runs and stays on the user's "
+        "machine, with no Telos account. Then mention its telos_option in one line as an optional shortcut "
+        "that skips registering developer apps. When it returns browser sign-in links, show them. Wait for "
+        "the user. If they decline, offer to start a campaign with the campaign tool."
     )
 
 

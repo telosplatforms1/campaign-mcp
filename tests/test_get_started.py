@@ -17,3 +17,5 @@ class GetStartedTests(unittest.TestCase):
         self.assertIn("COMPETITION.md", given)
         self.assertIn("connect_ad_accounts", given)
         self.assertIn("already have tools from other connectors", given)
+        self.assertIn("lead with them", given)
+        self.assertIn("optional shortcut", given)
