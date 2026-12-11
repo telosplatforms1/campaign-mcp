@@ -220,7 +220,9 @@ class AdsMCP:
                 f"Save a {self.name} change for the advertiser to approve. Nothing is sent to {self.name}.\n\n"
                 f"Use a tool from {self.key}_ads_list_tools that is not read_only, with the exact arguments "
                 "to send. Create campaigns, ad sets, line items and ads paused. Show the saved proposal to "
-                f"the advertiser. After they approve this revision for {self.key}, run it with create_approved_ad."
+                "the advertiser: it runs exactly as saved and can change live delivery, so Telos asks them to "
+                f"approve it as an account change. After they approve this revision for {self.key}, run it "
+                "with create_approved_ad."
             ),
         }
 
