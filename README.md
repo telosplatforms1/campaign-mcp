@@ -349,7 +349,9 @@ search result, display ads and a ChatGPT card. It needs no Telos account.
 
 During a campaign the agent saves the board and gives you its link. On the page
 you can switch between mobile and desktop, light and dark, and show the safe
-areas that buttons and captions cover. It flags text that is cut off, pictures
+areas that buttons and captions cover on phones. Desktop draws the ad inside the
+platform's page. Facebook story ads run on phones only, so they stay on the
+phone drawing. It flags text that is cut off, pictures
 that are cropped and limits that are passed. You can edit the copy, replace
 images and videos, reorder slides, and approve an item or ask for changes. The
 agent reads your decisions and edits from the board.
