@@ -59,8 +59,9 @@ export function check(spec, text, media) {
 
   for (const [field, rule] of Object.entries(spec.text)) {
     const values = list(text[field]);
-    if (rule.count && values.length < rule.count[0]) found.push(`${rule.label}: ${platform} needs at least ${rule.count[0]}. This has ${values.length}.`);
-    if (rule.count && values.length > rule.count[1]) found.push(`${rule.label}: ${platform} takes up to ${rule.count[1]}. This has ${values.length}.`);
+    const filled = values.filter((value) => value.trim()).length;
+    if (rule.count && filled < rule.count[0]) found.push(`${rule.label}s: ${platform} needs at least ${rule.count[0]}. This has ${filled}.`);
+    if (rule.count && filled > rule.count[1]) found.push(`${rule.label}s: ${platform} takes up to ${rule.count[1]}. This has ${filled}.`);
     values.forEach((value, index) => {
       const name = values.length > 1 ? `${rule.label} ${index + 1}` : rule.label;
       if (rule.max && length(value) > rule.max) found.push(`${name} is ${length(value)} characters. The limit is ${rule.max}.`);

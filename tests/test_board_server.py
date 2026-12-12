@@ -60,6 +60,28 @@ class BoardServerTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((part.status_code, part.content, part.headers["content-type"]), (206, b"ftyp", "video/mp4"))
             self.assertEqual((await client.get("/api/media/unknown")).status_code, 404)
 
+    async def test_page_saves_edits_decisions_and_uploads(self):
+        post, reel = self.board["board"]["items"]
+        async with self.client() as client:
+            client.headers["origin"] = HOST
+            added = await client.post("/api/media", content=PNG + b"replacement")
+            self.assertEqual((added.status_code, added.json()["type"]), (200, "image"))
+            self.assertEqual((await client.post("/api/media", content=b"<svg/>")).status_code, 400)
+            with patch.object(boards, "MAX_VIDEO_BYTES", 16):
+                self.assertEqual((await client.post("/api/media", content=MP4)).status_code, 400)
+            self.assertFalse(list(boards._media_folder().glob(".incoming-*")))
+
+            change = {"expected_revision": self.board["revision"], "text": {"headline": "Mine"}, "media_ids": [added.json()["media_id"]]}
+            edited = (await client.patch(f"{self.path}/items/{post['id']}", json=change)).json()
+            self.assertEqual(edited["board"]["items"][0]["user_edited"], ["headline", "media"])
+            self.assertEqual((await client.patch(f"{self.path}/items/{post['id']}", json=change)).status_code, 409)
+            decision = {"expected_revision": edited["revision"], "item_ids": [reel["id"]], "status": "changes_requested", "note": "Slower"}
+            decided = await client.post(f"{self.path}/decision", json=decision)
+            self.assertEqual(decided.json()["board"]["items"][1]["note"], "Slower")
+            self.assertEqual((await client.post(f"{self.path}/decision", json=decision)).status_code, 409)
+            invalid = {**decision, "status": "published", "expected_revision": decided.json()["revision"]}
+            self.assertEqual((await client.post(f"{self.path}/decision", json=invalid)).status_code, 400)
+
     async def test_open_tool_serves_one_page_beside_the_mcp_server(self):
         with patch.object(board_server, "_running", None):
             first = board_server.open_creative_board(self.board["board_id"])["url"]

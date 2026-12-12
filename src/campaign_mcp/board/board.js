@@ -4,6 +4,7 @@ import { templates } from './templates.js';
 
 const statusNames = { proposed: 'To review', approved: 'Approved', changes_requested: 'Changes requested' };
 const still = matchMedia('(prefers-reduced-motion: reduce)');
+const narrow = matchMedia('(max-width: 1080px)');
 
 class CreativeBoard extends HTMLElement {
   connectedCallback() {
@@ -17,6 +18,8 @@ class CreativeBoard extends HTMLElement {
     this.infos = new Map();
     this.players = new Map();
     this.views = new Map();
+    this.pending = new Map();
+    this.saving = Promise.resolve(true);
     this.attachShadow({ mode: 'open' }).append(
       h('link', { rel: 'stylesheet', href: new URL('./board.css', import.meta.url).href }),
       this.page = h('div', { class: 'page' }, h('p', { class: 'status', role: 'status' }, 'Loading…')),
@@ -27,8 +30,16 @@ class CreativeBoard extends HTMLElement {
   async request(path, options) {
     const response = await fetch(`${this.api}${path}`, options);
     const result = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(result.error || 'The board could not be reached. Ask for a new link in your conversation.');
+    if (!response.ok) {
+      throw Object.assign(new Error(result.error || 'The board could not be reached. Ask for a new link in your conversation.'), { changed: response.status === 409 });
+    }
     return result;
+  }
+
+  send(path, method, body) {
+    return this.request(`/boards/${this.boardId}${path}`, {
+      method, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ expected_revision: this.data.revision, ...body }),
+    });
   }
 
   async load() {
@@ -43,6 +54,7 @@ class CreativeBoard extends HTMLElement {
         this.grid = h('main', { class: 'grid' }), this.panel = h('aside', { class: 'panel', 'aria-label': 'Selected placement' }),
       );
       this.render();
+      this.watch = setInterval(() => this.refresh(), 3000);
     } catch (error) {
       this.page.replaceChildren(h('p', { class: 'status', role: 'alert' }, error.message));
     }
@@ -90,6 +102,125 @@ class CreativeBoard extends HTMLElement {
 
   get current() { return this.items.find((item) => item.id === this.selected); }
 
+  // Changing the board
+
+  /** Show the user's change at once, then save it shortly after they stop. */
+  change(item, { text, media_ids }) {
+    const waiting = this.pending.get(item.id) || {};
+    if (text) waiting.text = { ...waiting.text, ...text };
+    if (media_ids) waiting.media_ids = media_ids;
+    this.pending.set(item.id, waiting);
+    this.applyPending();
+    this.renderCard(item);
+    this.renderBar();
+    this.renderNav();
+    this.checks.replaceWith(this.checks = this.renderChecks(item));
+    this.verdict.replaceWith(this.verdict = this.renderDecision(item));
+    if (media_ids) this.renderPanel();
+    this.say('Saving…');
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => this.save(), media_ids ? 0 : 700);
+  }
+
+  applyPending() {
+    for (const [id, waiting] of this.pending) {
+      const item = this.items.find((one) => one.id === id);
+      if (!item) continue;
+      Object.assign(item.text, waiting.text);
+      if (waiting.media_ids) item.media_ids = waiting.media_ids;
+      Object.assign(item, { status: 'proposed', note: '' });
+    }
+  }
+
+  adopt(data) { this.data = data; this.applyPending(); }
+
+  /** Save in order. Resolves to false when someone else changed the board first. */
+  save() {
+    clearTimeout(this.timer);
+    return this.saving = this.saving.then(async () => {
+      let current = true;
+      while (this.pending.size) {
+        const [id, waiting] = this.pending.entries().next().value;
+        this.pending.delete(id);
+        try {
+          this.adopt(await this.send(`/items/${id}`, 'PATCH', waiting));
+        } catch (error) {
+          if (!error.changed) { await this.reload(error.message); return false; }
+          current = false;
+          const latest = await this.request(`/boards/${this.boardId}`);
+          // The user's words still apply to a newer board. A list of media may not.
+          if (waiting.text && !waiting.media_ids && latest.board.items.some((item) => item.id === id)) this.pending.set(id, { text: { ...waiting.text, ...this.pending.get(id)?.text } });
+          this.adopt(latest);
+          this.render();
+          this.say(this.pending.size ? 'The board was updated while you were typing.' : 'The board was updated first, so that change was not saved. Check it and try again.');
+        }
+      }
+      if (current) this.say('Saved');
+      return current;
+    }).catch((error) => { this.say(error.message); return false; });
+  }
+
+  async reload(message) {
+    this.adopt(await this.request(`/boards/${this.boardId}`));
+    this.render();
+    this.say(message);
+  }
+
+  async decide(items, status, note = '') {
+    if (!await this.save()) return;
+    try {
+      this.adopt(await this.send('/decision', 'POST', { item_ids: items.map((item) => item.id), status, note }));
+      this.render();
+      this.say(this.items.every((item) => item.status !== 'proposed') ? 'All reviewed. Go back to your conversation to continue.' : 'Saved');
+    } catch (error) {
+      if (error.changed) await this.reload('The board was updated before your decision was saved. Review it and decide again.');
+      else this.say(error.message);
+    }
+  }
+
+  /** Pick up the assistant's new graphics without a reload. */
+  async refresh() {
+    if (document.hidden || this.pending.size || this.busy) return;
+    const { revision } = this.data;
+    const latest = await this.request(`/boards/${this.boardId}`).catch((error) => ({ error }));
+    if (latest.error) return this.say(latest.error.message);
+    if (this.pending.size || this.busy || revision !== this.data.revision || latest.revision === revision) return;
+    this.adopt(latest);
+    if (!this.current) this.selected = this.visible()[0]?.id;
+    this.render();
+    this.say('Updated from your conversation');
+  }
+
+  async addFiles(item, files, replaceAt) {
+    if (!files.length) return;
+    if (files.some((file) => file.size > 200 * 1024 * 1024)) return this.say('Use files of 200 MiB or smaller.');
+    const spec = this.spec(item);
+    this.busy = true;
+    this.say(files.length > 1 ? `Adding ${files.length} files…` : 'Adding the file…');
+    try {
+      const added = [];
+      for (const file of files) {
+        const { media_id, ...media } = await this.request('/media', { method: 'POST', body: file });
+        this.data.media[media_id] = media;
+        added.push(media_id);
+      }
+      const current = this.items.find((one) => one.id === item.id);
+      const ids = [...current.media_ids];
+      if (replaceAt !== undefined) ids.splice(replaceAt, 1, ...added);
+      else if (spec.media.max_items === 1) ids.splice(0, ids.length, added.at(-1));
+      else ids.push(...added);
+      this.change(current, { media_ids: ids });
+    } catch (error) {
+      this.say(error.message);
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  say(message) { if (this.notice) this.notice.textContent = message; }
+
+  disconnectedCallback() { clearInterval(this.watch); }
+
   // Drawing
 
   render() {
@@ -104,13 +235,17 @@ class CreativeBoard extends HTMLElement {
   renderBar() {
     const { board } = this.data;
     const approved = this.items.filter((item) => item.status === 'approved').length;
+    const ready = this.items.filter((item) => item.status === 'proposed' && item.media_ids.length >= this.spec(item).media.min_items);
+    this.notice ||= h('span', { class: 'notice', role: 'status' });
     const choice = (label, options, current, pick) => h('div', { class: 'choice', role: 'group', 'aria-label': label },
       options.map(([value, name]) => h('button', { type: 'button', 'aria-pressed': String(value === current), onclick: () => pick(value) }, name)));
     this.bar.replaceChildren(
       h('div', { class: 'title' }, h('h1', {}, board.name), h('small', {}, `${board.brand} · ${approved} of ${this.items.length} approved`)),
+      this.notice,
       choice('Screen', [['mobile', 'Mobile'], ['desktop', 'Desktop']], this.surface, (value) => { this.surface = value; this.render(); }),
       choice('Appearance', [['light', 'Light'], ['dark', 'Dark']], this.theme, (value) => { this.theme = value; this.render(); }),
       h('label', { class: 'switch' }, h('input', { type: 'checkbox', checked: this.zones, onchange: (event) => { this.zones = event.target.checked; this.render(); } }), 'Safe areas'),
+      ready.length ? h('button', { type: 'button', class: 'solid', onclick: () => this.decide(ready, 'approved') }, ready.length === 1 ? 'Approve the last one' : `Approve all ${ready.length}`) : null,
     );
   }
 
@@ -147,12 +282,14 @@ class CreativeBoard extends HTMLElement {
   }
 
   select(id) {
-    if (id === this.selected) return;
+    const show = () => narrow.matches && this.panel.scrollIntoView({ behavior: still.matches ? 'auto' : 'smooth' });
+    if (id === this.selected) return show();
     this.selected = id;
     for (const card of this.grid.children) {
       if (card.dataset.item === id) card.setAttribute('aria-current', 'true'); else card.removeAttribute('aria-current');
     }
     this.renderPanel();
+    show();
   }
 
   context(item, spec, surface) {
@@ -208,8 +345,10 @@ class CreativeBoard extends HTMLElement {
     if (!item) return this.panel.replaceChildren(h('p', {}, 'Choose a placement.'));
     const spec = this.spec(item);
     this.panel.replaceChildren(
+      h('button', { type: 'button', class: 'add return', onclick: () => this.grid.querySelector(`[data-item="${item.id}"]`)?.scrollIntoView({ block: 'start' }) }, 'Back to the preview'),
       h('h2', {}, `${spec.platform} ${spec.name.toLowerCase()}`),
       h('p', { class: 'quiet' }, spec.create ? 'Distribution Factory can create this ad after a separate approval.' : 'Preview only. Post this one yourself.'),
+      this.verdict = this.renderDecision(item),
       this.checks = this.renderChecks(item),
       this.crops(item, spec),
       this.fields(item, spec),
@@ -235,15 +374,111 @@ class CreativeBoard extends HTMLElement {
     }));
   }
 
-  fields(item, spec) {
-    const text = textOf(this.data.board, item);
-    return h('dl', { class: 'fields' }, Object.entries(spec.text).map(([field, rule]) => [h('dt', {}, rule.label),
-      (list(text[field]).length ? list(text[field]) : ['None']).map((value) => h('dd', {}, value, ' ', this.counter(rule, value)))]));
+  renderDecision(item) {
+    const asking = h('form', { class: 'asking', hidden: true, onsubmit: (event) => {
+      event.preventDefault();
+      this.decide([item], 'changes_requested', note.value.trim());
+    } });
+    const note = h('textarea', { rows: 3, maxLength: 2000, 'aria-label': 'What should change?', placeholder: 'What should change?' });
+    asking.append(note, h('button', { type: 'submit', class: 'solid' }, 'Send request'));
+    return h('section', { class: 'decision' },
+      item.status === 'changes_requested' ? h('p', { class: 'asked' }, h('strong', {}, 'You asked for changes'), item.note ? `: ${item.note}` : '') : null,
+      h('div', { class: 'buttons' },
+        item.status === 'approved' ? h('p', { class: 'good' }, 'Approved')
+          : h('button', { type: 'button', class: 'solid', onclick: () => this.decide([item], 'approved') }, 'Approve'),
+        h('button', { type: 'button', class: 'plain', onclick: () => { asking.hidden = !asking.hidden; if (!asking.hidden) note.focus(); } }, 'Request changes')),
+      asking);
   }
 
-  counter(rule, value) {
+  fields(item, spec) {
+    return h('div', { class: 'fields' }, spec.media.type === 'none' ? null : this.mediaEditor(item, spec),
+      Object.entries(spec.text).filter(([, rule]) => !rule.per_item).map(([field, rule]) => (rule.count ? this.listField(item, field, rule) : this.textField(item, field, rule))));
+  }
+
+  /** One labelled box with a live count against the platform's limit. */
+  box(rule, value, label, store) {
     const limit = rule.max || rule.show;
-    return limit ? h('small', { class: length(value) > limit ? 'count over' : 'count' }, `${length(value)}/${limit}`) : null;
+    const counter = h('small', { class: 'count' });
+    const count = (text) => { counter.textContent = limit ? `${length(text)}/${limit}` : ''; counter.classList.toggle('over', Boolean(limit) && length(text) > limit); };
+    count(value);
+    const input = h(limit > 60 ? 'textarea' : 'input', { 'aria-label': label, ...(limit > 60 ? { rows: limit > 110 ? 4 : 2 } : { type: 'text' }),
+      oninput: () => { count(input.value); store(input.value); }, onblur: () => { if (this.pending.size) this.save(); } });
+    input.value = value;
+    return { input, counter };
+  }
+
+  textField(item, field, rule) {
+    const { input, counter } = this.box(rule, list(textOf(this.data.board, item)[field]).join(' '), rule.label, (value) => this.edit(item, { [field]: value }));
+    return h('div', { class: 'field' }, h('div', { class: 'label' }, h('span', {}, rule.label), counter), input);
+  }
+
+  listField(item, field, rule) {
+    const values = [...list(textOf(this.data.board, item)[field])];
+    const store = () => this.edit(item, { [field]: [...values] });
+    const redraw = () => { store(); this.renderPanel(); };
+    return h('div', { class: 'field' }, h('div', { class: 'label' }, h('span', {}, `${rule.label}s`), h('small', {}, `${values.length} of up to ${rule.count[1]}`)),
+      values.map((value, index) => {
+        const { input, counter } = this.box(rule, value, `${rule.label} ${index + 1}`, (text) => { values[index] = text; store(); });
+        return h('div', { class: 'row' }, input, counter, this.tool('remove', `Remove ${rule.label.toLowerCase()} ${index + 1}`, () => { values.splice(index, 1); redraw(); }));
+      }),
+      values.length < rule.count[1] ? h('button', { type: 'button', class: 'add', onclick: () => { values.push(''); redraw(); [...this.panel.querySelectorAll(`[aria-label="${rule.label} ${values.length}"]`)].at(-1)?.focus(); } }, `Add a ${rule.label.toLowerCase()}`) : null);
+  }
+
+  edit(item, text) { this.change(this.items.find((one) => one.id === item.id), { text }); }
+
+  tool(name, label, onclick, disabled = false) {
+    return h('button', { type: 'button', class: 'tool', 'aria-label': label, title: label, onclick, disabled }, icon(name));
+  }
+
+  mediaEditor(item, spec) {
+    const files = this.mediaOf(item);
+    const several = spec.media.max_items > 1;
+    const perItem = Object.entries(spec.text).find(([, rule]) => rule.per_item);
+    const captions = perItem ? list(textOf(this.data.board, item)[perItem[0]]) : [];
+    const arrange = (ids, texts) => {
+      if (perItem) this.edit(item, { [perItem[0]]: texts });
+      this.change(this.items.find((one) => one.id === item.id), { media_ids: ids });
+    };
+    const move = (from, to) => {
+      const swap = (values) => { const next = files.map((_, index) => values[index] ?? ''); next.splice(to, 0, next.splice(from, 1)[0]); return next; };
+      arrange(swap(item.media_ids), swap(captions));
+    };
+    const picker = (label, replaceAt) => {
+      const input = h('input', { type: 'file', hidden: true, accept: 'image/png,image/jpeg,video/mp4,video/quicktime,video/webm', multiple: several && replaceAt === undefined,
+        onchange: () => this.addFiles(item, [...input.files], replaceAt) });
+      return h('span', {}, input, h('button', { type: 'button', class: 'add', onclick: () => input.click() }, label));
+    };
+    const others = Object.entries(this.data.media).filter(([id, media]) => media && media.type === spec.media.type && !item.media_ids.includes(id) && id !== this.data.board.avatar_id);
+    const drop = (index) => ({
+      ondragover: (event) => { event.preventDefault(); event.stopPropagation(); event.currentTarget.classList.add('dropping'); },
+      ondragleave: (event) => event.currentTarget.classList.remove('dropping'),
+      ondrop: (event) => {
+        event.preventDefault(); event.stopPropagation();
+        event.currentTarget.classList.remove('dropping');
+        this.addFiles(item, [...event.dataTransfer.files], index);
+      },
+    });
+    return h('div', { class: 'field files', ...drop() },
+      h('div', { class: 'label' }, h('span', {}, spec.media.type === 'video' ? 'Video' : several ? 'Images' : 'Image'), h('small', {}, spec.media.ratios.join(', '))),
+      files.map((file, index) => {
+        const caption = perItem && this.box(perItem[1], captions[index] || '', `${perItem[1].label} ${index + 1}`, (value) => {
+          const next = files.map((_, at) => captions[at] || '');
+          next[index] = value;
+          captions.splice(0, captions.length, ...next);
+          this.edit(item, { [perItem[0]]: next });
+        });
+        return h('div', { class: 'file', ...drop(index) },
+          file.type === 'video' ? h('video', { src: this.mediaUrl(file.id), muted: true, preload: 'metadata' }) : h('img', { src: this.mediaUrl(file.id), alt: `Image ${index + 1}` }),
+          h('div', { class: 'file-main' }, caption ? h('div', { class: 'row' }, caption.input, caption.counter) : null,
+            h('div', { class: 'tools' }, picker('Replace', index),
+              several ? [this.tool('up', `Move image ${index + 1} earlier`, () => move(index, index - 1), index === 0),
+                this.tool('down', `Move image ${index + 1} later`, () => move(index, index + 1), index === files.length - 1),
+                this.tool('remove', `Remove image ${index + 1}`, () => arrange(item.media_ids.filter((_, at) => at !== index), captions.filter((_, at) => at !== index)))] : null)));
+      }),
+      files.length < spec.media.max_items ? h('div', { class: 'dropzone' }, picker(spec.media.type === 'video' ? 'Choose a video' : several ? 'Add images' : 'Choose an image'), h('small', {}, 'or drop files here')) : null,
+      others.length ? h('div', { class: 'others' }, h('small', {}, 'On this board'), h('div', {}, others.slice(0, 12).map(([id, media], index) => h('button', { type: 'button', 'aria-label': `Use ${media.type} ${index + 1} from this board`,
+        onclick: () => this.change(this.items.find((one) => one.id === item.id), { media_ids: several && files.length < spec.media.max_items ? [...item.media_ids, id] : [...item.media_ids.slice(0, -1), id] }) },
+      media.type === 'video' ? h('video', { src: this.mediaUrl(id), muted: true, preload: 'metadata' }) : h('img', { src: this.mediaUrl(id), alt: '' }))))) : null);
   }
 }
 
