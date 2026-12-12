@@ -116,9 +116,9 @@ def load_landing_page_skill(reference: str = "SKILL.md") -> dict:
 
 
 def brand_key(brand: str) -> str:
-    # The brand becomes a path component; keep it inside the local library.
-    if not brand or len(brand) > 100 or not all(c.isascii() and (c.isalnum() or c in "-_") for c in brand):
-        raise ValueError("Use a brand identifier containing letters, numbers, hyphens or underscores.")
+    # The brand, often a website's domain, becomes a path component; keep it inside the local library.
+    if not brand or len(brand) > 100 or brand[0] == "." or not all(c.isascii() and (c.isalnum() or c in "-_.") for c in brand):
+        raise ValueError("Use a website domain, or a name containing letters, numbers, hyphens or underscores.")
     return brand.lower()
 
 

@@ -63,8 +63,12 @@ class DesignLibraryTests(unittest.TestCase):
         self.assertTrue(Path(skill["skill_path"]).with_name("scripts").joinpath("impeccable").is_file())
         self.assertFalse(list(self.root.rglob("hooks.json")))
 
+    def test_website_domain_is_a_brand(self):
+        designs.save_brand_profile("Example.com", "PRODUCT.md", "# Product")
+        self.assertEqual(designs.get_brand_profile("example.com")["documents"]["PRODUCT.md"]["content"], "# Product")
+
     def test_brand_cannot_escape_library(self):
-        for brand in ("../telos", "/tmp/x", ".", ""):
+        for brand in ("../telos", "/tmp/x", ".", "..", "example.com/..", ""):
             with self.subTest(brand=brand), self.assertRaises(ValueError):
                 designs.get_brand_design(brand)
 
