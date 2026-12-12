@@ -17,7 +17,7 @@ class GetStartedTests(unittest.TestCase):
         self.assertIn("COMPETITION.md", given)
         self.assertIn("BRAND.md", given)
         self.assertIn("RESEARCH.md", given)
-        self.assertIn("set_campaign_research_topic", given)
+        self.assertLess(given.index("Agree the wedge"), given.index("set_campaign_research_topic"))
         self.assertIn("connect_ad_accounts", given)
         self.assertIn("already have tools from other connectors", given)
         self.assertIn("lead with them", given)
