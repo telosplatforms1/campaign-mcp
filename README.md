@@ -351,10 +351,14 @@ During a campaign the agent saves the board and gives you its link. On the page
 you can switch between mobile and desktop, light and dark, and show the safe
 areas that buttons and captions cover on phones. Desktop draws the ad inside the
 platform's page. Facebook story ads run on phones only, so they stay on the
-phone drawing. It flags text that is cut off, pictures
-that are cropped and limits that are passed. You can edit the copy, replace
-images and videos, reorder slides, and approve an item or ask for changes. The
-agent reads your decisions and edits from the board.
+phone drawing. Each drawing shows where text
+is cut off and pictures are cropped, and the counters show published limits. You
+can edit the copy, replace images and videos, reorder slides, and approve an item
+or ask for changes. The agent reads your decisions and edits from the board.
+
+Not launching everywhere? Open **Placements** to turn off a platform or a single
+format, such as Instagram stories. The agent leaves those out, and you can turn
+them back on later.
 
 To add files or open the page yourself:
 

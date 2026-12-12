@@ -1,4 +1,4 @@
-/** What a placement would cut, crop or reject. Nothing here blocks the user. */
+/** Measuring text and pictures against a placement's published limits. */
 
 export const ratioOf = (name) => { const [width, height] = name.split(':').map(Number); return width / height; };
 const distance = (one, two) => Math.abs(Math.log(one / two));
@@ -17,7 +17,8 @@ export function closestRatio(spec, info) {
 /** The item's own text, with the board's shared text behind it. */
 export const textOf = (board, item) => ({ ...board.text, ...item.text });
 
-export function check(spec, text, media) {
+/** Reasons the platform may refuse the files. Cuts and crops are left out, because the drawing shows them. */
+export function check(spec, media) {
   const found = [];
   const { platform } = spec;
   const wanted = spec.media.type;
@@ -37,16 +38,9 @@ export function check(spec, text, media) {
     if (wanted === 'image' && type === 'video') found.push(`${media.length > 1 ? `Slide ${index + 1} is a video. ` : ''}This placement uses images, not video.`);
     if (info?.failed) { found.push(`${which} cannot be played in this browser.`); return; }
     if (!info?.width) return;
-    const ratio = closestRatio(spec, info);
-    if (!ratio.fits) {
-      const tall = spec.template === 'vertical_video' || spec.template === 'story';
-      found.push(`${which} is ${info.width} × ${info.height}. ${tall ? `It does not fill the ${ratio.name} screen.` : `${platform} crops it to ${ratio.name}.`}`);
-    }
     const [width, height] = spec.media.minimum || [0, 0];
     if (Math.min(info.width, info.height) < Math.min(width, height)) {
       found.push(`${which} is too small at ${info.width} × ${info.height}. The minimum is ${width} × ${height}.`);
-    } else if (Math.min(info.width, info.height) < Math.min(...spec.media.recommended) / 2) {
-      found.push(`${which} may look soft. ${platform} recommends ${spec.media.recommended.join(' × ')}.`);
     }
     if (spec.media.max_seconds && info.duration > spec.media.max_seconds) {
       found.push(`The video runs ${Math.round(info.duration)} seconds. The limit is ${spec.media.max_seconds}.`);
@@ -56,18 +50,6 @@ export function check(spec, text, media) {
     for (const name of spec.media.ratios) {
       if (!media.some(({ info }) => distance(info.width / info.height, ratioOf(name)) < 0.03)) found.push(`Add a ${name} image.`);
     }
-  }
-
-  for (const [field, rule] of Object.entries(spec.text)) {
-    const values = list(text[field]);
-    const filled = values.filter((value) => value.trim()).length;
-    if (rule.count && filled < rule.count[0]) found.push(`${rule.label}s: ${platform} needs at least ${rule.count[0]}. This has ${filled}.`);
-    if (rule.count && filled > rule.count[1]) found.push(`${rule.label}s: ${platform} takes up to ${rule.count[1]}. This has ${filled}.`);
-    values.forEach((value, index) => {
-      const name = values.length > 1 ? `${rule.label} ${index + 1}` : rule.label;
-      if (rule.max && length(value) > rule.max) found.push(`${name} is ${length(value)} characters. The limit is ${rule.max}.`);
-      else if (rule.show && length(value) > rule.show) found.push(`${name} is cut off after about ${rule.show} of its ${length(value)} characters.`);
-    });
   }
   return found;
 }
