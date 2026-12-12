@@ -185,9 +185,9 @@ _starting = threading.Lock()
 def open_creative_board(board_id: str) -> dict[str, str]:
     """Get the link to a creative board's web page on this computer.
 
-    Give the user the link. The page shows each graphic as its platform would, flags text
-    that is cut off and pictures that are cropped, and lets the user edit copy, swap media and
-    approve each item. Read what they decided with get_creative_board. The link works while
+    Give the user the link. The page shows each graphic as its platform would, including
+    text that is cut off and pictures that are cropped. The user can edit copy, swap media,
+    approve each item and skip platforms or formats they are not launching. Read what they decided with get_creative_board. The link works while
     this server is running.
     """
     global _running

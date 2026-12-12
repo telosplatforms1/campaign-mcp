@@ -24,7 +24,7 @@ VIDEO_TYPES = {"mp4": "video/mp4", "webm": "video/webm"}
 PICTURE_BRANDS = {b"heic", b"heix", b"heim", b"heis", b"hevc", b"mif1", b"msf1", b"avif", b"avis"}
 
 BoardText = dict[str, str | list[str]]
-Decision = Literal["approved", "changes_requested"]
+Decision = Literal["approved", "changes_requested", "skipped", "proposed"]
 
 
 class BoardChanged(DraftError):
@@ -198,6 +198,8 @@ def save_creative_board(board: Board, board_id: str | None = None, expected_revi
     campaign-mcp import-ad-video. The same image ID works in prepare_ad. To revise a board,
     supply its ID, its current revision and the item IDs from get_creative_board. Items the
     change leaves as shown keep the user's decision; changed items return to proposed.
+    Include only the platforms and formats the user plans to launch. A skipped item stays
+    skipped, even when left out here, until the user adds it back on the page.
     Approving an item approves the creative only. It never creates an ad.
     """
     if (board_id is None) != (expected_revision is None):
@@ -214,18 +216,20 @@ def save_creative_board(board: Board, board_id: str | None = None, expected_revi
             before = previous.pop(item["id"], None)
             if before is None:
                 item["id"] = uuid4().hex[:12]
-            if before and _shown(earlier, before) == _shown(proposed, item):
+            if before and (before["status"] == "skipped" or _shown(earlier, before) == _shown(proposed, item)):
                 item.update({key: before[key] for key in ("status", "note", "user_edited")})
             else:
                 item.update(status="proposed", note="", user_edited=[])
+        proposed["items"] += [item for item in previous.values() if item["status"] == "skipped"]
         return _write(connection, board_id or uuid4().hex, proposed)
 
 
 def get_creative_board(board_id: str | None = None) -> dict[str, Any]:
     """Read a creative board with the user's decision, note and edits for each item.
 
-    Each item's status is proposed, approved or changes_requested, and user_edited lists the
-    fields the user changed on the page. Omit the ID to list the latest boards.
+    Each item's status is proposed, approved, changes_requested or skipped, and user_edited
+    lists the fields the user changed on the page. Skipped means the user is not launching that
+    placement. Omit the ID to list the latest boards.
     """
     with _database() as connection:
         if board_id is not None:
@@ -233,8 +237,9 @@ def get_creative_board(board_id: str | None = None) -> dict[str, Any]:
         boards = []
         for found, board in connection.execute("SELECT id, board FROM boards ORDER BY rowid DESC LIMIT 20"):
             board = json.loads(board)
-            boards.append({"board_id": found, "brand": board["brand"], "name": board["name"], "items": len(board["items"]),
-                           "approved": sum(item["status"] == "approved" for item in board["items"])})
+            launching = [item for item in board["items"] if item["status"] != "skipped"]
+            boards.append({"board_id": found, "brand": board["brand"], "name": board["name"], "items": len(launching),
+                           "approved": sum(item["status"] == "approved" for item in launching)})
         return {"boards": boards}
 
 

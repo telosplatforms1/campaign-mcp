@@ -57,6 +57,24 @@ class BoardTests(unittest.TestCase):
         with self.assertRaisesRegex(drafts.DraftError, "changed"):
             boards.save_creative_board(board, saved["board_id"], approved["revision"])
 
+    def test_a_skipped_placement_stays_out_until_the_user_adds_it_back(self):
+        saved = boards.save_creative_board(self.board())
+        post, reel = saved["board"]["items"]
+        approved = boards.decide(saved["board_id"], saved["revision"], [post["id"]], "approved")
+        skipped = boards.decide(saved["board_id"], approved["revision"], [reel["id"]], "skipped")
+        self.assertEqual(boards.get_creative_board()["boards"][0]["items"], 1)
+
+        # New copy from the assistant reopens what is launching, and leaves the skipped reel alone.
+        board = self.board({"id": post["id"], "placement": "linkedin_post", "media_ids": [self.other]},
+                           {"id": reel["id"], "placement": "instagram_reel", "media_ids": [self.other]})
+        revised = boards.save_creative_board(board, saved["board_id"], skipped["revision"])
+        self.assertEqual([item["status"] for item in revised["board"]["items"]], ["proposed", "skipped"])
+        board.items.pop()
+        revised = boards.save_creative_board(board, saved["board_id"], revised["revision"])
+        self.assertEqual(revised["board"]["items"][1]["id"], reel["id"])
+        back = boards.decide(saved["board_id"], revised["revision"], [reel["id"]], "proposed")
+        self.assertEqual([item["status"] for item in back["board"]["items"]], ["proposed", "proposed"])
+
     def test_user_edits_and_notes_reach_the_assistant(self):
         saved = boards.save_creative_board(self.board())
         board_id, (post, reel) = saved["board_id"], saved["board"]["items"]

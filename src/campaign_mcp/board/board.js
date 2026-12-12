@@ -50,9 +50,10 @@ class CreativeBoard extends HTMLElement {
       this.data = data;
       this.selected = data.board.items[0]?.id;
       this.page.replaceChildren(
-        h('header', { class: 'side-bar' }, this.heading = h('div', { class: 'title' }), this.nav = h('nav', { class: 'nav', 'aria-label': 'Platforms' }),
+        this.heading = h('h1', { class: 'hidden' }),
+        h('header', { class: 'side-bar' }, this.nav = h('nav', { class: 'nav', 'aria-label': 'Platforms' }),
           h('p', { class: 'approximate' }, 'Previews are approximate.')),
-        this.bar = h('div', { class: 'bar' }),
+        this.bar = h('div', { class: 'bar' }), this.picker = h('div', { class: 'picker', popover: 'auto', role: 'group', 'aria-label': 'Where this campaign launches', onbeforetoggle: () => this.placePicker() }),
         this.grid = h('main', { class: 'grid' }), this.panel = h('aside', { class: 'panel', 'aria-label': 'Selected placement', onfocusin: () => this.showCard() }),
       );
       this.render();
@@ -73,11 +74,14 @@ class CreativeBoard extends HTMLElement {
 
   get items() { return this.data.board.items; }
 
+  /** What the campaign launches. Skipped items stay on the board so they can come back. */
+  get launching() { return this.items.filter((item) => item.status !== 'skipped'); }
+
   spec(item) { return this.placements.get(item.placement); }
 
   mediaOf(item) { return item.media_ids.map((id) => ({ id, ...this.data.media[id], info: this.info(id) })); }
 
-  warnings(item) { return check(this.spec(item), textOf(this.data.board, item), this.mediaOf(item)); }
+  problems(item) { return check(this.spec(item), this.mediaOf(item)); }
 
   /** Measure a file once, then redraw whatever uses it. */
   info(id) {
@@ -88,7 +92,6 @@ class CreativeBoard extends HTMLElement {
       const done = (info) => {
         this.infos.set(id, info);
         this.items.filter((item) => item.media_ids.includes(id)).forEach((item) => this.renderCard(item));
-        this.renderNav();
         if (this.current?.media_ids.includes(id)) this.renderPanel();
       };
       probe.addEventListener(video ? 'loadedmetadata' : 'load', () => done(video
@@ -115,8 +118,6 @@ class CreativeBoard extends HTMLElement {
     this.applyPending();
     this.renderCard(item);
     this.renderBar();
-    this.renderNav();
-    this.checks.replaceWith(this.checks = this.renderChecks(item));
     this.verdict.replaceWith(this.verdict = this.renderDecision(item));
     if (media_ids) this.renderPanel();
     this.say('Saving…');
@@ -173,7 +174,9 @@ class CreativeBoard extends HTMLElement {
     try {
       this.adopt(await this.send('/decision', 'POST', { item_ids: items.map((item) => item.id), status, note }));
       this.render();
-      this.say(this.items.every((item) => item.status !== 'proposed') ? 'All reviewed. Go back to your conversation to continue.' : 'Saved');
+      const names = new Set(items.map((item) => this.nameOf(item)));
+      if (status === 'skipped') this.say(`${names.size === 1 ? [...names][0] : `${names.size} placements`} won't launch. Change this under Placements.`);
+      else this.say(this.launching.every((item) => item.status !== 'proposed') ? 'All reviewed. Go back to your conversation to continue.' : 'Saved');
     } catch (error) {
       if (error.changed) await this.reload('The board was updated before your decision was saved. Review it and decide again.');
       else this.say(error.message);
@@ -188,7 +191,6 @@ class CreativeBoard extends HTMLElement {
     if (latest.error) return this.say(latest.error.message);
     if (this.pending.size || this.busy || revision !== this.data.revision || latest.revision === revision) return;
     this.adopt(latest);
-    if (!this.current) this.selected = this.visible()[0]?.id;
     this.render();
     this.say('Updated from your conversation');
   }
@@ -226,23 +228,32 @@ class CreativeBoard extends HTMLElement {
   // Drawing
 
   render() {
+    if (!this.visible().length) this.platform = 'All';
+    if (!this.visible().some((item) => item.id === this.selected)) {
+      this.selected = this.visible()[0]?.id;
+      this.focusItem(false);
+    }
     this.renderBar();
     this.renderNav();
-    this.grid.replaceChildren(...this.visible().map((item) => this.card(item)));
+    this.renderPicker();
+    this.grid.replaceChildren(...this.launching.length ? this.visible().map((item) => this.card(item))
+      : [h('div', { class: 'empty-grid' }, h('p', {}, 'Nothing is set to launch.'), h('button', { type: 'button', class: 'solid', onclick: () => this.picker.showPopover() }, 'Choose placements'))]);
     this.renderPanel();
   }
 
-  visible() { return this.items.filter((item) => this.platform === 'All' || this.spec(item).platform === this.platform); }
+  nameOf(item) { const { platform, name } = this.spec(item); return `${platform} ${name.toLowerCase()}`; }
+
+  visible() { return this.launching.filter((item) => this.platform === 'All' || this.spec(item).platform === this.platform); }
 
   renderBar() {
     const { board } = this.data;
-    const approved = this.items.filter((item) => item.status === 'approved').length;
     const ready = this.items.filter((item) => item.status === 'proposed' && item.media_ids.length >= this.spec(item).media.min_items);
     this.notice ||= h('span', { class: 'notice', role: 'status' });
     const choice = (label, options, current, pick) => h('div', { class: 'choice', role: 'group', 'aria-label': label },
       options.map(([value, name]) => h('button', { type: 'button', 'aria-pressed': String(value === current), onclick: () => pick(value) }, name)));
-    this.heading.replaceChildren(h('h1', {}, board.name), h('p', {}, board.brand), h('p', {}, `${approved} of ${this.items.length} approved`));
+    this.heading.textContent = document.title = board.name;
     this.bar.replaceChildren(...[
+      this.opener = h('button', { type: 'button', class: 'plain opener', popoverTargetElement: this.picker }, 'Placements', icon('open')),
       choice('Screen', [['mobile', 'Mobile'], ['desktop', 'Desktop']], this.surface, (value) => { this.surface = value; this.render(); }),
       choice('Appearance', [['light', 'Light'], ['dark', 'Dark']], this.theme, (value) => { this.theme = value; this.render(); }),
       this.surface === 'mobile' && h('label', { class: 'switch' }, h('input', { type: 'checkbox', checked: this.zones, onchange: (event) => { this.zones = event.target.checked; this.render(); } }), 'Safe areas'),
@@ -252,32 +263,57 @@ class CreativeBoard extends HTMLElement {
   }
 
   renderNav() {
-    const platforms = [...new Set(this.items.map((item) => this.spec(item).platform))];
+    const platforms = [...new Set(this.launching.map((item) => this.spec(item).platform))];
     this.nav.replaceChildren(...['All', ...platforms].map((platform) => {
-      const items = this.items.filter((item) => platform === 'All' || this.spec(item).platform === platform);
-      const flagged = items.filter((item) => this.warnings(item).length).length;
       return h('button', { type: 'button', 'aria-pressed': String(platform === this.platform), onclick: () => {
         this.platform = platform;
-        if (!this.visible().some((item) => item.id === this.selected)) this.selected = this.visible()[0]?.id;
         this.render();
         this.listScroll = 0;
         this.focusItem(false);
-      } }, h('span', {}, platform === 'All' ? 'All platforms' : platform),
-      flagged ? h('span', { class: 'flagged', title: `${flagged} to check`, 'aria-label': `${flagged} to check` }, flagged) : null);
+      } }, platform === 'All' ? 'All platforms' : platform);
     }));
+  }
+
+  /** One box for each platform and format. Several versions of a format turn on and off together. */
+  renderPicker() {
+    const focused = this.shadowRoot.activeElement?.dataset.pick;
+    const groups = new Map();
+    for (const item of this.items) {
+      const { platform } = this.spec(item);
+      if (!groups.has(platform)) groups.set(platform, new Map());
+      groups.get(platform).set(item.placement, [...groups.get(platform).get(item.placement) || [], item]);
+    }
+    const box = (key, label, items) => {
+      const on = items.filter((item) => item.status !== 'skipped');
+      const input = h('input', { type: 'checkbox', 'data-pick': key, checked: on.length > 0, onchange: () => {
+        if (input.checked) this.decide(items.filter((item) => item.status === 'skipped'), 'proposed');
+        else this.decide(on, 'skipped');
+      } });
+      input.indeterminate = on.length > 0 && on.length < items.length;
+      return h('label', {}, input, label);
+    };
+    this.picker.replaceChildren(h('p', {}, 'Where this campaign launches'), ...[...groups].map(([platform, formats]) => h('fieldset', {},
+      box(platform, h('strong', {}, formats.size > 1 ? platform : this.nameOf([...formats.values()][0][0])), [...formats.values()].flat()),
+      formats.size > 1 && h('div', {}, [...formats].map(([key, items]) => box(key, this.placements.get(key).name, items))))));
+    if (focused) this.picker.querySelector(`[data-pick="${focused}"]`)?.focus();
+  }
+
+  placePicker() {
+    const { left, bottom } = this.opener.getBoundingClientRect();
+    this.picker.style.left = `${left}px`;
+    this.picker.style.top = `${bottom + 8}px`;
+    this.picker.style.maxHeight = `${Math.max(240, innerHeight - bottom - 24)}px`;
   }
 
   card(item) {
     const spec = this.spec(item);
     const surface = spec.surfaces.includes(this.surface) ? this.surface : spec.surfaces[0];
-    const warnings = this.warnings(item);
     const select = () => this.select(item.id);
     return h('article', { class: `card on-${surface}`, 'data-item': item.id, 'aria-current': item.id === this.selected ? 'true' : null, onclick: select },
-      h('header', {}, h('button', { type: 'button', class: 'name' }, `${spec.platform} ${spec.name.toLowerCase()}`),
+      h('header', {}, h('button', { type: 'button', class: 'name' }, this.nameOf(item)),
         statusNames[item.status] ? h('span', { class: `state ${item.status}` }, item.status === 'approved' ? icon('check') : null, statusNames[item.status]) : null,
         h('button', { type: 'button', class: 'add open' }, 'Edit'),
-        h('p', {}, [spec.create ? 'Can create' : 'Preview only', surface !== this.surface && 'Phones only',
-          warnings.length && `${warnings.length} to check`].filter(Boolean).join(' · '))),
+        surface !== this.surface ? h('p', {}, 'Phones only') : null),
       h('div', { class: 'ring' }, h('div', { class: 'stage', style: { 'color-scheme': this.theme } }, draw(this.context(item, spec, surface)))));
   }
 
@@ -357,23 +393,14 @@ class CreativeBoard extends HTMLElement {
 
   renderPanel() {
     const item = this.current;
-    if (!item) return this.panel.replaceChildren(h('p', {}, 'Choose a placement.'));
+    if (!item) return this.panel.replaceChildren('');
     const spec = this.spec(item);
     this.panel.replaceChildren(
       h('button', { type: 'button', class: 'add return', onclick: () => this.focusItem(false) }, icon('back'), 'All placements'),
-      h('h2', {}, `${spec.platform} ${spec.name.toLowerCase()}`),
-      h('p', { class: 'quiet' }, spec.create ? 'Distribution Factory can create this ad after a separate approval.' : 'Preview only. Post this one yourself.'),
+      h('h2', {}, this.nameOf(item)),
       this.verdict = this.renderDecision(item),
-      this.checks = this.renderChecks(item),
-      this.crops(item, spec),
       this.fields(item, spec),
-      h('p', { class: 'quiet source' }, spec.notes, ' ', h('a', { href: spec.source, target: '_blank', rel: 'noreferrer' }, `${spec.platform}'s published limits`), `, checked ${spec.checked}.`),
     );
-  }
-
-  renderChecks(item) {
-    const warnings = this.warnings(item);
-    return h('div', { class: 'checks' }, warnings.length ? h('ul', {}, warnings.map((text) => h('li', {}, icon('alert'), text))) : h('p', { class: 'good' }, icon('check'), 'Fits this placement'));
   }
 
   /** The whole picture with the part the platform keeps left bright. */
@@ -431,7 +458,7 @@ class CreativeBoard extends HTMLElement {
     const values = [...list(textOf(this.data.board, item)[field])];
     const store = () => this.edit(item, { [field]: [...values] });
     const redraw = () => { store(); this.renderPanel(); };
-    return h('div', { class: 'field' }, h('div', { class: 'label' }, h('span', {}, `${rule.label}s`), h('small', {}, `${values.length} of up to ${rule.count[1]}`)),
+    return h('div', { class: 'field' }, h('div', { class: 'label' }, h('span', {}, `${rule.label}s`), h('small', { class: values.length < rule.count[0] ? 'count over' : 'count' }, values.length < rule.count[0] ? `${values.length} of at least ${rule.count[0]}` : `${values.length} of up to ${rule.count[1]}`)),
       values.map((value, index) => {
         const { input, counter } = this.box(rule, value, `${rule.label} ${index + 1}`, (text) => { values[index] = text; store(); });
         return h('div', { class: 'row' }, input, counter, this.tool('remove', `Remove ${rule.label.toLowerCase()} ${index + 1}`, () => { values.splice(index, 1); redraw(); }));
@@ -475,6 +502,8 @@ class CreativeBoard extends HTMLElement {
     });
     return h('div', { class: 'field files', ...drop() },
       h('div', { class: 'label' }, h('span', {}, { video: 'Video', any: 'Image or video' }[spec.media.type] || (several ? 'Images' : 'Image')), h('small', {}, spec.media.ratios.join(', '))),
+      this.problems(item).map((text) => h('p', { class: 'problem' }, text)),
+      this.crops(item, spec),
       files.map((file, index) => {
         const caption = perItem && this.box(perItem[1], captions[index] || '', `${perItem[1].label} ${index + 1}`, (value) => {
           const next = files.map((_, at) => captions[at] || '');
