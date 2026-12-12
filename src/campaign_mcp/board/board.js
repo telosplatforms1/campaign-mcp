@@ -313,7 +313,7 @@ class CreativeBoard extends HTMLElement {
       h('header', {}, h('button', { type: 'button', class: 'name' }, this.nameOf(item)),
         statusNames[item.status] ? h('span', { class: `state ${item.status}` }, item.status === 'approved' ? icon('check') : null, statusNames[item.status]) : null,
         h('button', { type: 'button', class: 'add open' }, 'Edit'),
-        h('p', {}, [spec.create ? 'Can create' : 'Preview only', surface !== this.surface && 'Phones only'].filter(Boolean).join(' · '))),
+        surface !== this.surface ? h('p', {}, 'Phones only') : null),
       h('div', { class: 'ring' }, h('div', { class: 'stage', style: { 'color-scheme': this.theme } }, draw(this.context(item, spec, surface)))));
   }
 
@@ -397,11 +397,9 @@ class CreativeBoard extends HTMLElement {
     const spec = this.spec(item);
     this.panel.replaceChildren(
       h('button', { type: 'button', class: 'add return', onclick: () => this.focusItem(false) }, icon('back'), 'All placements'),
-      h('div', { class: 'heading' }, h('h2', {}, this.nameOf(item)),
-        h('button', { type: 'button', class: 'add', onclick: () => this.decide([item], 'skipped') }, 'Don’t launch')),
+      h('h2', {}, this.nameOf(item)),
       this.verdict = this.renderDecision(item),
       this.fields(item, spec),
-      h('p', { class: 'quiet source' }, spec.notes, ' ', h('a', { href: spec.source, target: '_blank', rel: 'noreferrer' }, `${spec.platform}'s published limits`), `, checked ${spec.checked}.`),
     );
   }
 

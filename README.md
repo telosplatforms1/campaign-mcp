@@ -372,8 +372,8 @@ Videos can be MP4, MOV or WebM up to 200 MiB. Images, videos and boards stay in
 your local Distribution Factory folder, and the page accepts only your computer's
 browser through its private link.
 
-The drawings are approximate. Each placement is marked **Can create** or
-**Preview only**; preview-only placements are for you to post yourself. Approving
+The drawings are approximate. Distribution Factory can create ads for some
+placements; the agent tells you which ones are for you to post yourself. Approving
 an item approves the creative and never creates an ad: that still needs the
 separate approval below. The limits come from each platform's published
 specifications in `src/campaign_mcp/placements.json`, which records the page and
