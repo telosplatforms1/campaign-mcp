@@ -92,6 +92,34 @@ class AdResultsTests(unittest.TestCase):
         self.assertEqual(compared["without_a_label"], 1)
         self.assertEqual([(e["hook"], e["ads"]) for e in compared["platforms"][0]["results"]], [("ease", 2), ("discount", 1)])
 
+    def test_a_hook_is_not_judged_on_one_strong_ad(self):
+        # Reddit click results from one account: one discount ad had most of the hook's clicks.
+        discount = [(7339, 180), (7609, 37), (1687, 9), (536, 4)]
+        traffic = [(12510, 60), (24934, 87), (20181, 83)]
+        ads = [ad(f"D{n}", *pair, hook="discount") for n, pair in enumerate(discount)]
+        ads += [ad(f"T{n}", *pair, hook="traffic") for n, pair in enumerate(traffic)]
+        self.assertEqual(self.verdicts(*ads, group_by="hook")["discount"], "depends on one ad")
+        self.assertEqual(self.verdicts(*ads)["D0"], "better than the rest")
+
+    def test_a_hook_that_holds_across_ads_is_still_called(self):
+        ads = [ad(f"E{n}", 20_000, 400, hook="ease") for n in range(2)]
+        ads += [ad(f"D{n}", 20_000, 200, hook="discount") for n in range(2)]
+        self.assertEqual(self.verdicts(*ads, group_by="hook"),
+                         {"ease": "better than the rest", "discount": "worse than the rest"})
+
+    def test_an_ad_name_is_not_a_tagline_and_wording_can_follow(self):
+        read = ad(None, 1000, 10, ad_id="7", name="Traffic Ad 2026-05-10", hook="ease")
+        self.assertEqual(ad_results.save_ad_results("telos", [read])["need_a_tagline"],
+                         [{"platform": "reddit", "ad_id": "7", "name": "Traffic Ad 2026-05-10"}])
+        [entry] = ad_results.compare_ad_results("telos")["platforms"][0]["results"]
+        self.assertEqual((entry["tagline"], entry["name"]), (None, "Traffic Ad 2026-05-10"))
+        self.assertEqual(ad_results.save_ad_results("telos", [ad("Spend less", ad_id="7")])["need_a_tagline"], [])
+        ad_results.save_ad_results("telos", [ad(None, 2000, 30, ad_id="7")])
+        [entry] = ad_results.compare_ad_results("telos")["platforms"][0]["results"]
+        self.assertEqual((entry["tagline"], entry["impressions"], entry["clicks"]), ("Spend less", 2000, 30))
+        with self.assertRaisesRegex(ValueError, "tagline or its ad ID"):
+            ad_results.save_ad_results("telos", [ad(None, 10, 1, name="Traffic Ad")])
+
     def test_long_lists_keep_the_best_and_worst(self):
         [platform] = self.compare(*(ad(f"T{n}", 1000, n) for n in range(1, 31)), limit=4)
         self.assertEqual([e["tagline"] for e in platform["results"]], ["T30", "T29", "T2", "T1"])
@@ -108,6 +136,7 @@ class AdResultsTests(unittest.TestCase):
     def test_onboarding_asks_for_past_ads_before_connecting_accounts(self):
         steps = get_started("https://example.com")
         self.assertLess(steps.index("save_ad_results"), steps.index("connect_ad_accounts"))
+        self.assertLess(steps.index("Call ad_connections"), steps.index("paste results"))
         steps = campaign("trails")
         self.assertLess(steps.index("compare_ad_results"), steps.index("Ask the user to pick one"))
         for hosted in (False, True):

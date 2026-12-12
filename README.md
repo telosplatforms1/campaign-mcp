@@ -365,12 +365,14 @@ styling: colors, fonts, logo use, layout and image treatment live only in
 Paste results or share an export from any ad platform, and the agent saves each
 ad's tagline, views, clicks, spend and conversions in a local SQLite table. The
 table is created on first use and needs no keys, ad account or Telos account.
-Connected accounts can fill it too; when a platform does not return an ad's
-wording, the agent asks you for it.
+If an ad account is already connected, the agent offers to read past ads from
+it. When a platform returns only an ad's name, the agent asks you for the
+headline people saw.
 
 Ask **“Which taglines worked?”** to rank them by tagline, hook or picture.
 Distribution Factory does the ranking itself, separately for each platform, and
-marks entries without enough data instead of naming a winner. Lessons it can
+marks entries without enough data instead of naming a winner. A hook or picture
+counts as better or worse only if that holds without any single ad. Lessons it can
 support go in the What worked section of `BRAND.md`, which later campaigns use.
 
 ## See graphics in every placement

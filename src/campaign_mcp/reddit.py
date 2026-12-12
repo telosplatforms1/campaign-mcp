@@ -15,7 +15,10 @@ ADS_API = "https://ads-api.reddit.com/api/v3"
 CALLBACK_PORT = 8765
 CALLBACK_PATH = "/reddit/callback"
 LOGIN_COMMAND = "campaign-mcp login --provider reddit"
-DEFAULT_REPORT_FIELDS = ("SPEND", "IMPRESSIONS", "CLICKS", "CTR", "CPC", "ECPM")
+DEFAULT_REPORT_FIELDS = (
+    "SPEND", "IMPRESSIONS", "CLICKS", "CTR", "CPC", "ECPM",
+    "KEY_CONVERSION_TOTAL_COUNT", "CONVERSION_SIGN_UP_CLICKS", "CONVERSION_SIGN_UP_VIEWS",
+)
 
 
 class RedditAdsError(RuntimeError):
@@ -190,7 +193,8 @@ def get_performance(
     """Run a read-only Reddit Ads v3 report using YYYY-MM-DDTHH:00:00Z timestamps.
 
     Omit breakdowns for account totals, use CAMPAIGN_ID for campaigns or AD_ID for ads.
-    Use Reddit's documented field names. Monetary metrics such as SPEND, CPC and ECPM
+    Omit fields for spend, delivery, the account's key conversion and signups. Otherwise
+    use Reddit's documented field names. Monetary metrics such as SPEND, CPC and ECPM
     are returned in millionths of the ad account currency. Use time_zone_id for date
     breakdowns when needed. The response includes the source timestamp for the metrics.
     """
