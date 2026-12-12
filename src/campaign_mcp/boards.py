@@ -1,11 +1,13 @@
 """Creative boards: campaign graphics shown in each platform's placement for review."""
 
+import asyncio
 import hashlib
 import json
 import os
 import shutil
 import sqlite3
 import tempfile
+import time
 from contextlib import contextmanager
 from functools import cache
 from importlib.resources import files
@@ -20,6 +22,8 @@ from .drafts import DraftError
 
 MAX_VIDEO_BYTES = 200 * 1024 * 1024
 VIDEO_TYPES = {"mp4": "video/mp4", "webm": "video/webm"}
+# Many assistants drop a tool call after 60 seconds, so one wait ends before that.
+REVIEW_WAIT_SECONDS = 50
 # HEIC and AVIF pictures use the same container as MP4.
 PICTURE_BRANDS = {b"heic", b"heix", b"heim", b"heis", b"hevc", b"mif1", b"msf1", b"avif", b"avis"}
 
@@ -241,6 +245,27 @@ def get_creative_board(board_id: str | None = None) -> dict[str, Any]:
             boards.append({"board_id": found, "brand": board["brand"], "name": board["name"], "items": len(launching),
                            "approved": sum(item["status"] == "approved" for item in launching)})
         return {"boards": boards}
+
+
+async def wait_for_board_review(board_id: str) -> dict[str, Any]:
+    """Wait while the user reviews a creative board, so the work continues without a message from them.
+
+    Call this right after giving the user the link. finished is true once every placement they are
+    launching is approved or has changes requested, and the board comes with it. One call waits under
+    a minute: while finished is false, call again without writing to the user. After about 30 calls,
+    stop and ask them to say when they are done. A finished review is not always an approval, so read
+    each item's status.
+    """
+    until = time.monotonic() + REVIEW_WAIT_SECONDS
+    while True:
+        found = await asyncio.to_thread(get_creative_board, board_id)
+        launching = [item for item in found["board"]["items"] if item["status"] != "skipped"]
+        waiting = sum(item["status"] == "proposed" for item in launching)
+        if launching and not waiting:
+            return {"finished": True, **found}
+        if time.monotonic() >= until:
+            return {"finished": False, "to_review": waiting}
+        await asyncio.sleep(1)
 
 
 def edit_item(board_id: str, item_id: str, expected_revision: str, *, text: BoardText | None = None,

@@ -40,7 +40,7 @@ server = FastMCP(
         "For a shared ad upload, use prepare_ad to save the proposed paused ads. "
         "Use the host's available tools to prepare proposed image and headline variations. "
         "When the user wants to see how graphics or copy would look on a platform, save a creative board with "
-        "save_creative_board and give the link from open_creative_board. "
+        "save_creative_board and give the link from open_creative_board, then call wait_for_board_review. "
         "Show the advertiser the preview, including the image variations from ad_preview_image. "
         "Keep shared restrictions such as countries on every platform. "
         "The advertiser can review and approve the exact preview in the local approve-ad command. "

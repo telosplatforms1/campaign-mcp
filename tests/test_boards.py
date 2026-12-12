@@ -1,3 +1,4 @@
+import asyncio
 import stat
 import unittest
 from unittest.mock import patch
@@ -75,6 +76,29 @@ class BoardTests(unittest.TestCase):
         back = boards.decide(saved["board_id"], revised["revision"], [reel["id"]], "proposed")
         self.assertEqual([item["status"] for item in back["board"]["items"]], ["proposed", "proposed"])
 
+    def test_the_assistant_continues_once_everything_launching_is_decided(self):
+        saved = boards.save_creative_board(self.board())
+        board_id, (post, reel) = saved["board_id"], saved["board"]["items"]
+
+        async def review_while_waiting():
+            waiting = asyncio.create_task(boards.wait_for_board_review(board_id))
+            await asyncio.sleep(0.05)
+            skipped = boards.decide(board_id, saved["revision"], [reel["id"]], "skipped")
+            self.assertFalse(waiting.done())
+            boards.decide(board_id, skipped["revision"], [post["id"]], "changes_requested", "Shorter")
+            return await waiting
+
+        with patch.object(boards, "REVIEW_WAIT_SECONDS", 0):
+            self.assertEqual(asyncio.run(boards.wait_for_board_review(board_id)), {"finished": False, "to_review": 2})
+        done = asyncio.run(review_while_waiting())
+        self.assertTrue(done["finished"])
+        self.assertEqual(done["board"]["items"][0]["note"], "Shorter")
+
+        # Nothing left to launch is not an approval to carry on.
+        boards.decide(board_id, done["revision"], [post["id"]], "skipped")
+        with patch.object(boards, "REVIEW_WAIT_SECONDS", 0):
+            self.assertEqual(asyncio.run(boards.wait_for_board_review(board_id)), {"finished": False, "to_review": 0})
+
     def test_user_edits_and_notes_reach_the_assistant(self):
         saved = boards.save_creative_board(self.board())
         board_id, (post, reel) = saved["board_id"], saved["board"]["items"]
@@ -115,7 +139,7 @@ class BoardTests(unittest.TestCase):
 
 class BoardToolTests(unittest.IsolatedAsyncioTestCase):
     async def test_only_the_local_server_offers_boards(self):
-        names = {"list_placements", "save_creative_board", "get_creative_board", "open_creative_board"}
+        names = {"list_placements", "save_creative_board", "get_creative_board", "open_creative_board", "wait_for_board_review"}
         local, hosted = FastMCP("local"), FastMCP("hosted")
         register_tools(local)
         register_tools(hosted, hosted=True, state_enabled=True)
