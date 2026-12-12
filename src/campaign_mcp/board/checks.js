@@ -22,10 +22,11 @@ export function check(spec, text, media) {
   const { platform } = spec;
   const wanted = spec.media.type;
   const noun = wanted === 'video' ? 'video' : 'image';
+  const one = { video: 'a video', image: 'an image', any: 'an image or video' }[wanted];
 
   if (wanted !== 'none') {
     if (media.length < spec.media.min_items) {
-      found.push(spec.media.min_items === 1 ? `Add ${noun === 'image' ? 'an image' : 'a video'}.`
+      found.push(spec.media.min_items === 1 ? `Add ${one}.`
         : `Add at least ${spec.media.min_items} ${noun}s. This has ${media.length}.`);
     }
     if (media.length > spec.media.max_items) found.push(`${platform} shows up to ${spec.media.max_items} ${noun}s here. This has ${media.length}.`);
@@ -33,7 +34,7 @@ export function check(spec, text, media) {
   media.forEach(({ type, info }, index) => {
     const which = media.length > 1 ? `Slide ${index + 1}` : type === 'video' ? 'The video' : 'The image';
     if (wanted === 'video' && type === 'image') found.push('Shown as a still image. This placement plays video.');
-    if (wanted === 'image' && type === 'video') found.push(`${which} is a video. This placement uses images.`);
+    if (wanted === 'image' && type === 'video') found.push(`${media.length > 1 ? `Slide ${index + 1} is a video. ` : ''}This placement uses images, not video.`);
     if (info?.failed) { found.push(`${which} cannot be played in this browser.`); return; }
     if (!info?.width) return;
     const ratio = closestRatio(spec, info);

@@ -331,14 +331,48 @@ In Claude Code, the `campaign` registration above exposes the MCP prompt
 
 1. Give a campaign topic. The agent asks for a `DESIGN.md` or an example landing
    page only if the corresponding reference is missing.
-2. Choose one or more ad platforms. The agent generates a graphic for each
-   platform and shows them for approval.
+2. Choose one or more ad platforms. The agent makes the graphics and opens a
+   [creative board](#see-graphics-in-every-placement) so you can see, edit and
+   approve each one as its platform would show it.
 3. After you approve the graphics, the agent uses Impeccable to build and
    show the accompanying landing page.
 4. Confirm the reviewed page and its publishing destination. The agent
    publishes the landing page and verifies the live URL.
 
 Ad uploads and activation use their own approval workflow.
+
+## See graphics in every placement
+
+A creative board is a web page on your computer that draws each graphic in its
+placement: reels, shorts and TikTok videos, stories, feed posts, slides, a Google
+search result, display ads and a ChatGPT card. It needs no Telos account.
+
+During a campaign the agent saves the board and gives you its link. On the page
+you can switch between mobile and desktop, light and dark, and show the safe
+areas that buttons and captions cover. It flags text that is cut off, pictures
+that are cropped and limits that are passed. You can edit the copy, replace
+images and videos, reorder slides, and approve an item or ask for changes. The
+agent reads your decisions and edits from the board.
+
+To add files or open the page yourself:
+
+```sh
+uv run campaign-mcp import-ad-image /path/to/post.png
+uv run campaign-mcp import-ad-video /path/to/reel.mp4
+uv run campaign-mcp board
+```
+
+Videos can be MP4, MOV or WebM up to 200 MiB. Images, videos and boards stay in
+your local Distribution Factory folder, and the page accepts only your computer's
+browser through its private link.
+
+The drawings are approximate. Each placement is marked **Can create** or
+**Preview only**; preview-only placements are for you to post yourself. Approving
+an item approves the creative and never creates an ad: that still needs the
+separate approval below. The limits come from each platform's published
+specifications in `src/campaign_mcp/placements.json`, which records the page and
+the date it was checked. TikTok and YouTube do not publish their safe areas as
+numbers, so those two are estimates.
 
 ## Check creative references before making ads
 

@@ -312,7 +312,7 @@ class CreativeBoard extends HTMLElement {
     const frame = h('div', { class: `media ${fit}`, style: { 'aspect-ratio': ratio } });
     if (!file) {
       frame.classList.add('empty');
-      frame.append(h('span', {}, spec.media.type === 'video' ? 'No video yet' : 'No image yet'));
+      frame.append(h('span', {}, { video: 'No video yet', any: 'No image or video yet' }[spec.media.type] || 'No image yet'));
     } else if (file.type === 'video') {
       const key = `${item.id}:${index}:${copy}:${file.id}`;
       let player = this.players.get(key);
@@ -448,7 +448,7 @@ class CreativeBoard extends HTMLElement {
         onchange: () => this.addFiles(item, [...input.files], replaceAt) });
       return h('span', {}, input, h('button', { type: 'button', class: 'add', onclick: () => input.click() }, label));
     };
-    const others = Object.entries(this.data.media).filter(([id, media]) => media && media.type === spec.media.type && !item.media_ids.includes(id) && id !== this.data.board.avatar_id);
+    const others = Object.entries(this.data.media).filter(([id, media]) => media && [media.type, 'any'].includes(spec.media.type) && !item.media_ids.includes(id) && id !== this.data.board.avatar_id);
     const drop = (index) => ({
       ondragover: (event) => { event.preventDefault(); event.stopPropagation(); event.currentTarget.classList.add('dropping'); },
       ondragleave: (event) => event.currentTarget.classList.remove('dropping'),
@@ -459,7 +459,7 @@ class CreativeBoard extends HTMLElement {
       },
     });
     return h('div', { class: 'field files', ...drop() },
-      h('div', { class: 'label' }, h('span', {}, spec.media.type === 'video' ? 'Video' : several ? 'Images' : 'Image'), h('small', {}, spec.media.ratios.join(', '))),
+      h('div', { class: 'label' }, h('span', {}, { video: 'Video', any: 'Image or video' }[spec.media.type] || (several ? 'Images' : 'Image')), h('small', {}, spec.media.ratios.join(', '))),
       files.map((file, index) => {
         const caption = perItem && this.box(perItem[1], captions[index] || '', `${perItem[1].label} ${index + 1}`, (value) => {
           const next = files.map((_, at) => captions[at] || '');
@@ -468,17 +468,17 @@ class CreativeBoard extends HTMLElement {
           this.edit(item, { [perItem[0]]: next });
         });
         return h('div', { class: 'file', ...drop(index) },
-          file.type === 'video' ? h('video', { src: this.mediaUrl(file.id), muted: true, preload: 'metadata' }) : h('img', { src: this.mediaUrl(file.id), alt: `Image ${index + 1}` }),
+          file.type === 'video' ? h('video', { src: `${this.mediaUrl(file.id)}#t=0.1`, muted: true, preload: 'metadata' }) : h('img', { src: this.mediaUrl(file.id), alt: `Image ${index + 1}` }),
           h('div', { class: 'file-main' }, caption ? h('div', { class: 'row' }, caption.input, caption.counter) : null,
             h('div', { class: 'tools' }, picker('Replace', index),
               several ? [this.tool('up', `Move image ${index + 1} earlier`, () => move(index, index - 1), index === 0),
                 this.tool('down', `Move image ${index + 1} later`, () => move(index, index + 1), index === files.length - 1),
                 this.tool('remove', `Remove image ${index + 1}`, () => arrange(item.media_ids.filter((_, at) => at !== index), captions.filter((_, at) => at !== index)))] : null)));
       }),
-      files.length < spec.media.max_items ? h('div', { class: 'dropzone' }, picker(spec.media.type === 'video' ? 'Choose a video' : several ? 'Add images' : 'Choose an image'), h('small', {}, 'or drop files here')) : null,
+      files.length < spec.media.max_items ? h('div', { class: 'dropzone' }, picker({ video: 'Choose a video', any: 'Choose a file' }[spec.media.type] || (several ? 'Add images' : 'Choose an image')), h('small', {}, 'or drop files here')) : null,
       others.length ? h('div', { class: 'others' }, h('small', {}, 'On this board'), h('div', {}, others.slice(0, 12).map(([id, media], index) => h('button', { type: 'button', 'aria-label': `Use ${media.type} ${index + 1} from this board`,
         onclick: () => this.change(this.items.find((one) => one.id === item.id), { media_ids: several && files.length < spec.media.max_items ? [...item.media_ids, id] : [...item.media_ids.slice(0, -1), id] }) },
-      media.type === 'video' ? h('video', { src: this.mediaUrl(id), muted: true, preload: 'metadata' }) : h('img', { src: this.mediaUrl(id), alt: '' }))))) : null);
+      media.type === 'video' ? h('video', { src: `${this.mediaUrl(id)}#t=0.1`, muted: true, preload: 'metadata' }) : h('img', { src: this.mediaUrl(id), alt: '' }))))) : null);
   }
 }
 

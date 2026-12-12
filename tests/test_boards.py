@@ -5,7 +5,7 @@ from unittest.mock import patch
 from mcp.server.fastmcp import FastMCP
 
 from campaign_mcp import boards, drafts
-from campaign_mcp.catalog import TOOLS, register_tools
+from campaign_mcp.catalog import TOOLS, campaign, register_tools
 from tests_support import MP4, PNG, campaign_profile
 
 
@@ -102,3 +102,8 @@ class BoardToolTests(unittest.IsolatedAsyncioTestCase):
         register_tools(hosted, hosted=True, state_enabled=True)
         self.assertLessEqual(names, {tool.name for tool in await local.list_tools()})
         self.assertFalse(names & {tool.name for tool in await hosted.list_tools()})
+
+    def test_campaign_workflow_shows_the_board_before_the_landing_page(self):
+        steps = campaign("trails")
+        self.assertLess(steps.index("open_creative_board"), steps.index("4. Build the accompanying landing page"))
+        self.assertIn("When those tools or a browser are unavailable, show the actual graphics", steps)
