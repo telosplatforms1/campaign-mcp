@@ -2,7 +2,7 @@ import { h, icon } from './dom.js';
 import { check, closestRatio, length, list, ratioOf, textOf } from './checks.js';
 import { draw } from './templates.js';
 
-const statusNames = { proposed: 'To review', approved: 'Approved', changes_requested: 'Changes requested' };
+const statusNames = { approved: 'Approved', changes_requested: 'Changes requested' };
 const still = matchMedia('(prefers-reduced-motion: reduce)');
 const narrow = matchMedia('(max-width: 1080px)');
 
@@ -50,7 +50,9 @@ class CreativeBoard extends HTMLElement {
       this.data = data;
       this.selected = data.board.items[0]?.id;
       this.page.replaceChildren(
-        this.bar = h('header', { class: 'bar' }), this.nav = h('nav', { class: 'nav', 'aria-label': 'Platforms' }),
+        h('header', { class: 'side-bar' }, this.heading = h('div', { class: 'title' }), this.nav = h('nav', { class: 'nav', 'aria-label': 'Platforms' }),
+          h('p', { class: 'approximate' }, 'Previews are approximate.')),
+        this.bar = h('div', { class: 'bar' }),
         this.grid = h('main', { class: 'grid' }), this.panel = h('aside', { class: 'panel', 'aria-label': 'Selected placement', onfocusin: () => this.showCard() }),
       );
       this.render();
@@ -239,13 +241,13 @@ class CreativeBoard extends HTMLElement {
     this.notice ||= h('span', { class: 'notice', role: 'status' });
     const choice = (label, options, current, pick) => h('div', { class: 'choice', role: 'group', 'aria-label': label },
       options.map(([value, name]) => h('button', { type: 'button', 'aria-pressed': String(value === current), onclick: () => pick(value) }, name)));
+    this.heading.replaceChildren(h('h1', {}, board.name), h('p', {}, board.brand), h('p', {}, `${approved} of ${this.items.length} approved`));
     this.bar.replaceChildren(...[
-      h('div', { class: 'title' }, h('h1', {}, board.name), h('small', {}, `${board.brand} · ${approved} of ${this.items.length} approved`)),
-      this.notice,
       choice('Screen', [['mobile', 'Mobile'], ['desktop', 'Desktop']], this.surface, (value) => { this.surface = value; this.render(); }),
       choice('Appearance', [['light', 'Light'], ['dark', 'Dark']], this.theme, (value) => { this.theme = value; this.render(); }),
       this.surface === 'mobile' && h('label', { class: 'switch' }, h('input', { type: 'checkbox', checked: this.zones, onchange: (event) => { this.zones = event.target.checked; this.render(); } }), 'Safe areas'),
-      ready.length ? h('button', { type: 'button', class: 'solid', onclick: () => this.decide(ready, 'approved') }, ready.length === 1 ? 'Approve the last one' : `Approve all ${ready.length}`) : null,
+      this.notice,
+      ready.length ? h('button', { type: 'button', class: 'plain', onclick: () => this.decide(ready, 'approved') }, ready.length === 1 ? 'Approve the last one' : `Approve all ${ready.length}`) : null,
     ].filter(Boolean));
   }
 
@@ -261,7 +263,7 @@ class CreativeBoard extends HTMLElement {
         this.listScroll = 0;
         this.focusItem(false);
       } }, h('span', {}, platform === 'All' ? 'All platforms' : platform),
-      flagged ? h('span', { class: 'flag', title: `${flagged} to check` }, flagged) : null);
+      flagged ? h('span', { class: 'flagged', title: `${flagged} to check`, 'aria-label': `${flagged} to check` }, flagged) : null);
     }));
   }
 
@@ -271,13 +273,12 @@ class CreativeBoard extends HTMLElement {
     const warnings = this.warnings(item);
     const select = () => this.select(item.id);
     return h('article', { class: `card on-${surface}`, 'data-item': item.id, 'aria-current': item.id === this.selected ? 'true' : null, onclick: select },
-      h('header', {}, h('button', { type: 'button', class: 'name' }, `${spec.platform} ${spec.name.toLowerCase()}`,
-        h('small', {}, spec.create ? 'Can create' : 'Preview only', surface === this.surface ? null : ' · Phones only')),
-        h('span', { class: `state ${item.status}` }, statusNames[item.status])),
-      h('div', { class: 'stage', style: { 'color-scheme': this.theme } }, draw(this.context(item, spec, surface))),
-      h('footer', {}, h('small', {}, 'Approximate preview'),
-        warnings.length ? h('span', { class: 'flag' }, `${warnings.length} to check`) : null,
-        h('button', { type: 'button', class: 'add open' }, 'Edit or approve')));
+      h('header', {}, h('button', { type: 'button', class: 'name' }, `${spec.platform} ${spec.name.toLowerCase()}`),
+        statusNames[item.status] ? h('span', { class: `state ${item.status}` }, item.status === 'approved' ? icon('check') : null, statusNames[item.status]) : null,
+        h('button', { type: 'button', class: 'add open' }, 'Edit'),
+        h('p', {}, [spec.create ? 'Can create' : 'Preview only', surface !== this.surface && 'Phones only',
+          warnings.length && `${warnings.length} to check`].filter(Boolean).join(' · '))),
+      h('div', { class: 'ring' }, h('div', { class: 'stage', style: { 'color-scheme': this.theme } }, draw(this.context(item, spec, surface)))));
   }
 
   renderCard(item) {
@@ -366,13 +367,13 @@ class CreativeBoard extends HTMLElement {
       this.checks = this.renderChecks(item),
       this.crops(item, spec),
       this.fields(item, spec),
-      h('p', { class: 'quiet' }, spec.notes, ' ', h('a', { href: spec.source, target: '_blank', rel: 'noreferrer' }, `${spec.platform}'s published limits`), `, checked ${spec.checked}.`),
+      h('p', { class: 'quiet source' }, spec.notes, ' ', h('a', { href: spec.source, target: '_blank', rel: 'noreferrer' }, `${spec.platform}'s published limits`), `, checked ${spec.checked}.`),
     );
   }
 
   renderChecks(item) {
     const warnings = this.warnings(item);
-    return h('div', { class: 'checks' }, warnings.length ? h('ul', {}, warnings.map((text) => h('li', {}, text))) : h('p', { class: 'good' }, 'Fits this placement.'));
+    return h('div', { class: 'checks' }, warnings.length ? h('ul', {}, warnings.map((text) => h('li', {}, icon('alert'), text))) : h('p', { class: 'good' }, icon('check'), 'Fits this placement'));
   }
 
   /** The whole picture with the part the platform keeps left bright. */
@@ -398,7 +399,7 @@ class CreativeBoard extends HTMLElement {
     return h('section', { class: 'decision' },
       item.status === 'changes_requested' ? h('p', { class: 'asked' }, h('strong', {}, 'You asked for changes'), item.note ? `: ${item.note}` : '') : null,
       h('div', { class: 'buttons' },
-        item.status === 'approved' ? h('p', { class: 'good' }, 'Approved')
+        item.status === 'approved' ? h('p', { class: 'good' }, icon('check'), 'Approved')
           : h('button', { type: 'button', class: 'solid', onclick: () => this.decide([item], 'approved') }, 'Approve'),
         h('button', { type: 'button', class: 'plain', onclick: () => { asking.hidden = !asking.hidden; if (!asking.hidden) note.focus(); } }, 'Request changes')),
       asking);

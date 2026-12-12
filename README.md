@@ -648,4 +648,6 @@ use the local profile.
 
 ## License
 
-Distribution Factory is released under the [MIT License](LICENSE).
+Distribution Factory is released under the [MIT License](LICENSE). The creative
+board includes the Lato font under the
+[SIL Open Font License](src/campaign_mcp/board/fonts/OFL.txt).

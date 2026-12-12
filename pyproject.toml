@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "Local MCP server for checking LinkedIn Ads and Reddit Ads connections"
 readme = "README.md"
 license = "MIT"
-license-files = ["LICENSE"]
+license-files = ["LICENSE", "src/campaign_mcp/board/fonts/OFL.txt"]
 requires-python = ">=3.11"
 dependencies = [
     "httpx>=0.28,<1",
