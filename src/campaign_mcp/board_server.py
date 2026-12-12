@@ -8,6 +8,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import uvicorn
+from pydantic import BaseModel, Field, ValidationError
 from starlette.applications import Starlette
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
@@ -27,6 +28,19 @@ HEADERS = {
     b"referrer-policy": b"no-referrer",
     b"x-content-type-options": b"nosniff",
 }
+
+
+class ItemChange(BaseModel):
+    expected_revision: str
+    text: boards.BoardText | None = None
+    media_ids: list[str] | None = None
+
+
+class ItemDecision(BaseModel):
+    expected_revision: str
+    item_ids: list[str] = Field(min_length=1)
+    status: boards.Decision
+    note: str = Field(default="", max_length=2000)
 
 
 class LocalOnly:
@@ -76,8 +90,12 @@ def _json(function):
     async def endpoint(request: Request) -> Response:
         try:
             return JSONResponse(await function(request))
-        except DraftError as error:
+        except boards.BoardChanged as error:
             return JSONResponse({"error": str(error)}, 409)
+        except DraftError as error:
+            return JSONResponse({"error": str(error)}, 400)
+        except ValidationError:
+            return JSONResponse({"error": "The page sent a change the board cannot read. Reload the page."}, 400)
     return endpoint
 
 
@@ -87,6 +105,30 @@ async def _read_placements(request: Request) -> dict[str, Any]:
 
 async def _read_board(request: Request) -> dict[str, Any]:
     return await run_in_threadpool(boards.get_creative_board, request.path_params.get("board_id"))
+
+
+async def _edit_item(request: Request) -> dict[str, Any]:
+    change = ItemChange.model_validate_json(await request.body())
+    return await run_in_threadpool(boards.edit_item, request.path_params["board_id"], request.path_params["item_id"],
+                                   change.expected_revision, text=change.text, media_ids=change.media_ids)
+
+
+async def _decide(request: Request) -> dict[str, Any]:
+    decision = ItemDecision.model_validate_json(await request.body())
+    return await run_in_threadpool(boards.decide, request.path_params["board_id"], decision.expected_revision,
+                                   decision.item_ids, decision.status, decision.note)
+
+
+async def _add_media(request: Request) -> dict[str, str]:
+    size = 0
+    with boards.incoming_media() as (file, path):
+        async for chunk in request.stream():
+            size += len(chunk)
+            if size > boards.MAX_VIDEO_BYTES:
+                raise DraftError("Use a file of 200 MiB or smaller.")
+            await run_in_threadpool(file.write, chunk)
+        file.flush()
+        return await run_in_threadpool(boards.keep_media, path)
 
 
 async def _read_media(request: Request) -> Response:
@@ -111,6 +153,9 @@ def create_app(token: str) -> LocalOnly:
         Route("/api/placements", _json(_read_placements)),
         Route("/api/boards", _json(_read_board)),
         Route("/api/boards/{board_id}", _json(_read_board)),
+        Route("/api/boards/{board_id}/decision", _json(_decide), methods=["POST"]),
+        Route("/api/boards/{board_id}/items/{item_id}", _json(_edit_item), methods=["PATCH"]),
+        Route("/api/media", _json(_add_media), methods=["POST"]),
         Route("/api/media/{media_id}", _read_media),
         Mount("/assets", StaticFiles(directory=PAGE)),
     ]), token)
@@ -141,7 +186,9 @@ def open_creative_board(board_id: str) -> dict[str, str]:
     """Get the link to a creative board's web page on this computer.
 
     Give the user the link. The page shows each graphic as its platform would, flags text
-    that is cut off and pictures that are cropped, and works while this server is running.
+    that is cut off and pictures that are cropped, and lets the user edit copy, swap media and
+    approve each item. Read what they decided with get_creative_board. The link works while
+    this server is running.
     """
     global _running
     board = boards.get_creative_board(board_id)["board"]

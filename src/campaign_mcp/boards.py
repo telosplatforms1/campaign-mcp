@@ -27,6 +27,10 @@ BoardText = dict[str, str | list[str]]
 Decision = Literal["approved", "changes_requested"]
 
 
+class BoardChanged(DraftError):
+    """The board has a newer revision than the one being edited."""
+
+
 class BoardItem(BaseModel):
     id: str | None = Field(default=None, description="Keep the ID from get_creative_board when revising an item. Omit it for a new item.")
     placement: str = Field(description="A placement key from list_placements.")
@@ -182,7 +186,7 @@ def _current(connection: sqlite3.Connection, board_id: str, expected_revision: s
     connection.execute("BEGIN IMMEDIATE")
     current = _read(connection, board_id)
     if current["revision"] != expected_revision:
-        raise DraftError("The board changed. Read its current revision before editing.")
+        raise BoardChanged("The board changed. Read its current revision before editing.")
     return current["board"]
 
 

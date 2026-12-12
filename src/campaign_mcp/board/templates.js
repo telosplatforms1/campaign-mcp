@@ -135,13 +135,13 @@ function slides(context) {
 
 function searchResult(context) {
   const { board, text, view } = context;
-  const headlines = list(text.headlines);
-  const descriptions = list(text.descriptions);
+  const headlines = list(text.headlines).filter(Boolean);
+  const descriptions = list(text.descriptions).filter(Boolean);
   const pick = (values, amount) => values.slice(0, amount).map((_, index) => values[(index + view.mix) % values.length]);
   return h('div', { class: 'search' }, h('div', { class: 'search-bar' }, h('i'), icon('next')),
     h('strong', { class: 'sponsored' }, 'Sponsored'),
     h('div', { class: 'account' }, avatar(context), h('span', { class: 'names' }, h('span', {}, board.brand),
-      h('small', {}, [domain(board.destination_url), ...list(text.path)].join(' › ')))),
+      h('small', {}, [domain(board.destination_url), ...list(text.path).filter(Boolean)].join(' › ')))),
     h('p', { class: 'result' }, pick(headlines, 3).join(' | ') || 'Add headlines'),
     h('p', { class: 'copy' }, pick(descriptions, 2).join(' ') || 'Add descriptions'),
     h('div', { class: 'lines' }, h('i'), h('i'), h('i')),
