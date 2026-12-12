@@ -150,3 +150,8 @@ class BoardToolTests(unittest.IsolatedAsyncioTestCase):
         steps = campaign("trails")
         self.assertLess(steps.index("open_creative_board"), steps.index("4. Build the accompanying landing page"))
         self.assertIn("When those tools or a browser are unavailable, show the actual graphics", steps)
+
+    def test_campaign_workflow_agrees_the_tagline_before_any_picture(self):
+        steps = campaign("trails")
+        order = ["agree the tagline", "show a storyboard", "Generate the graphics", "Make one picture first"]
+        self.assertEqual(order, sorted(order, key=steps.index))

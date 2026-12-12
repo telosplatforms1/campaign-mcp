@@ -10,7 +10,7 @@ from anyio import to_thread
 from mcp.server.fastmcp import Image
 from mcp.types import ToolAnnotations
 
-from . import ad_creation, ads_mcp, board_server, boards, connections, designs, drafts, google, linkedin, linkedin_ads, managed, media, openai_ads, reddit, research, sample_ads, summary
+from . import ad_creation, ad_results, ads_mcp, board_server, boards, connections, designs, drafts, google, linkedin, linkedin_ads, managed, media, openai_ads, reddit, research, sample_ads, summary
 
 CONNECTION_META = "campaignConnection"
 DRAFT_META = "campaignDraft"
@@ -50,6 +50,14 @@ AD_CREATIVE_CHECK = (
     "question about missing references and wait for agreement before building."
 )
 
+CREATIVE_DIRECTION = (
+    "Take the brand type, tone, topics and themes from BRAND.md in get_brand_profile, and all styling from DESIGN.md. Use "
+    "the DESIGN.md fonts in every ad, slide and landing page, with no other font for a campaign; if it does not "
+    "confirm a font, ask for it. Follow "
+    "the Direction section of BRAND.md over its defaults, and the user's request for this campaign over both. "
+    "When the user sets a lasting preference, save it in that Direction section with save_brand_profile and replace."
+)
+
 LANDING_PAGE_GUIDANCE = (
     "Before designing, inspect the destination workspace for the existing marketing site. "
     "Read its project instructions and inspect a nearby campaign or marketing page, the route or "
@@ -86,7 +94,7 @@ def get_started(website: str = "") -> str:
         f"1. {ask}\n"
         "2. Use the site's domain name as the brand identifier. Call get_brand_profile and get_brand_design. "
         "If nothing is missing, summarize them and go to step 4.\n"
-        "3. Audit the site and save whichever of PRODUCT.md, CLIENTS.md, COMPETITION.md and RESEARCH.md are "
+        "3. Audit the site and save whichever of PRODUCT.md, CLIENTS.md, COMPETITION.md, BRAND.md and RESEARCH.md are "
         "missing, separately, plus any missing DESIGN.md, as save_brand_profile describes. Summarize each in at "
         "most three bullets, including where the brand stands against competitors, and give the paths. Offer "
         "the full comparison table.\n"
@@ -96,12 +104,20 @@ def get_started(website: str = "") -> str:
         "11 AM and 4 PM Eastern. On a local install, also say that fetching results needs XAI_API_KEY and "
         "PERPLEXITY_API_KEY in its environment; the hosted Distribution Factory needs neither. If they pick "
         "none, go on.\n"
-        f"5. Ask the user to connect their ad accounts so campaigns and reports use real data. {EXISTING_CONNECTORS} "
+        "5. Ask whether they have run ads before. If so, ask them to paste the results or share an export from any "
+        "ad platform, with each ad's headline, views, clicks, spend and signups or sales where they have them. This "
+        "needs no connected account. If another connector in this client already reads their ads, offer to use that "
+        "instead. Save them with save_ad_results, call compare_ad_results by tagline and by hook, and show a short "
+        "table of the best and worst taglines with their numbers and verdicts. Ask the user to correct any label, "
+        "then update the What worked section of BRAND.md. If they have none, go on.\n"
+        f"6. Ask the user to connect their ad accounts so campaigns and reports use real data. {EXISTING_CONNECTORS} "
         "For platforms still to connect, call connect_ad_accounts and follow what it returns. When it returns "
         "steps for the user's own platform apps, lead with them: everything runs and stays on the user's "
         "machine, with no Telos account. Then mention its telos_option in one line as an optional shortcut "
         "that skips registering developer apps. When it returns browser sign-in links, show them. Wait for "
-        "the user. If they decline, offer to start a campaign with the campaign tool."
+        "the user. Once an account is readable, save its previous ads and results per ad with "
+        "save_ad_results, compare them again, and update BRAND.md. Then, or if they decline, "
+        "offer to start a campaign with the campaign tool."
     )
 
 
@@ -118,10 +134,27 @@ def campaign(topic: str = "") -> str:
         f"1. Identify the advertiser from the request or the project. Ask if it is unclear. {CREATIVE_REFERENCE_CHECK} "
         "Read the advertiser's audit with get_brand_profile and use it for the hook, the audience and the "
         "landing page. If it is missing, offer to audit their marketing website with save_brand_profile "
-        "in the same question as any missing references.\n"
+        "in the same question as any missing references. "
+        f"{CREATIVE_DIRECTION} Then agree the tagline before any picture. Offer three to five short "
+        "taglines, each with a different hook rather than a rewording, and the past ad, page or document it builds "
+        "on. First call compare_ad_results by hook and by tagline when it is available. Recommend and put first a tagline "
+        "whose hook is marked better than the rest, giving its numbers, and never recommend one marked worse. Without "
+        "such a verdict, recommend the one closest to the brand's defaults. Make at least one tagline try a hook the "
+        "brand has not used. Show words only and do not "
+        "describe pictures yet. Use only claims and prices the sources support, and none that a document lists "
+        "under Uncertainties until the user confirms it. Ask the user to pick one, edit it or write their own, and "
+        "wait. If the user already gave the tagline, use it as written.\n"
         "2. Ask which ad platform or platforms the campaign should target. Use their selection for "
         "the graphics. Ask about an ad format only when the choice affects the creative.\n"
-        "3. Generate the graphics from the verified brand references and the campaign hook. Make images with the "
+        "3. For slides, first show a storyboard: the chosen tagline on the first slide, one point on each slide "
+        "after it, and a close with the call to action. Give each slide's exact words and one line on its picture, "
+        "keep the number of slides within the placement's limits, and wait for approval before making any slide. "
+        "Generate the graphics from the verified brand references and the chosen tagline. Choose the picture from the "
+        "tagline alone: one subject that acts out what it says, so someone could guess the message without the words. "
+        "If the same picture would suit a different tagline, choose another. A scene DESIGN.md describes from past ads "
+        "is not a subject to reuse unless the user asks for it; take only its colors, light and type. Say in one line "
+        "what the picture shows and how it fits the tagline. Make one picture first, show it with the "
+        "tagline in place, and wait for the user to accept it before making other sizes or slides. Make images with the "
         "host's own image tool. When it has none, make them with Telos through create_media, and make every "
         "generated video with create_media, after the user agrees to the estimated cost. Without a Telos key, "
         "ask for image files or clips, or use a still image for a video and say it is a still. When list_placements is available, call it first and agree on the placements for the "
@@ -230,6 +263,8 @@ TOOLS = (
     Tool(designs.save_example_landing_page, SAVE_STATE, access="managed"),
     Tool(designs.get_brand_profile, START_CAMPAIGN, access="managed"),
     Tool(designs.save_brand_profile, SAVE_STATE, access="managed"),
+    Tool(ad_results.save_ad_results, SAVE_STATE, access="managed"),
+    Tool(ad_results.compare_ad_results, START_CAMPAIGN, access="managed"),
     Tool(designs.load_landing_page_skill, SAVE_RESEARCH, access="managed"),
     Tool(drafts.prepare_ad, SAVE_STATE, "prepare_ad", "draft",
          description=f"{getdoc(drafts.prepare_ad)}\n\n{AD_CREATIVE_CHECK}"),

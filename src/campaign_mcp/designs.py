@@ -115,11 +115,15 @@ def load_landing_page_skill(reference: str = "SKILL.md") -> dict:
     return {"skill_path": str(target), "content": target.read_text(encoding="utf-8")}
 
 
-def _design_path(brand: str) -> Path:
+def brand_key(brand: str) -> str:
     # The brand becomes a path component; keep it inside the local library.
     if not brand or len(brand) > 100 or not all(c.isascii() and (c.isalnum() or c in "-_") for c in brand):
         raise ValueError("Use a brand identifier containing letters, numbers, hyphens or underscores.")
-    return credential_path("drafts").parent / "brands" / brand.lower() / "DESIGN.md"
+    return brand.lower()
+
+
+def _design_path(brand: str) -> Path:
+    return credential_path("drafts").parent / "brands" / brand_key(brand) / "DESIGN.md"
 
 
 def _read_reference(path: Path) -> str:
@@ -222,8 +226,11 @@ def save_brand_design(brand: str, content: str) -> dict[str, str | bool]:
     For ad preparation, ask for permission before deriving missing guidance
     from the advertiser's website. Inspect it at desktop and mobile sizes and
     record the source URL, colors, typography, spacing, layout, components,
-    interaction states and uncertainties. Read existing files with
-    get_brand_design.
+    interaction states and uncertainties. For imagery, record the treatment
+    (light, color, medium, framing) so it can apply to any subject, such as
+    "dark, lit from within, warm rim light". Do not name what past pictures
+    showed or rule subjects out; that is a theme in BRAND.md. Read existing
+    files with get_brand_design.
     """
     if not content.strip():
         raise ValueError("The design document is empty.")
@@ -232,13 +239,14 @@ def save_brand_design(brand: str, content: str) -> dict[str, str | bool]:
     return {"brand": brand.lower(), "exists": True, "path": _reference_location(path)}
 
 
-PROFILE_DOCUMENTS = ("PRODUCT.md", "COMPETITION.md", "CLIENTS.md", "RESEARCH.md")
+PROFILE_DOCUMENTS = ("PRODUCT.md", "COMPETITION.md", "CLIENTS.md", "BRAND.md", "RESEARCH.md")
 
 
 def get_brand_profile(brand: str) -> dict:
     """Read a brand's saved audit: PRODUCT.md (what it does and its features),
     COMPETITION.md (competitors and a feature comparison table), CLIENTS.md
-    (who it sells to) and RESEARCH.md (topics to track).
+    (who it sells to), BRAND.md (its tone, topics and themes, and the user's
+    direction) and RESEARCH.md (topics to track).
 
     Check it before planning a campaign so the brief starts from the saved
     audit. If a document is missing, offer to audit the advertiser's marketing
@@ -259,7 +267,7 @@ def get_brand_profile(brand: str) -> dict:
 
 
 def save_brand_profile(
-    brand: str, document: Literal["PRODUCT.md", "COMPETITION.md", "CLIENTS.md", "RESEARCH.md"], content: str,
+    brand: str, document: Literal["PRODUCT.md", "COMPETITION.md", "CLIENTS.md", "BRAND.md", "RESEARCH.md"], content: str,
     replace: bool = False,
 ) -> dict[str, str | bool]:
     """Save one Markdown document of a brand's audit, built from its marketing website.
@@ -290,7 +298,40 @@ def save_brand_profile(
       product pages and docs index), n/a (it does not sell in that product
       area) or unknown (could not be settled). Label the brand's column as its
       own claims. List the sources under the table.
-    - RESEARCH.md: save it last, from the other three. Suggest 5 to 8 topics
+    - BRAND.md: the default creative direction, from the brand's previous
+      ads and its website. Read past ads through the ad platform tools
+      connected in this client, or from examples the user gives. If there
+      are none yet, use the website alone, say so under Uncertainties, and
+      update the document once ads can be read. Start with a Brand type
+      section: a main brand archetype and, only if the evidence supports it,
+      a second one: Innocent (simple, optimistic), Everyman (practical, fair
+      value for all), Hero (achievement through effort), Outlaw (breaks the
+      rules), Explorer (freedom, discovery), Creator (imagination, making),
+      Ruler (control, status), Magician (transformation, wonder), Lover
+      (beauty, desire), Caregiver (protection, support), Jester (fun, humor)
+      or Sage (knowledge, truth). Give only the chosen ones. Then say where
+      the voice sits on four scales: funny to serious, formal to casual,
+      respectful to irreverent, enthusiastic to matter-of-fact. Quote the
+      evidence for each, label them inferred and ask the user to confirm or
+      change them. Then cover tone (how it sounds, with short examples),
+      topics (what it talks about; list a topic as avoided only when the
+      brand or user says so, not because it is absent), themes (recurring
+      ideas, hooks, offers and what the pictures are about, such as the
+      product, a price, people, a place or a character) and past ads (what
+      ran, with results only where a platform reports them). Once
+      compare_ad_results has verdicts, add a What worked section with up to
+      three short lessons, each with its platform and numbers, from entries
+      it marks better or worse than the rest. If there are none, say there
+      is not enough data yet. Label each item stated, observed or inferred,
+      with its source. Do not add a theme the brand has not used. Add a
+      Direction section for what the user asks for: it overrides the
+      defaults, and every later update keeps it. When updating from new ads,
+      add to the document and keep earlier website findings, including
+      offers and calls to action, unless they are wrong. Say what the brand
+      communicates, never how it is styled: colors, fonts, logo use, layout
+      and image treatment belong only in DESIGN.md, even when they are seen
+      in an ad.
+    - RESEARCH.md: save it last, from the others. Suggest 5 to 8 topics
       to track: competitor launches and pricing, the problems and questions
       of the clients named in CLIENTS.md, category and keyword trends, and
       the communities or channels where those buyers talk. Give each topic as
