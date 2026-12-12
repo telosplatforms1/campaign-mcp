@@ -187,7 +187,7 @@ def open_creative_board(board_id: str) -> dict[str, str]:
 
     Give the user the link. The page shows each graphic as its platform would, including
     text that is cut off and pictures that are cropped. The user can edit copy, swap media,
-    approve each item and skip platforms or formats they are not launching. Read what they decided with get_creative_board. The link works while
+    approve each item and skip platforms or formats they are not launching. Then call wait_for_board_review to continue when they finish. The link works while
     this server is running.
     """
     global _running

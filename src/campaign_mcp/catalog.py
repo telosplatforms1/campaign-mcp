@@ -128,8 +128,10 @@ def campaign(topic: str = "") -> str:
         "reels, shorts and other video placements. Without them, ask for a clip or use a still image and say it "
         "is a still. Import each file, save them all with save_creative_board, and give the link from "
         "open_creative_board so the user can see every placement, edit it and approve it. The page does "
-        "not say which placements are preview only, so name those and say they are for the user to post. Wait for the user, then read get_creative_board: revise "
-        "each item marked changes_requested, keep the user's own edits, and ask again. Items marked skipped are not "
+        "not say which placements are preview only, so name those and say they are for the user to post. Then call "
+        "wait_for_board_review, and call it again while the review is unfinished, so the work continues by itself "
+        "when the user is done. When items are marked changes_requested, revise them, keep the user's own edits, "
+        "save the board and wait again. When every launching item is approved, go straight to step 4. Items marked skipped are not "
         "launching: do not revise, replace or wait for them, and leave them out of later ads. When those tools or a "
         "browser are unavailable, show the actual graphics in the conversation, labeled by platform. Either way, "
         "wait for explicit approval of the displayed graphics, on the board or in the conversation, before "
@@ -233,6 +235,7 @@ TOOLS = (
     Tool(boards.list_placements, READ_LOCAL),
     Tool(boards.save_creative_board, SAVE_STATE, description=f"{getdoc(boards.save_creative_board)}\n\n{AD_CREATIVE_CHECK}"),
     Tool(boards.get_creative_board, READ_LOCAL),
+    Tool(boards.wait_for_board_review, READ_LOCAL),
     Tool(board_server.open_creative_board, ToolAnnotations(destructiveHint=False, idempotentHint=True, openWorldHint=False)),
     Tool(ad_creation.create_approved_ad, CONNECT, access="write"),
     Tool(reddit.create_paused_copy, SAVE_RESEARCH, "reddit_ads_create_paused_copy",

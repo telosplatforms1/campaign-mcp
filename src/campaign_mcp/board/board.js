@@ -176,7 +176,7 @@ class CreativeBoard extends HTMLElement {
       this.render();
       const names = new Set(items.map((item) => this.nameOf(item)));
       if (status === 'skipped') this.say(`${names.size === 1 ? [...names][0] : `${names.size} placements`} won't launch. Change this under Placements.`);
-      else this.say(this.launching.every((item) => item.status !== 'proposed') ? 'All reviewed. Go back to your conversation to continue.' : 'Saved');
+      else this.say(this.launching.every((item) => item.status !== 'proposed') ? 'All reviewed. Your assistant continues from here. If it has stopped waiting, tell it you are done.' : 'Saved');
     } catch (error) {
       if (error.changed) await this.reload('The board was updated before your decision was saved. Review it and decide again.');
       else this.say(error.message);

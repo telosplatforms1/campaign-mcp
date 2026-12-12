@@ -354,7 +354,9 @@ platform's page. Facebook story ads run on phones only, so they stay on the
 phone drawing. Each drawing shows where text
 is cut off and pictures are cropped, and the counters show published limits. You
 can edit the copy, replace images and videos, reorder slides, and approve an item
-or ask for changes. The agent reads your decisions and edits from the board.
+or ask for changes. The agent waits while you review and carries on
+by itself once every placement is approved or has changes requested. It waits
+about 25 minutes; after that, tell it when you are done.
 
 Not launching everywhere? Open **Placements** to turn off a platform or a single
 format, such as Instagram stories. The agent leaves those out, and you can turn
