@@ -30,6 +30,8 @@ server = FastMCP(
         "Never ask a user to paste app secrets or OAuth tokens in chat. "
         "For an overall ad performance summary, use ads_summary and show the date range, "
         "overall totals, a compact table by platform, and any missing accounts. "
+        "After an ad account is connected, and before reporting CPA or ROAS, use check_conversion_tracking and name "
+        "what is missing. "
         "When the user asks for sample or test ads data, use sample_ads_summary. In a sample budget recommendation, "
         "compare cost per qualified signup, paying-customer acquisition cost, and projected ad ROI by campaign. "
         "Report branded search separately and account for the full budget. Describe LTV-based ROI as projected "

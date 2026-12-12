@@ -5,7 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 from contextvars import copy_context
 from decimal import Decimal, DecimalException
-from typing import Any, Literal
+from typing import Any, Literal, get_args
 
 from . import credential_context, google, linkedin_ads, oauth, openai_ads, reddit, reporting
 ReportingProvider = Literal["reddit", "linkedin", "google", "openai"]
@@ -135,6 +135,10 @@ def _rollup(totals):
     return {"currency": None, **reporting.delivery_metrics(None, impressions, clicks)}, by_currency
 
 
+def default_platforms() -> list[ReportingProvider]:
+    return [platform for platform in get_args(ReportingProvider) if platform != "openai" or openai_ads.is_configured()]
+
+
 def ads_summary(
     days: int = 7, start_date: str | None = None, end_date: str | None = None,
     platforms: list[ReportingProvider] | None = None,
@@ -164,8 +168,7 @@ def ads_summary(
         "linkedin": (_linkedin_accounts, _linkedin_report, "UTC"),
         "openai": (_openai_accounts, _openai_report, "ad account time zone"),
     }
-    defaults = [platform for platform in sources if platform != "openai" or openai_ads.is_configured()]
-    selected = list(dict.fromkeys(platforms or defaults))
+    selected = list(dict.fromkeys(platforms or default_platforms()))
     totals = defaultdict(list)
     breakdown = {}
     with ThreadPoolExecutor(max_workers=len(selected)) as workers:

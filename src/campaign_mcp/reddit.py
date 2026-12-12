@@ -182,6 +182,16 @@ def list_ads(ad_account_id: str) -> dict[str, Any]:
     )
 
 
+def list_pixels(ad_account_id: str) -> dict[str, Any]:
+    """List an ad account's pixels with the last time each conversion event fired."""
+    pixels = _list(f"/ad_accounts/{_resource_id(ad_account_id)}/pixels", ("id", "name"))
+    with _ads_client(oauth.load_grant("reddit", LOGIN_COMMAND)) as client:
+        for pixel in pixels["data"]:
+            url = httpx.URL(f"{ADS_API}/pixels/{_resource_id(pixel['id'])}/last_fired_at")
+            pixel["last_fired_at"] = _request(client, url)["data"]
+    return pixels
+
+
 def get_performance(
     ad_account_id: str,
     starts_at: str,
