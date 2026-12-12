@@ -10,7 +10,7 @@ from anyio import to_thread
 from mcp.server.fastmcp import Image
 from mcp.types import ToolAnnotations
 
-from . import ad_creation, ad_results, ads_mcp, board_server, boards, connections, designs, drafts, google, linkedin, linkedin_ads, managed, media, openai_ads, reddit, research, sample_ads, summary
+from . import ad_creation, ad_results, ads_mcp, board_server, boards, connections, conversion_tracking, designs, drafts, google, linkedin, linkedin_ads, managed, media, openai_ads, reddit, research, sample_ads, summary
 
 CONNECTION_META = "campaignConnection"
 DRAFT_META = "campaignDraft"
@@ -118,7 +118,8 @@ def get_started(website: str = "") -> str:
         "machine, with no Telos account. Then mention its telos_option in one line as an optional shortcut "
         "that skips registering developer apps. When it returns browser sign-in links, show them. Wait for "
         "the user. Once an account is readable, save its previous ads and results per ad with "
-        "save_ad_results, compare them again, and update BRAND.md. Then, or if they decline, "
+        "save_ad_results, compare them again, and update BRAND.md. Call check_conversion_tracking and say in one "
+        "line per platform whether signups or sales are being counted and what is missing. Then, or if they decline, "
         "offer to start a campaign with the campaign tool."
     )
 
@@ -251,6 +252,7 @@ TOOLS = (
     Tool(openai_ads.list_inventory, READ_PROVIDER, "openai_ads_list_inventory", "report", "openai"),
     Tool(openai_ads.get_performance, READ_PROVIDER, "openai_ads_get_performance", "report", "openai"),
     Tool(summary.ads_summary, READ_PROVIDER, access="report"),
+    Tool(conversion_tracking.check_conversion_tracking, READ_PROVIDER, access="report"),
     Tool(sample_ads.sample_ads_summary, READ_LOCAL, access="demo"),
     Tool(ad_preview_image, READ_LOCAL, access="draft"),
     Tool(drafts.list_ad_drafts, READ_LOCAL, access="draft"),

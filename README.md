@@ -244,6 +244,28 @@ accounts require direct advertiser-account access for inclusion. Platform click
 definitions can differ. Conversion metrics remain available in per-platform
 reports, where each platform's attribution rules apply.
 
+### Check conversion tracking
+
+Ask **“Is my conversion tracking working?”** after connecting an account, and
+before relying on CPA or ROAS. `check_conversion_tracking` lists each account's
+pixels or tags and conversion events, when the platform last received each one,
+and a status for the last seven days (`days` accepts 1 to 90):
+
+| Status | Meaning |
+| --- | --- |
+| `receiving` | A conversion event arrived in the period. |
+| `no_recent_events` | Events are set up, but none arrived in the period. |
+| `tag_only` | A pixel or tag exists with no conversion event. |
+| `not_set_up` | No pixel, tag or conversion event was found. |
+| `unverified` | Events are set up, but the platform does not show whether they arrive. |
+
+The check is read-only and uses the access granted at sign-in. It covers Reddit,
+Google, LinkedIn and ChatGPT Ads. LinkedIn does not report when server-sent
+events last arrived, and ChatGPT Ads shows only a sample from the last 15
+minutes plus attributed conversions, so either can be `unverified`. For Meta and
+X, the assistant looks for a suitable read-only tool in the platform's own MCP.
+Distribution Factory does not install pixels or send conversions.
+
 Ask your MCP client to list ads and show delivery status before running a
 performance report. Inventory includes ads with no activity in the report dates.
 

@@ -167,6 +167,33 @@ def account_delivery(account: dict, start: str, end: str) -> list[dict]:
     return page["data"]
 
 
+def conversion_setup(account: dict, start: str, end: str) -> dict[str, Any]:
+    """Read conversion sources with sampled recent events, event settings and attributed conversions."""
+    def every(client, path):
+        rows, after = [], None
+        while True:
+            page = _page(client, path, [], 500, after)
+            rows.extend(page["data"])
+            if not page["has_more"]:
+                return rows
+            after = page["last_id"]
+
+    with _client() as client:
+        pixels, settings = every(client, "conversions/pixels"), every(client, "conversions/event_settings")
+        for pixel in pixels:
+            try:
+                pixel["recent_events"] = _request(
+                    client, "GET", "conversions/events", params={"pid": pixel["pixel_id"], "limit": 50})["data"]
+            except OpenAIAdsError as error:
+                # Only some accounts have the event stream; the rest get a 404.
+                if error.status != "api_error":
+                    raise
+                pixel["recent_events"] = []
+        totals = _insights(client, account, start, end, "ad_account", "none", ["conversions"], 2, None)["data"]
+    return {"pixels": pixels, "event_settings": settings,
+            "attributed_conversions": sum(row.get("conversions") or 0 for row in totals)}
+
+
 def _daily_budget(placement: dict, currency: str) -> int:
     match = re.fullmatch(r"([A-Z]{3}) ([0-9]{1,12}(?:\.[0-9]{1,6})?)/day", placement["budget"] or "")
     if not match or match[1] != currency or Decimal(match[2]) <= 0:

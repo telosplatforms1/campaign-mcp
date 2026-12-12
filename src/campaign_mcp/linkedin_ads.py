@@ -96,6 +96,26 @@ def list_inventory(
     return {"data": rows, "count": len(rows), "level": level, "account_id": account_id}
 
 
+def conversion_setup(account_id: str) -> dict[str, list[dict]]:
+    """Read an account's conversion rules and the domains where its Insight Tag loads."""
+    account = quote(f"urn:li:sponsoredAccount:{_numeric_id(account_id)}", safe="")
+    headers = {"X-Restli-Method": "FINDER"}
+    grant = oauth.load_grant("linkedin", "connect_ad_accounts")
+    with httpx.Client(headers=_headers(grant), timeout=30) as client:
+        def find(path, extra=""):
+            # These finders page by offset, unlike the cursor finders _find reads.
+            rows = []
+            while True:
+                query = f"q=account&account={account}&start={len(rows)}&count=100{extra}"
+                page = _request(client, "GET", f"{path}?{query}", headers=headers).json()["elements"]
+                rows.extend(page)
+                if len(page) < 100:
+                    return rows
+
+        return {"conversions": find("conversions", "&conversionOwnershipTypes=List(OWNED,SHARED)"),
+                "domains": find("insightTagDomains")}
+
+
 def get_performance(
     account_id: str, start_date: str, end_date: str, pivot: str = "CAMPAIGN",
     daily: bool = False, campaign_id: str | None = None, fields: list[str] | None = None,
