@@ -362,6 +362,18 @@ Not launching everywhere? Open **Placements** to turn off a platform or a single
 format, such as Instagram stories. The agent leaves those out, and you can turn
 them back on later.
 
+### Who makes the images and videos
+
+Assistants that can make images, such as Codex and ChatGPT, use their own image
+tool. When yours cannot, Telos makes the images, and Telos makes every generated
+video. This is optional: without Telos you can still add your own images and
+clips.
+
+To use Telos, set `CAMPAIGN_MCP_TELOS_API_KEY` in the environment that runs
+Distribution Factory to a Telos key with the `inference:write` permission. The
+agent shows the estimated cost and asks before it makes a set. Jobs are charged
+to your Telos balance, and finished files are saved on your computer.
+
 To add files or open the page yourself:
 
 ```sh

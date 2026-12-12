@@ -10,7 +10,7 @@ from anyio import to_thread
 from mcp.server.fastmcp import Image
 from mcp.types import ToolAnnotations
 
-from . import ad_creation, ads_mcp, board_server, boards, connections, designs, drafts, google, linkedin, linkedin_ads, managed, openai_ads, reddit, research, sample_ads, summary
+from . import ad_creation, ads_mcp, board_server, boards, connections, designs, drafts, google, linkedin, linkedin_ads, managed, media, openai_ads, reddit, research, sample_ads, summary
 
 CONNECTION_META = "campaignConnection"
 DRAFT_META = "campaignDraft"
@@ -121,12 +121,13 @@ def campaign(topic: str = "") -> str:
         "in the same question as any missing references.\n"
         "2. Ask which ad platform or platforms the campaign should target. Use their selection for "
         "the graphics. Ask about an ad format only when the choice affects the creative.\n"
-        "3. Generate the graphics with the host's image tools. Use the verified brand references and the "
-        "campaign hook. When list_placements is available, call it first and agree on the placements for the "
+        "3. Generate the graphics from the verified brand references and the campaign hook. Make images with the "
+        "host's own image tool. When it has none, make them with Telos through create_media, and make every "
+        "generated video with create_media, after the user agrees to the estimated cost. Without a Telos key, "
+        "ask for image files or clips, or use a still image for a video and say it is a still. When list_placements is available, call it first and agree on the placements for the "
         "selected platforms. A campaign rarely needs every platform or every format, so make only the ones the "
-        "user plans to launch. Size each graphic and its copy to their limits. Use the host's video tools for "
-        "reels, shorts and other video placements. Without them, ask for a clip or use a still image and say it "
-        "is a still. Import each file, save them all with save_creative_board, and give the link from "
+        "user plans to launch. Size each graphic and its copy to their limits. Import each "
+        "file that create_media did not already save, save them all with save_creative_board, and give the link from "
         "open_creative_board so the user can see every placement, edit it and approve it. The page does "
         "not say which placements are preview only, so name those and say they are for the user to post. Then call "
         "wait_for_board_review, and call it again while the review is unfinished, so the work continues by itself "
@@ -233,6 +234,9 @@ TOOLS = (
     Tool(drafts.prepare_ad, SAVE_STATE, "prepare_ad", "draft",
          description=f"{getdoc(drafts.prepare_ad)}\n\n{AD_CREATIVE_CHECK}"),
     Tool(boards.list_placements, READ_LOCAL),
+    Tool(media.list_media_models, READ_PROVIDER),
+    Tool(media.create_media, CONNECT, description=f"{getdoc(media.create_media)}\n\n{AD_CREATIVE_CHECK}"),
+    Tool(media.wait_for_media, CONNECT),
     Tool(boards.save_creative_board, SAVE_STATE, description=f"{getdoc(boards.save_creative_board)}\n\n{AD_CREATIVE_CHECK}"),
     Tool(boards.get_creative_board, READ_LOCAL),
     Tool(boards.wait_for_board_review, READ_LOCAL),
