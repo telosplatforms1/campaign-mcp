@@ -2,15 +2,12 @@
 
 from datetime import datetime
 import os
-from urllib.parse import urlsplit
 
 import httpx
 
-from . import local_research
+from . import local_research, telos
 from .research_sources import CampaignResearchError
 from .storage import managed_file, sandbox_file
-
-DEFAULT_ORIGIN = "https://app.telosplatforms.com"
 
 
 def uses_telos() -> bool:
@@ -25,22 +22,11 @@ def uses_telos() -> bool:
 
 
 def _request(method: str, path: str, **options) -> dict:
-    key = os.getenv("CAMPAIGN_MCP_TELOS_API_KEY", "").strip()
-    if not key:
-        raise CampaignResearchError("Set up Distribution Factory with a Telos account key before using research tools.")
-    origin = os.getenv("CAMPAIGN_MCP_TELOS_URL", DEFAULT_ORIGIN).rstrip("/")
-    url = urlsplit(origin)
-    loopback = url.hostname in {"localhost", "127.0.0.1", "::1"}
-    if (
-        not url.hostname or url.username is not None or url.password is not None
-        or url.path or url.query or url.fragment
-        or not (url.scheme == "https" or (url.scheme == "http" and loopback))
-    ):
-        raise CampaignResearchError("Campaign research requires a valid Telos HTTPS origin or local loopback.")
+    origin, headers = telos.account(CampaignResearchError, "research")
     try:
         response = httpx.request(
             method, f"{origin}/api/automations/campaign-research/{path}",
-            headers={"Authorization": f"Bearer {key}"},
+            headers=headers,
             timeout=15, follow_redirects=False, **options,
         )
         response.raise_for_status()
