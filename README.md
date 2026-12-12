@@ -30,18 +30,19 @@ claude mcp add --transport stdio campaign -- uv --directory "$PWD" run campaign-
 
 Open a new chat and start with a brand audit: run the **Get started** prompt
 (`/mcp__campaign__get_started` in Claude Code) or ask **“Audit my website
-https://example.com.”** With your permission, the assistant reads the site
-with its own web tools and saves four documents for the brand: `PRODUCT.md`
-(what it does and its features), `CLIENTS.md` (who it sells to),
-`COMPETITION.md` (competitors and a feature comparison table) and
-`RESEARCH.md` (suggested topics to track). It also saves a `DESIGN.md` if the
-brand has none. It then asks which suggested topics to track, saves your
-picks as [research topics](#distribution-factory-research) and marks them in
-`RESEARCH.md`. Saving topics needs no keys; fetching results needs your own
-`XAI_API_KEY` and `PERPLEXITY_API_KEY`. It then asks you to connect your ad
-accounts with your own platform apps, and mentions Telos as an optional
-shortcut. The audit itself needs
-no ad accounts, only an assistant that can browse the web.
+https://example.com.”** With your permission, the assistant reads the site with
+its own web tools and saves five documents for the brand: `PRODUCT.md` (what it
+does and its features), `CLIENTS.md` (who it sells to), `COMPETITION.md`
+(competitors and a feature comparison table), `BRAND.md` (brand type, tone,
+topics and themes) and `RESEARCH.md` (suggested topics to track). It also saves
+a `DESIGN.md` if the brand has none. It then asks which suggested topics to
+track, saves your picks as [research topics](#distribution-factory-research)
+and marks them in `RESEARCH.md`. Saving topics needs no keys; fetching results
+needs your own `XAI_API_KEY` and `PERPLEXITY_API_KEY`. If you have run ads
+before, paste their results or share an export to see [which taglines
+worked](#learn-from-past-ads). It then asks you to connect your ad accounts
+with your own platform apps, and mentions Telos as an optional shortcut. The
+audit itself needs no ad accounts, only an assistant that can browse the web.
 
 To explore without a website, ask **“Show me a sample ads summary.”** The
 `sample_ads_summary` tool returns synthetic campaigns and research data
@@ -53,8 +54,9 @@ empty Distribution Factory profile.
 These workflows also work without ad accounts or research API keys.
 
 - Open the guided campaign prompt and explore synthetic ad and research data.
-- Audit a brand's website into saved product, clients and competition documents and a `DESIGN.md`.
+- Audit a brand's website into saved product, clients, competition and brand documents and a `DESIGN.md`.
 - Save a brand's `DESIGN.md` and a reference landing page.
+- Save past ad results and compare taglines from a pasted report or spreadsheet.
 - Import an image, prepare and review an ad draft with supplied account and
   placement details, and approve its exact revision in an interactive
   terminal. Creating the ad requires provider authorization.
@@ -330,8 +332,11 @@ In Claude Code, the `campaign` registration above exposes the MCP prompt
 `/mcp__campaign__campaign`.
 
 1. Give a campaign topic. The agent asks for a `DESIGN.md` or an example landing
-   page only if the corresponding reference is missing.
-2. Choose one or more ad platforms. The agent makes the graphics and opens a
+   page only if the corresponding reference is missing. It then offers a few
+   taglines based on `BRAND.md`. Pick one, edit it or write your own.
+2. Choose one or more ad platforms. For slides, the agent shows a storyboard
+   for your approval first. It makes one picture for the tagline, and once you
+   accept it, makes the remaining graphics and opens a
    [creative board](#see-graphics-in-every-placement) so you can see, edit and
    approve each one as its platform would show it.
 3. After you approve the graphics, the agent uses Impeccable to build and
@@ -340,6 +345,33 @@ In Claude Code, the `campaign` registration above exposes the MCP prompt
    publishes the landing page and verifies the live URL.
 
 Ad uploads and activation use their own approval workflow.
+
+### Set the brand's creative direction
+
+`BRAND.md` records the brand's type (one or two of the 12 brand archetypes, plus
+where its voice sits on four tone scales), how it sounds, what it talks about and the themes it
+returns to. The defaults come from its website and its previous ads, read from
+the ad accounts you connect or from examples you share. Before any ads can be
+read, the website alone sets them.
+
+Tell the agent what you want instead, such as “no mascots” or “lead with
+price.” Lasting preferences go in the document's Direction section, which
+overrides the defaults and is kept when the document is updated. It holds no
+styling: colors, fonts, logo use, layout and image treatment live only in
+`DESIGN.md`, and the same fonts are used in every ad, slide and landing page.
+
+### Learn from past ads
+
+Paste results or share an export from any ad platform, and the agent saves each
+ad's tagline, views, clicks, spend and conversions in a local SQLite table. The
+table is created on first use and needs no keys, ad account or Telos account.
+Connected accounts can fill it too; when a platform does not return an ad's
+wording, the agent asks you for it.
+
+Ask **“Which taglines worked?”** to rank them by tagline, hook or picture.
+Distribution Factory does the ranking itself, separately for each platform, and
+marks entries without enough data instead of naming a winner. Lessons it can
+support go in the What worked section of `BRAND.md`, which later campaigns use.
 
 ## See graphics in every placement
 

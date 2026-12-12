@@ -10,7 +10,7 @@ from typing import get_args
 import anyio
 from mcp.server.fastmcp import FastMCP
 
-from .catalog import AD_CREATIVE_CHECK, EXISTING_CONNECTORS, LANDING_PAGE_GUIDANCE, REPLY_STYLE, campaign, get_started, register_tools
+from .catalog import AD_CREATIVE_CHECK, CREATIVE_DIRECTION, EXISTING_CONNECTORS, LANDING_PAGE_GUIDANCE, REPLY_STYLE, campaign, get_started, register_tools
 from . import ads_mcp, board_server, boards, drafts, instinct, linkedin, local_research, oauth, openai_ads, reddit, research, summary
 
 server = FastMCP(
@@ -18,9 +18,9 @@ server = FastMCP(
     instructions=(
         f"{REPLY_STYLE} "
         "Start a new user, or a brand without a saved audit, with the get_started workflow: ask for their "
-        "marketing website and permission to read it, save PRODUCT.md, CLIENTS.md, COMPETITION.md, RESEARCH.md "
+        "marketing website and permission to read it, save PRODUCT.md, CLIENTS.md, COMPETITION.md, BRAND.md, RESEARCH.md "
         "and any missing DESIGN.md as save_brand_profile describes, offer the suggested research topics to "
-        "track, then ask them to connect ad accounts with their "
+        "track, ask for past ad results to save with save_ad_results, then ask them to connect ad accounts with their "
         f"own platform apps, mentioning Telos only as an optional shortcut. {EXISTING_CONNECTORS} "
         "Use the same audit when the user asks to audit their website, product or competitors. "
         "When the user asks to start or create a campaign, call the campaign tool and follow its workflow in order. "
@@ -34,7 +34,7 @@ server = FastMCP(
         "compare cost per qualified signup, paying-customer acquisition cost, and projected ad ROI by campaign. "
         "Report branded search separately and account for the full budget. Describe LTV-based ROI as projected "
         "and the sample figures as synthetic. "
-        f"{AD_CREATIVE_CHECK} This applies when using connected platform tools or Ads Manager. "
+        f"{AD_CREATIVE_CHECK} {CREATIVE_DIRECTION} This applies when using connected platform tools or Ads Manager. "
         "To make a paused Reddit copy of an existing ad, use reddit_ads_preview_paused_copy "
         "and use reddit_ads_create_paused_copy only when the user has approved that copy. "
         "For a shared ad upload, use prepare_ad to save the proposed paused ads. "

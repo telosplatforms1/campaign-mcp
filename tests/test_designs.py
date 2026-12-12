@@ -29,7 +29,7 @@ class DesignLibraryTests(unittest.TestCase):
         designs.save_brand_profile("Telos", "PRODUCT.md", "# Product")
         designs.save_brand_profile("telos", "COMPETITION.md", "# Competition")
         profile = designs.get_brand_profile("telos")
-        self.assertEqual(profile["missing"], ["CLIENTS.md", "RESEARCH.md"])
+        self.assertEqual(profile["missing"], ["CLIENTS.md", "BRAND.md", "RESEARCH.md"])
         self.assertEqual(profile["documents"]["COMPETITION.md"]["content"], "# Competition")
         with self.assertRaisesRegex(ValueError, "already has PRODUCT.md"):
             designs.save_brand_profile("telos", "PRODUCT.md", "# Other")
