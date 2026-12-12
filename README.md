@@ -35,8 +35,10 @@ its own web tools and saves five documents for the brand: `PRODUCT.md` (what it
 does and its features), `CLIENTS.md` (who it sells to), `COMPETITION.md`
 (competitors and a feature comparison table), `BRAND.md` (brand type, tone,
 topics and themes) and `RESEARCH.md` (suggested topics to track). It also saves
-a `DESIGN.md` if the brand has none. It then asks which suggested topics to
-track, saves your picks as [research topics](#distribution-factory-research)
+a `DESIGN.md` if the brand has none. After the audit it proposes a wedge, the one
+buyer, problem and offer to win first, or asks you for one when the site does
+not make it clear. Your answer is saved in `BRAND.md` and guides later
+campaigns. It then suggests topics that fit the wedge, asks which to track, saves your picks as [research topics](#distribution-factory-research)
 and marks them in `RESEARCH.md`. Saving topics needs no keys; fetching results
 needs your own `XAI_API_KEY` and `PERPLEXITY_API_KEY`. If you have run ads
 before, paste their results or share an export to see [which taglines

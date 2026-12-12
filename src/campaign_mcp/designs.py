@@ -245,8 +245,8 @@ PROFILE_DOCUMENTS = ("PRODUCT.md", "COMPETITION.md", "CLIENTS.md", "BRAND.md", "
 def get_brand_profile(brand: str) -> dict:
     """Read a brand's saved audit: PRODUCT.md (what it does and its features),
     COMPETITION.md (competitors and a feature comparison table), CLIENTS.md
-    (who it sells to), BRAND.md (its tone, topics and themes, and the user's
-    direction) and RESEARCH.md (topics to track).
+    (who it sells to), BRAND.md (its wedge, tone, topics and themes, and the
+    user's direction) and RESEARCH.md (topics to track).
 
     Check it before planning a campaign so the brief starts from the saved
     audit. If a document is missing, offer to audit the advertiser's marketing
@@ -323,7 +323,10 @@ def save_brand_profile(
       three short lessons, each with its platform and numbers, from entries
       it marks better or worse than the rest. If there are none, say there
       is not enough data yet. Label each item stated, observed or inferred,
-      with its source. Do not add a theme the brand has not used. Add a
+      with its source. Do not add a theme the brand has not used. Once the
+      user agrees a wedge, put it first as a Wedge section: the one buyer,
+      problem and offer to win first, and why they would pick it over the
+      closest competitor. Never save one the user has not agreed. Add a
       Direction section for what the user asks for: it overrides the
       defaults, and every later update keeps it. When updating from new ads,
       add to the document and keep earlier website findings, including
@@ -331,9 +334,10 @@ def save_brand_profile(
       communicates, never how it is styled: colors, fonts, logo use, layout
       and image treatment belong only in DESIGN.md, even when they are seen
       in an ad.
-    - RESEARCH.md: save it last, from the others. Suggest 5 to 8 topics
-      to track: competitor launches and pricing, the problems and questions
-      of the clients named in CLIENTS.md, category and keyword trends, and
+    - RESEARCH.md: save it last, from the others, after the user agrees a
+      wedge. Suggest up to five topics to track that help win that wedge:
+      competitor launches and pricing, that buyer's problems and
+      questions, category and keyword trends, and
       the communities or channels where those buyers talk. Give each topic as
       a search phrase of one line, why it matters with the document it comes
       from, and its status: suggested or tracking. It needs no Sources
