@@ -58,8 +58,9 @@ def list_placements() -> dict[str, Any]:
 
     Use it before making graphics or writing copy. For each text field, show is how many
     characters stay visible before the platform cuts the text off, and max is the platform's
-    limit. safe_zone gives the percentages of the picture that buttons and captions cover.
-    create names the tool that can publish the placement; null means preview only.
+    limit. media.type is image, video, any (either) or none. safe_zone gives the percentages
+    of the picture that buttons and captions cover. create names the tool that can publish
+    the placement; null means preview only.
     """
     return {"placements": list(_placements().values())}
 
