@@ -5,9 +5,42 @@ import { closestRatio, length, list, ratioOf } from './checks.js';
  * Simplified drawings of each placement. They copy no platform's artwork: the platform is named in text.
  * Each template receives { spec, board, text, media, surface, view } where view.media(index, options) draws one file.
  */
-export const templates = {
+const templates = {
   vertical_video: verticalVideo, story, feed_card: feedCard, slides, search_result: searchResult, display, chat_card: chatCard,
 };
+
+/** The page around a desktop ad: its address, a top bar, and how many placeholder rows sit in each side column. */
+const pages = {
+  Instagram: { address: 'instagram.com', left: 7, right: 5 },
+  Facebook: { address: 'facebook.com', top: true, left: 7, right: 6 },
+  TikTok: { address: 'tiktok.com', left: 7 },
+  YouTube: { address: 'youtube.com', top: true, left: 6 },
+  LinkedIn: { address: 'linkedin.com', top: true, left: 4, right: 5 },
+  X: { address: 'x.com', left: 7, right: 4 },
+  Reddit: { address: 'reddit.com', top: true, left: 6, right: 4 },
+  ChatGPT: { address: 'chatgpt.com', left: 8 },
+};
+const fullPages = {
+  story: { address: 'instagram.com', dark: true },
+  search_result: { address: 'google.com' },
+  display: { address: 'A website that shows Google ads' },
+};
+
+export function draw(context) {
+  const { spec, surface } = context;
+  const ad = templates[spec.template](context);
+  if (surface !== 'desktop') return ad;
+  const page = fullPages[spec.template] || pages[spec.platform];
+  const rows = (amount) => Array.from({ length: amount }, () => h('span', { class: 'row-line' }, h('i'), h('i')));
+  const name = h('strong', {}, spec.platform);
+  return h('div', { class: `window ${page.dark ? 'dark' : ''}` },
+    h('div', { class: 'tabs' }, h('i'), h('i'), h('i'), h('span', {}, page.address)),
+    page.top ? h('div', { class: 'site-bar' }, name, h('i'), h('span', {}, h('i'), h('i'), h('i'))) : null,
+    h('div', { class: 'site' },
+      page.left ? h('div', { class: 'side' }, page.top ? null : name, rows(page.left)) : null,
+      h('div', { class: 'main' }, ad),
+      page.right ? h('div', { class: 'side right' }, rows(page.right)) : null));
+}
 
 const feeds = {
   Instagram: { label: 'Ad', textBelow: true, actions: ['like', 'comment', 'share'] },
@@ -56,25 +89,29 @@ function safeZone({ spec, view }) {
 }
 
 function verticalVideo(context) {
-  const { spec, text, view } = context;
-  return h('div', { class: `tall video-${spec.platform.toLowerCase()}` },
+  const { spec, text, view, surface } = context;
+  const desktop = surface === 'desktop';
+  const rail = h('div', { class: 'rail' }, ['like', 'comment', 'share', 'more'].map(icon));
+  const video = h('div', { class: `tall video-${spec.platform.toLowerCase()}` },
     view.media(0, { ratio: '9 / 16', fit: 'contain', sound: true }),
     h('div', { class: 'tall-top' }, spec.name),
-    h('div', { class: 'rail' }, ['like', 'comment', 'share', 'more'].map(icon)),
+    desktop ? null : rail,
     h('div', { class: 'tall-bottom' }, account(context, 'Ad'),
       headlineOf(context),
       cut(text.primary_text, spec.text.primary_text.show), button(text)),
     safeZone(context));
+  return desktop ? h('div', { class: 'player' }, video, rail) : video;
 }
 
 function story(context) {
-  const { spec, text, view } = context;
-  return h('div', { class: 'tall' },
+  const { spec, text, view, surface } = context;
+  const card = h('div', { class: 'tall' },
     view.media(0, { ratio: '9 / 16', fit: 'contain', sound: true }),
     h('div', { class: 'tall-top story-top' }, h('div', { class: 'progress' }, h('i'), h('i'), h('i')), account(context, 'Ad')),
     h('div', { class: 'tall-bottom centered' }, headlineOf(context),
       cut(text.primary_text, spec.text.primary_text.show), button(text)),
     safeZone(context));
+  return surface === 'desktop' ? h('div', { class: 'player' }, h('i'), card, h('i')) : card;
 }
 
 function actions(style) {

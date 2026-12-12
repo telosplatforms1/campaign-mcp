@@ -38,6 +38,7 @@ class BoardTests(unittest.TestCase):
         for item in placements:
             self.assertTrue(item["source"].startswith("https://") and item["checked"], item["key"])
             self.assertIn(item["create"], tools | {None}, item["key"])
+        self.assertEqual([item["key"] for item in placements if "desktop" not in item["surfaces"]], ["facebook_story"])
 
     def test_a_decision_lasts_until_what_the_user_saw_changes(self):
         saved = boards.save_creative_board(self.board())
