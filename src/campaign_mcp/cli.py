@@ -2,6 +2,7 @@ import argparse
 import json
 import os
 import sys
+import webbrowser
 from getpass import getpass
 from pathlib import Path
 from typing import get_args
@@ -10,7 +11,7 @@ import anyio
 from mcp.server.fastmcp import FastMCP
 
 from .catalog import AD_CREATIVE_CHECK, EXISTING_CONNECTORS, LANDING_PAGE_GUIDANCE, REPLY_STYLE, campaign, get_started, register_tools
-from . import ads_mcp, boards, drafts, instinct, linkedin, local_research, oauth, openai_ads, reddit, research, summary
+from . import ads_mcp, board_server, boards, drafts, instinct, linkedin, local_research, oauth, openai_ads, reddit, research, summary
 
 server = FastMCP(
     "Distribution Factory",
@@ -99,6 +100,8 @@ def main() -> None:
     import_image.add_argument("path", type=Path)
     import_video = commands.add_parser("import-ad-video", help="Import a local MP4, MOV or WebM video for a creative board")
     import_video.add_argument("path", type=Path)
+    board = commands.add_parser("board", help="Open a creative board in the browser")
+    board.add_argument("board_id", nargs="?", help="Show this board instead of the list")
     approve = commands.add_parser("approve-ad", help="Review and approve a revision for paused ad creation")
     approve.add_argument("draft_id")
     approve.add_argument("revision")
@@ -107,6 +110,13 @@ def main() -> None:
 
     if args.command == "serve":
         server.run()
+        return
+
+    if args.command == "board":
+        page = board_server.BoardServer()
+        print(f"Creative board: {page.link(args.board_id)}\nPress Ctrl+C to stop.", flush=True)
+        webbrowser.open(page.link(args.board_id))
+        page.run()
         return
 
     if args.command == "serve-instinct":

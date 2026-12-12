@@ -1,0 +1,152 @@
+"""A web page on this computer that shows creative boards."""
+
+import secrets
+import socket
+import threading
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlsplit
+
+import uvicorn
+from starlette.applications import Starlette
+from starlette.concurrency import run_in_threadpool
+from starlette.requests import Request
+from starlette.responses import FileResponse, JSONResponse, RedirectResponse, Response
+from starlette.routing import Mount, Route
+from starlette.staticfiles import StaticFiles
+
+from . import boards
+from .drafts import DraftError
+
+PAGE = Path(__file__).with_name("board")
+COOKIE = "creative_board"
+HEADERS = {
+    b"content-security-policy": b"default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+                                b"img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; "
+                                b"base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    b"referrer-policy": b"no-referrer",
+    b"x-content-type-options": b"nosniff",
+}
+
+
+class LocalOnly:
+    """Admit only this computer's browser after it opens the private link."""
+
+    def __init__(self, app, token: str):
+        self.app, self.token = app, token
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        request = Request(scope)
+
+        async def send_private(message):
+            if message["type"] == "http.response.start":
+                message["headers"] = [*message["headers"], *HEADERS.items()]
+                if b"cache-control" not in dict(message["headers"]):
+                    message["headers"].append((b"cache-control", b"no-store"))
+            await send(message)
+
+        response = self._refuse(request)
+        return await (response or self.app)(scope, receive, send_private)
+
+    def _refuse(self, request: Request) -> Response | None:
+        host, origin = request.headers.get("host", ""), request.headers.get("origin")
+        # A site that points its own domain at this computer still sends its own name here.
+        if urlsplit(f"//{host}").hostname not in {"127.0.0.1", "localhost"}:
+            return JSONResponse({"error": "Open this page on the computer that runs it."}, 421)
+        if request.method not in {"GET", "HEAD"} and origin != f"http://{host}":
+            return JSONResponse({"error": "This request came from another site."}, 403)
+        if secrets.compare_digest(request.query_params.get("key", "").encode(), self.token.encode()):
+            response = RedirectResponse(request.url.path, 303)
+            # Cookies are shared by every port on this computer, so the name carries this one. Lax, because
+            # browsers drop a strict cookie from the redirect when the link was opened from another site.
+            response.set_cookie(self._cookie(request), self.token, httponly=True, samesite="lax", path="/")
+            return response
+        if not secrets.compare_digest(request.cookies.get(self._cookie(request), "").encode(), self.token.encode()):
+            return JSONResponse({"error": "Open the board from the link in your conversation."}, 403)
+        return None
+
+    @staticmethod
+    def _cookie(request: Request) -> str:
+        return f"{COOKIE}_{request.url.port or 80}"
+
+
+def _json(function):
+    async def endpoint(request: Request) -> Response:
+        try:
+            return JSONResponse(await function(request))
+        except DraftError as error:
+            return JSONResponse({"error": str(error)}, 409)
+    return endpoint
+
+
+async def _read_placements(request: Request) -> dict[str, Any]:
+    return boards.list_placements()
+
+
+async def _read_board(request: Request) -> dict[str, Any]:
+    return await run_in_threadpool(boards.get_creative_board, request.path_params.get("board_id"))
+
+
+async def _read_media(request: Request) -> Response:
+    try:
+        content_type, media = await run_in_threadpool(boards.read_media, request.path_params["media_id"])
+    except DraftError as error:
+        return JSONResponse({"error": str(error)}, 404)
+    headers = {"cache-control": "private, max-age=31536000, immutable"}  # The ID is the file's own hash.
+    if isinstance(media, Path):
+        return FileResponse(media, media_type=content_type, headers=headers)
+    return Response(media, media_type=content_type, headers=headers)
+
+
+async def _page(request: Request) -> Response:
+    return FileResponse(PAGE / "index.html")
+
+
+def create_app(token: str) -> LocalOnly:
+    return LocalOnly(Starlette(routes=[
+        Route("/", _page),
+        Route("/boards/{board_id}", _page),
+        Route("/api/placements", _json(_read_placements)),
+        Route("/api/boards", _json(_read_board)),
+        Route("/api/boards/{board_id}", _json(_read_board)),
+        Route("/api/media/{media_id}", _read_media),
+        Mount("/assets", StaticFiles(directory=PAGE)),
+    ]), token)
+
+
+class BoardServer:
+    """Serve the page on a free local port."""
+
+    def __init__(self):
+        self.token = secrets.token_urlsafe(32)
+        self.socket = socket.socket()
+        self.socket.bind(("127.0.0.1", 0))
+        self.server = uvicorn.Server(uvicorn.Config(create_app(self.token), access_log=False, log_config=None, log_level="warning"))
+
+    def link(self, board_id: str | None = None) -> str:
+        path = f"/boards/{board_id}" if board_id else "/"
+        return f"http://127.0.0.1:{self.socket.getsockname()[1]}{path}?key={self.token}"
+
+    def run(self) -> None:
+        self.server.run(sockets=[self.socket])
+
+
+_running: BoardServer | None = None
+_starting = threading.Lock()
+
+
+def open_creative_board(board_id: str) -> dict[str, str]:
+    """Get the link to a creative board's web page on this computer.
+
+    Give the user the link. The page shows each graphic as its platform would, flags text
+    that is cut off and pictures that are cropped, and works while this server is running.
+    """
+    global _running
+    board = boards.get_creative_board(board_id)["board"]
+    with _starting:
+        if _running is None:
+            _running = BoardServer()
+            threading.Thread(target=_running.run, name="creative-board", daemon=True).start()
+    return {"url": _running.link(board_id), "name": board["name"]}

@@ -1,0 +1,70 @@
+import threading
+import unittest
+from unittest.mock import patch
+
+import httpx
+
+from campaign_mcp import board_server, boards
+from tests_support import MP4, PNG, campaign_profile
+
+HOST = "http://127.0.0.1:8123"
+
+
+class BoardServerTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        directory = campaign_profile(self)
+        for name, data in (("creative.png", PNG), ("clip.mp4", MP4)):
+            (directory / name).write_bytes(data)
+        self.image = boards.import_media(directory / "creative.png")["media_id"]
+        self.video = boards.import_media(directory / "clip.mp4")["media_id"]
+        self.board = boards.save_creative_board(boards.Board(
+            brand="Example", name="Launch", destination_url="https://example.com",
+            items=[{"placement": "linkedin_post", "media_ids": [self.image]}, {"placement": "instagram_reel", "media_ids": [self.video]}],
+        ))
+        self.path = f"/api/boards/{self.board['board_id']}"
+
+    def client(self, host=HOST, signed_in=True):
+        client = httpx.AsyncClient(transport=httpx.ASGITransport(board_server.create_app("secret")), base_url=host)
+        if signed_in:
+            client.cookies.set("creative_board_8123", "secret")
+        return client
+
+    async def test_only_the_private_link_opens_the_board(self):
+        async with self.client(signed_in=False) as client:
+            self.assertEqual((await client.get(self.path)).status_code, 403)
+            self.assertEqual((await client.get(self.path, params={"key": "wrong"})).status_code, 403)
+            opened = await client.get(f"/boards/{self.board['board_id']}", params={"key": "secret"})
+            self.assertEqual((opened.status_code, opened.headers["location"]), (303, f"/boards/{self.board['board_id']}"))
+            self.assertIn("HttpOnly", opened.headers["set-cookie"])
+            page = await client.get(opened.headers["location"])
+            self.assertIn("<creative-board", page.text)
+            self.assertIn("frame-ancestors 'none'", page.headers["content-security-policy"])
+            self.assertEqual((await client.get(self.path)).json()["revision"], self.board["revision"])
+            self.assertEqual(len((await client.get("/api/placements")).json()["placements"]), 16)
+            self.assertEqual((await client.get("/assets/board.js")).status_code, 200)
+
+    async def test_another_site_cannot_reach_the_board(self):
+        async with self.client("http://attacker.example:8123") as client:
+            client.cookies.set("creative_board_8123", "secret", domain="attacker.example")
+            self.assertEqual((await client.get(self.path)).status_code, 421)
+        async with self.client() as client:
+            for origin in ({}, {"origin": "https://attacker.example"}, {"origin": "http://127.0.0.1:9999"}):
+                self.assertEqual((await client.post(self.path, headers=origin)).status_code, 403)
+
+    async def test_media_keeps_its_type_and_videos_can_seek(self):
+        async with self.client() as client:
+            image = await client.get(f"/api/media/{self.image}")
+            self.assertEqual((image.content, image.headers["content-type"]), (PNG, "image/png"))
+            self.assertEqual(image.headers["x-content-type-options"], "nosniff")
+            part = await client.get(f"/api/media/{self.video}", headers={"range": "bytes=4-7"})
+            self.assertEqual((part.status_code, part.content, part.headers["content-type"]), (206, b"ftyp", "video/mp4"))
+            self.assertEqual((await client.get("/api/media/unknown")).status_code, 404)
+
+    async def test_open_tool_serves_one_page_beside_the_mcp_server(self):
+        with patch.object(board_server, "_running", None):
+            first = board_server.open_creative_board(self.board["board_id"])["url"]
+            self.assertEqual(board_server.open_creative_board(self.board["board_id"])["url"], first)
+            self.assertEqual(sum(thread.name == "creative-board" for thread in threading.enumerate()), 1)
+            async with httpx.AsyncClient(follow_redirects=True) as client:
+                self.assertIn("<creative-board", (await client.get(first)).text)
+            board_server._running.server.should_exit = True
