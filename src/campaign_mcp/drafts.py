@@ -70,10 +70,13 @@ class AdVariant(BaseModel):
     extra_creative: dict[str, JsonValue] = Field(default_factory=dict, description="Other fields for the chosen ad format, such as a long headline.")
 
 
+def store_path() -> Path:
+    return sandbox_file() or credential_path("drafts").with_name("ad-drafts.sqlite3")
+
+
 @contextmanager
 def _database():
-    path = sandbox_file() or credential_path("drafts").with_name("ad-drafts.sqlite3")
-    with database(path) as connection:
+    with database(store_path()) as connection:
         connection.executescript("""
             CREATE TABLE IF NOT EXISTS images (
                 id TEXT PRIMARY KEY, format TEXT NOT NULL, data BLOB NOT NULL
@@ -101,14 +104,16 @@ def import_image(path: Path) -> dict[str, str]:
         return _save_image(connection, data)
 
 
+def picture_format(data: bytes) -> str | None:
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "png"
+    return "jpeg" if data.startswith(b"\xff\xd8\xff") else None
+
+
 def _save_image(connection: sqlite3.Connection, data: bytes) -> dict[str, str]:
     if len(data) > MAX_IMAGE_BYTES:
         raise DraftError("Use an image of 8 MiB or smaller.")
-    if data.startswith(b"\x89PNG\r\n\x1a\n"):
-        image_format = "png"
-    elif data.startswith(b"\xff\xd8\xff"):
-        image_format = "jpeg"
-    else:
+    if not (image_format := picture_format(data)):
         raise DraftError("Use a PNG or JPEG image.")
 
     image_id = hashlib.sha256(data).hexdigest()

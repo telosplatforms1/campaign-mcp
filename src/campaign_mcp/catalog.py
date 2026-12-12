@@ -10,7 +10,7 @@ from anyio import to_thread
 from mcp.server.fastmcp import Image
 from mcp.types import ToolAnnotations
 
-from . import ad_creation, ads_mcp, connections, designs, drafts, google, linkedin, linkedin_ads, managed, openai_ads, reddit, research, sample_ads, summary
+from . import ad_creation, ads_mcp, boards, connections, designs, drafts, google, linkedin, linkedin_ads, managed, openai_ads, reddit, research, sample_ads, summary
 
 CONNECTION_META = "campaignConnection"
 DRAFT_META = "campaignDraft"
@@ -221,6 +221,9 @@ TOOLS = (
     Tool(designs.load_landing_page_skill, SAVE_RESEARCH, access="managed"),
     Tool(drafts.prepare_ad, SAVE_STATE, "prepare_ad", "draft",
          description=f"{getdoc(drafts.prepare_ad)}\n\n{AD_CREATIVE_CHECK}"),
+    Tool(boards.list_placements, READ_LOCAL),
+    Tool(boards.save_creative_board, SAVE_STATE, description=f"{getdoc(boards.save_creative_board)}\n\n{AD_CREATIVE_CHECK}"),
+    Tool(boards.get_creative_board, READ_LOCAL),
     Tool(ad_creation.create_approved_ad, CONNECT, access="write"),
     Tool(reddit.create_paused_copy, SAVE_RESEARCH, "reddit_ads_create_paused_copy",
          description=f"{getdoc(reddit.create_paused_copy)}\n\n{AD_CREATIVE_CHECK}"),
