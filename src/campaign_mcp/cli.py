@@ -10,7 +10,7 @@ import anyio
 from mcp.server.fastmcp import FastMCP
 
 from .catalog import AD_CREATIVE_CHECK, EXISTING_CONNECTORS, LANDING_PAGE_GUIDANCE, REPLY_STYLE, campaign, get_started, register_tools
-from . import ads_mcp, drafts, instinct, linkedin, local_research, oauth, openai_ads, reddit, research, summary
+from . import ads_mcp, boards, drafts, instinct, linkedin, local_research, oauth, openai_ads, reddit, research, summary
 
 server = FastMCP(
     "Distribution Factory",
@@ -97,6 +97,8 @@ def main() -> None:
     commands.add_parser("instinct-research-due", help="Run due research through the Telos gateway")
     import_image = commands.add_parser("import-ad-image", help="Import a local PNG or JPEG into an ad preview")
     import_image.add_argument("path", type=Path)
+    import_video = commands.add_parser("import-ad-video", help="Import a local MP4, MOV or WebM video for a creative board")
+    import_video.add_argument("path", type=Path)
     approve = commands.add_parser("approve-ad", help="Review and approve a revision for paused ad creation")
     approve.add_argument("draft_id")
     approve.add_argument("revision")
@@ -149,8 +151,11 @@ def main() -> None:
             return
         return
 
-    if args.command in {"import-ad-image", "approve-ad"}:
+    if args.command in {"import-ad-image", "import-ad-video", "approve-ad"}:
         try:
+            if args.command == "import-ad-video":
+                print(json.dumps(boards.import_media(args.path)))
+                return
             if args.command == "import-ad-image":
                 print(json.dumps(drafts.import_image(args.path)))
                 return
