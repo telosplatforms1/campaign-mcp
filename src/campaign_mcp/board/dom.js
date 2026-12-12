@@ -25,6 +25,8 @@ const paths = {
   sound: 'M4 10v4h4l5 4V6L8 10zM16 9a4 4 0 0 1 0 6M18 6a8 8 0 0 1 0 12',
   muted: 'M4 10v4h4l5 4V6L8 10zM17 10l4 4M21 10l-4 4',
   remove: 'M6 6l12 12M18 6L6 18',
+  alert: 'M12 4l9 16H3zM12 10v4M12 17h.01',
+  check: 'M5 12.5l4.5 4.5L19 7.5',
   more: 'M6 12h.01M12 12h.01M18 12h.01',
 };
 

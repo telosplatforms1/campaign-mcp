@@ -23,7 +23,7 @@ PAGE = Path(__file__).with_name("board")
 COOKIE = "creative_board"
 HEADERS = {
     b"content-security-policy": b"default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
-                                b"img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; "
+                                b"img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; font-src 'self'; "
                                 b"base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
     b"referrer-policy": b"no-referrer",
     b"x-content-type-options": b"nosniff",
