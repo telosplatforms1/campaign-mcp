@@ -89,6 +89,8 @@ async def create_media(
     list_placements. Ask for PNG or JPEG images. inputs starts from saved media: map an input pointer,
     such as /image or /reference_images/0, to a media ID from import-ad-image or the board. Use the
     brand's own product pictures, and leave readable text and logos for the placement's copy.
+    Crop a video's starting image to the video's exact shape first, because models fill any
+    difference with black bars. If you cannot crop it, start the video from the prompt alone.
 
     Several jobs can run at once. Then call wait_for_media with the job IDs.
     """
