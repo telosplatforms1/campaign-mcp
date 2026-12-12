@@ -24,12 +24,12 @@ From the checkout, run the line for your client. `$PWD` supplies the absolute
 path so the client can launch Distribution Factory from any project.
 
 ```sh
-codex mcp add campaign -- uv --directory "$PWD" run campaign-mcp serve
-claude mcp add --transport stdio campaign -- uv --directory "$PWD" run campaign-mcp serve
+codex mcp add distribution-factory -- uv --directory "$PWD" run campaign-mcp serve
+claude mcp add --transport stdio distribution-factory -- uv --directory "$PWD" run campaign-mcp serve
 ```
 
 Open a new chat and start with a brand audit: run the **Get started** prompt
-(`/mcp__campaign__get_started` in Claude Code) or ask **“Audit my website
+(`/mcp__distribution-factory__get_started` in Claude Code) or ask **“Audit my website
 https://example.com.”** With your permission, the assistant reads the site with
 its own web tools and saves five documents for the brand: `PRODUCT.md` (what it
 does and its features), `CLIENTS.md` (who it sells to), `COMPETITION.md`
@@ -350,8 +350,8 @@ codex mcp add google-ads -- uvx --from google-ads-mcp==0.0.6 google-ads-mcp
 ## Start a campaign
 
 Say **campaign** or **start a campaign** in a chat with Distribution Factory connected.
-In Claude Code, the `campaign` registration above exposes the MCP prompt
-`/mcp__campaign__campaign`.
+In Claude Code, the `distribution-factory` registration above exposes the MCP prompt
+`/mcp__distribution-factory__campaign`.
 
 1. Give a campaign topic. The agent asks for a `DESIGN.md` or an example landing
    page only if the corresponding reference is missing. It then offers a few
