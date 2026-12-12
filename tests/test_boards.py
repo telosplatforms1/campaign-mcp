@@ -96,7 +96,7 @@ class BoardTests(unittest.TestCase):
 
 class BoardToolTests(unittest.IsolatedAsyncioTestCase):
     async def test_only_the_local_server_offers_boards(self):
-        names = {"list_placements", "save_creative_board", "get_creative_board"}
+        names = {"list_placements", "save_creative_board", "get_creative_board", "open_creative_board"}
         local, hosted = FastMCP("local"), FastMCP("hosted")
         register_tools(local)
         register_tools(hosted, hosted=True, state_enabled=True)
