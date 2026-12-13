@@ -70,7 +70,7 @@ def get_campaign_research_topic() -> dict:
 def list_campaign_opportunities(
     since: datetime | None = None, until: datetime | None = None, limit: int = 30, topic: str | None = None,
 ) -> dict:
-    """Read saved opportunities across all Distribution Factory research topics, newest first. Supply a saved topic to filter and timezone-aware bounds for a requested period."""
+    """Read saved opportunities across all Distribution Factory research topics, newest first. Supply a saved topic to filter and timezone-aware bounds for a requested period. When a finding supports or contradicts a hypothesis in the brand's HYPOTHESIS.md, add it there as evidence with save_brand_profile."""
     if not 1 <= limit <= 100:
         raise CampaignResearchError("Choose a limit between 1 and 100.")
     if any(item is not None and item.utcoffset() is None for item in (since, until)):

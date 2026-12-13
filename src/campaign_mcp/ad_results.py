@@ -27,6 +27,7 @@ class AdResult(BaseModel):
     campaign: str | None = Field(default=None, description="Campaign name. Needed when one tagline ran more than once without ad IDs.")
     hook: str | None = Field(default=None, description="Why someone would care, in one or two words, such as discount, ease, proof, comparison or problem. Reuse the same words across ads.")
     picture: str | None = Field(default=None, description="What the picture shows, in one or two words.")
+    wedge: str | None = Field(default=None, description="The wedge this ad tests, named exactly as in HYPOTHESIS.md. Leave out for ads that were not testing one.")
     start_date: date | None = None
     end_date: date | None = None
     currency: str | None = Field(default=None, description="Three-letter code for spend, such as USD.")
@@ -160,7 +161,7 @@ def _compare(groups: dict[str, list[AdResult]], group_by: str, limit: int) -> di
     totals = {entry["label"]: (entry[hits], entry["impressions"]) for entry in entries}
     verdicts = _verdicts(totals)
     if group_by != "tagline":
-        # A hook or picture only counts when its verdict survives without any single ad.
+        # A hook, picture or wedge only counts when its verdict survives without any single ad.
         found = {label: verdict for label, verdict in verdicts.items() if verdict in (VERDICTS[0], VERDICTS[-1])}
         for label, ads in groups.items():
             for ad in ads if found and None not in totals[label] else ():
@@ -175,23 +176,26 @@ def _compare(groups: dict[str, list[AdResult]], group_by: str, limit: int) -> di
 
 
 def compare_ad_results(
-    brand: str, group_by: Literal["tagline", "hook", "picture"] = "tagline",
+    brand: str, group_by: Literal["tagline", "hook", "picture", "wedge"] = "tagline",
     limit: Annotated[int, Field(ge=2, le=100)] = 20,
 ) -> dict[str, Any]:
     """Rank a brand's saved ads by how they performed, separately for each platform and currency.
 
-    Group by tagline, hook or picture. Ranks by conversions per view when every ad
+    Group by tagline, hook, picture or wedge. Ranks by conversions per view when every ad
     reports them, otherwise by click rate. Each verdict compares one entry with
     the rest on its platform. Call something a winner or loser only when its
     verdict says better or worse; those come first and last, and the order of
-    the others may be chance. A hook or picture marked depends on one ad is not
-    a finding about that hook: name the ad instead. An entry with a name and no
+    the others may be chance. A hook, picture or wedge marked depends on one ad is
+    not a finding about that label: name the ad instead. An entry with a name and no
     tagline still needs its wording from the user. Give the numbers behind each
     claim, and say that audience, budget and dates can also explain a
     difference. Never compare rates between platforms.
 
     After saving new results, compare them by tagline and by hook, then update
     the What worked section of BRAND.md with save_brand_profile before replying.
+    When the brand has a HYPOTHESIS.md, compare by wedge too, add the numbers to
+    each hypothesis they bear on, and mark one proven or disproven when they meet
+    the result agreed for it.
     """
     brand = designs.brand_key(brand)
     with _database() as connection:

@@ -17,8 +17,15 @@ class GetStartedTests(unittest.TestCase):
         self.assertIn("COMPETITION.md", given)
         self.assertIn("BRAND.md", given)
         self.assertIn("RESEARCH.md", given)
+        self.assertIn("HYPOTHESIS.md", given)
         self.assertLess(given.index("Agree the wedge"), given.index("set_campaign_research_topic"))
         self.assertIn("connect_ad_accounts", given)
         self.assertIn("already have tools from other connectors", given)
         self.assertIn("lead with them", given)
         self.assertIn("optional shortcut", given)
+
+    def test_find_wedge_is_a_prompt_and_tool_that_takes_an_idea(self):
+        self.assertIn("find_wedge", {tool.name for tool in asyncio.run(server.list_tools())})
+        steps = asyncio.run(server.get_prompt("find_wedge", {"idea": "agencies"})).messages[0].content.text
+        self.assertIn('"agencies"', steps)
+        self.assertIn("only after they agree", steps)

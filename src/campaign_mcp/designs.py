@@ -239,17 +239,19 @@ def save_brand_design(brand: str, content: str) -> dict[str, str | bool]:
     return {"brand": brand.lower(), "exists": True, "path": _reference_location(path)}
 
 
-PROFILE_DOCUMENTS = ("PRODUCT.md", "COMPETITION.md", "CLIENTS.md", "BRAND.md", "RESEARCH.md")
+PROFILE_DOCUMENTS = ("PRODUCT.md", "COMPETITION.md", "CLIENTS.md", "BRAND.md", "HYPOTHESIS.md", "RESEARCH.md")
 
 
 def get_brand_profile(brand: str) -> dict:
     """Read a brand's saved audit: PRODUCT.md (what it does and its features),
     COMPETITION.md (competitors and a feature comparison table), CLIENTS.md
-    (who it sells to), BRAND.md (its wedge, tone, topics and themes, and the
-    user's direction) and RESEARCH.md (topics to track).
+    (who it sells to), BRAND.md (its tone, topics and themes, and the user's
+    direction), HYPOTHESIS.md (its wedges and other assumptions, and which
+    are proven or disproven) and RESEARCH.md (topics to track).
 
     Check it before planning a campaign so the brief starts from the saved
-    audit. If a document is missing, offer to audit the advertiser's marketing
+    audit. If HYPOTHESIS.md is missing, use find_wedge: it comes from talking with
+    the user, not from the website. If another document is missing, offer to audit the advertiser's marketing
     website and wait for agreement, then follow save_brand_profile. When you
     audit, also check get_brand_design. If the brand has no DESIGN.md, create
     one from the same website in the same pass and save it with
@@ -267,7 +269,7 @@ def get_brand_profile(brand: str) -> dict:
 
 
 def save_brand_profile(
-    brand: str, document: Literal["PRODUCT.md", "COMPETITION.md", "CLIENTS.md", "BRAND.md", "RESEARCH.md"], content: str,
+    brand: str, document: Literal["PRODUCT.md", "COMPETITION.md", "CLIENTS.md", "BRAND.md", "HYPOTHESIS.md", "RESEARCH.md"], content: str,
     replace: bool = False,
 ) -> dict[str, str | bool]:
     """Save one Markdown document of a brand's audit, built from its marketing website.
@@ -323,10 +325,7 @@ def save_brand_profile(
       three short lessons, each with its platform and numbers, from entries
       it marks better or worse than the rest. If there are none, say there
       is not enough data yet. Label each item stated, observed or inferred,
-      with its source. Do not add a theme the brand has not used. Once the
-      user agrees a wedge, put it first as a Wedge section: the one buyer,
-      problem and offer to win first, and why they would pick it over the
-      closest competitor. Never save one the user has not agreed. Add a
+      with its source. Do not add a theme the brand has not used. Add a
       Direction section for what the user asks for: it overrides the
       defaults, and every later update keeps it. When updating from new ads,
       add to the document and keep earlier website findings, including
@@ -334,8 +333,30 @@ def save_brand_profile(
       communicates, never how it is styled: colors, fonts, logo use, layout
       and image treatment belong only in DESIGN.md, even when they are seen
       in an ad.
+    - HYPOTHESIS.md: everything the brand currently assumes and what it has
+      learned, kept up to date. Start with the date it was last updated, then
+      a table with one row per hypothesis: its short name, its type (wedge,
+      buyer, problem, offer, message, channel, price or competitor), status
+      (idea, testing, proven or disproven) and the latest evidence in a few
+      words. Then give each its own section in the order testing, idea,
+      proven, disproven, with one claim that could turn out false, the
+      evidence for and against, each item marked stated by the user, observed
+      or guess, with its source and date, and the hypotheses it depends on.
+      A wedge also names its buyer, problem, offer and why they would pick it
+      over the closest competitor; its ads reuse its name as their wedge in
+      save_ad_results. One being tested also says where it runs, the message,
+      the number to watch, the results that prove or disprove it and the date
+      or spend to decide by. One that is settled says when, on what numbers,
+      what was learned and what it changed. Besides wedges, include up to
+      eight assumptions from the audit and the conversation that matter most
+      if wrong, as ideas. Save a wedge or a test only once the user agrees
+      it. Never mark anything proven from the brand's own website alone, and
+      keep disproven ones so they are not tried again by accident. If new
+      evidence contradicts a settled one, reopen it as testing and say why.
+      It needs no Sources or Uncertainties section.
     - RESEARCH.md: save it last, from the others, after the user agrees a
-      wedge. Suggest up to five topics to track that help win that wedge:
+      wedge. Suggest up to five topics to track that help win the wedges
+      marked testing or proven:
       competitor launches and pricing, that buyer's problems and
       questions, category and keyword trends, and
       the communities or channels where those buyers talk. Give each topic as
