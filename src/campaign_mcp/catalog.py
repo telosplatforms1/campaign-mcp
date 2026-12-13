@@ -88,6 +88,12 @@ KEEP_HYPOTHESES_CURRENT = (
     "CLIENTS.md, BRAND.md and RESEARCH.md it contradicts, keeping the Direction section."
 )
 
+KEEP_PROGRESS = (
+    "Keep PROGRESS.md current with save_brand_profile and replace: update it as soon as the user makes a choice, declines something or a step finishes, so "
+    "a later chat can continue from there. Do not announce it. A saved approval covers only the exact version "
+    "it names, and publishing, creating ads or spending money always needs a fresh yes in the current chat."
+)
+
 WEDGE_CONVERSATION = (
     "A wedge is one buyer, problem and offer to win first, before selling everything else. Treat each one as a hypothesis: a "
     "guess to prove or drop, not a decision. Work it out by talking, one short question at a time. "
@@ -99,10 +105,11 @@ WEDGE_CONVERSATION = (
     "Then ask only what is still unclear, such as who bought fastest and why, what they used before, what made "
     "them look now, and who was a poor fit. Ask for a real customer or conversation behind a claim, and "
     "say plainly when something is still a guess. If the user already has a clear wedge, or wants to stop talking, skip to the test. "
+    "Once the user has said something worth keeping, save the wedge in HYPOTHESIS.md as an idea and update it as it takes shape, and say once that it is kept. "
     "When the wedge is clear, propose the smallest test of it: where to reach that buyer, the message, the one "
     "number to watch, the result that would prove or disprove it, and when to decide or how much to spend first. Use the user's own "
     "numbers for the target; if there are none, suggest one and say it is a guess. Read the whole test back in a few short lines "
-    "and ask the user to accept or change it. Save it in HYPOTHESIS.md as save_brand_profile describes only after they agree, together with the other assumptions it and the audit rest on. "
+    "and ask the user to accept or change it. Mark it testing in HYPOTHESIS.md as save_brand_profile describes only after they agree, together with the other assumptions it and the audit rest on. "
     "Offer to keep other wedges that came up as ideas."
 )
 
@@ -113,34 +120,39 @@ def find_wedge(idea: str = "") -> str:
     start = f"Start from the user's idea: {json.dumps(idea, ensure_ascii=False)}. " if idea else ""
     return (
         f"{REPLY_STYLE}\n\n"
-        "1. Identify the brand from the request or the project, and ask if it is unclear. Call get_brand_profile with its website's domain. "
+        "1. Identify the brand from the request, the project or the saved brands that get_brand_profile lists without a brand, and ask only if it is still unclear. Call get_brand_profile with its website's domain. "
         "Without an audit, offer to read their website for one, but carry on from what the user tells you if they decline.\n"
         "2. If HYPOTHESIS.md exists, call compare_ad_results by wedge and check what else is new since it was last updated. "
         f"{KEEP_HYPOTHESES_CURRENT} Show in one line each what is testing, with its number so far against its target, "
         "and what was newly proven or disproven. If the user only wanted a review, stop there and suggest the "
         "untested assumption that would hurt most if it were wrong as the next test.\n"
-        f"3. {start}{WEDGE_CONVERSATION}\n"
+        f"3. {start}If HYPOTHESIS.md has an idea still being discussed, continue from what is open. {WEDGE_CONVERSATION}\n"
         "4. Give the path, then offer to start a campaign for the test with the campaign tool, or to explore another wedge. "
+        f"{KEEP_PROGRESS} "
         "Saving a test never creates an ad or spends money."
     )
 
 
 def get_started(website: str = "") -> str:
-    """Start Distribution Factory for a new user with a brand audit of their marketing website."""
+    """Start Distribution Factory, or continue a returning user's saved work. Call it first in a chat, before asking the user anything."""
     website = website.strip()
     ask = (
-        f"Use the website supplied by the user: {json.dumps(website, ensure_ascii=False)}. "
+        f"use the website supplied by the user: {json.dumps(website, ensure_ascii=False)}. "
         "Ask for permission to read it and wait for their answer."
         if website else
-        "Ask for their marketing website and, in the same question, for permission to read it. Wait for their answer."
+        "ask for their marketing website and, in the same question, for permission to read it. Wait for their answer."
     )
     return (
         f"{REPLY_STYLE}\n\n"
-        "Welcome the user in one sentence: Distribution Factory audits their website, then plans campaigns, "
-        "ad graphics, landing pages and paused ads, with their approval at each step.\n\n"
-        f"1. {ask}\n"
-        "2. Use the site's domain name as the brand identifier. Call get_brand_profile and get_brand_design. "
-        "If nothing is missing, summarize them and go to step 4.\n"
+        "1. Before asking anything, call get_brand_profile without a brand to look for saved work. When there is some for "
+        "the website or brand the user named, or they named none, welcome them back. With several brands and none named, ask which one. "
+        "Then read that brand's get_brand_profile and get_brand_design, say in at most three short lines what is done and what is "
+        "unfinished, and offer to continue with the next step in PROGRESS.md, or without one the first unfinished step below. "
+        "If they asked for something specific, do that instead. Do not ask for the website, or to read it, unless part of the audit is "
+        "missing or they want a refresh; never repeat a question they answered or something they declined.\n"
+        "2. With no saved work, welcome the user in one sentence: Distribution Factory audits their website, then plans campaigns, "
+        f"ad graphics, landing pages and paused ads, with their approval at each step. Then {ask} "
+        "Use the site's domain name as the brand identifier.\n"
         "3. Audit the site and save whichever of PRODUCT.md, CLIENTS.md, COMPETITION.md and BRAND.md are "
         "missing, separately, plus any missing DESIGN.md, as save_brand_profile describes. Summarize each in at "
         "most three bullets, including where the brand stands against competitors, and give the paths. Offer "
@@ -169,7 +181,8 @@ def get_started(website: str = "") -> str:
         "the user. Once an account is readable, save its previous ads and results per ad with "
         "save_ad_results, compare them again, and update BRAND.md. Call check_conversion_tracking and say in one "
         "line per platform whether signups or sales are being counted and what is missing. Then, or if they decline, "
-        "offer to start a campaign with the campaign tool."
+        "offer to start a campaign with the campaign tool.\n\n"
+        f"{KEEP_PROGRESS}"
     )
 
 
@@ -178,10 +191,14 @@ def campaign(topic: str = "") -> str:
     topic = topic.strip()
     kickoff = (
         f"Use the topic supplied by the user. {json.dumps(topic, ensure_ascii=False)}"
-        if topic else "Ask the user what topic the campaign should cover and wait for their answer."
+        if topic else "Unless they are continuing a campaign, ask the user what topic it should cover and wait for their answer."
     )
     return (
-        f"{kickoff}\n\n"
+        "First call get_brand_profile, without a brand if the user has not named one. If PROGRESS.md has an unfinished campaign that fits the request, "
+        "say in one line where it stands and offer to continue from its next step or start a new one. "
+        "When continuing, reopen what it names, such as the board, page or files, and redo only what cannot be found.\n"
+        f"{kickoff}\n"
+        f"{KEEP_PROGRESS}\n\n"
         "Follow these steps in order. Reuse details the user has already supplied and keep each question concise.\n"
         f"1. Identify the advertiser from the request or the project. Ask if it is unclear. {CREATIVE_REFERENCE_CHECK} "
         "Read the advertiser's audit with get_brand_profile and use it for the hook, the audience and the "

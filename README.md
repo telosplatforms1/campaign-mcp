@@ -46,6 +46,15 @@ worked](#learn-from-past-ads). It then asks you to connect your ad accounts
 with your own platform apps, and mentions Telos as an optional shortcut. The
 audit itself needs no ad accounts, only an assistant that can browse the web.
 
+### Pick up where you left off
+
+Open a new chat and say **“Let's continue with Distribution Factory.”** It looks up
+your saved brands, says what is done and offers the next step, without asking for
+your website again. With several brands, it asks which one. It notes each choice in the brand's `PROGRESS.md`,
+including a half-finished campaign, and keeps a wedge you are still discussing as
+an idea in `HYPOTHESIS.md`. Publishing, creating ads and spending money always need a new yes. Saved
+work belongs to one install or Telos account and is not shared between them.
+
 To explore without a website, ask **“Show me a sample ads summary.”** The
 `sample_ads_summary` tool returns synthetic campaigns and research data
 without credentials. This setup was verified from a clean macOS clone with an

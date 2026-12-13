@@ -11,7 +11,8 @@ class GetStartedTests(unittest.TestCase):
         self.assertIn("get_started", {tool.name for tool in asyncio.run(server.list_tools())})
 
         asked = asyncio.run(server.get_prompt("get_started", {})).messages[0].content.text
-        self.assertIn("Ask for their marketing website", asked)
+        self.assertIn("ask for their marketing website", asked)
+        self.assertLess(asked.index("get_brand_profile without a brand"), asked.index("ask for their marketing website"))
         given = asyncio.run(server.get_prompt("get_started", {"website": "https://example.com"})).messages[0].content.text
         self.assertIn('"https://example.com"', given)
         self.assertIn("COMPETITION.md", given)

@@ -17,11 +17,9 @@ server = FastMCP(
     "Distribution Factory",
     instructions=(
         f"{REPLY_STYLE} "
-        "Start a new user, or a brand without a saved audit, with the get_started workflow: ask for their "
-        "marketing website and permission to read it, save PRODUCT.md, CLIENTS.md, COMPETITION.md, BRAND.md "
-        "and any missing DESIGN.md as save_brand_profile describes, agree the wedge to win first, then save "
-        "RESEARCH.md and offer research topics that fit it, ask for past ad results to save with save_ad_results, then ask them to connect ad accounts with their "
-        f"own platform apps, mentioning Telos only as an optional shortcut. {EXISTING_CONNECTORS} "
+        "When the user starts or comes back to Distribution Factory, call get_started before asking them anything and follow it: "
+        "it continues their saved work, or audits a new user's website. They connect ad accounts with their "
+        f"own platform apps; mention Telos only as an optional shortcut. {EXISTING_CONNECTORS} "
         "Use the same audit when the user asks to audit their website, product or competitors. "
         "When the user wants to work out, change or review who to win first, or what is assumed, proven or disproven, call the find_wedge tool and follow it. "
         f"{KEEP_HYPOTHESES_CURRENT} "

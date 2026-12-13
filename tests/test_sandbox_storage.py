@@ -42,6 +42,7 @@ class SandboxStorageTests(unittest.TestCase):
         self.assertIn("RESEARCH.md", designs.get_brand_profile("telos")["missing"])
         designs.save_brand_profile("telos", "RESEARCH.md", "# Research topics")
         self.assertNotIn("RESEARCH.md", designs.get_brand_profile("telos")["missing"])
+        self.assertEqual([item["brand"] for item in designs.get_brand_profile()["brands"]], ["telos"])
         self.assertEqual(designs.get_brand_design("telos")["content"], "# Design guidance")
         source = self.root / "source.png"
         source.write_bytes(b"\x89PNG\r\n\x1a\n" + b"fixture")
