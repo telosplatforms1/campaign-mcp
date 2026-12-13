@@ -10,7 +10,7 @@ from typing import get_args
 import anyio
 from mcp.server.fastmcp import FastMCP
 
-from .catalog import AD_CREATIVE_CHECK, CREATIVE_DIRECTION, EXISTING_CONNECTORS, LANDING_PAGE_GUIDANCE, REPLY_STYLE, campaign, get_started, register_tools
+from .catalog import AD_CREATIVE_CHECK, CREATIVE_DIRECTION, EXISTING_CONNECTORS, KEEP_HYPOTHESES_CURRENT, LANDING_PAGE_GUIDANCE, REPLY_STYLE, campaign, find_wedge, get_started, register_tools
 from . import ads_mcp, board_server, boards, drafts, instinct, linkedin, local_research, oauth, openai_ads, reddit, research, summary
 
 server = FastMCP(
@@ -23,6 +23,8 @@ server = FastMCP(
         "RESEARCH.md and offer research topics that fit it, ask for past ad results to save with save_ad_results, then ask them to connect ad accounts with their "
         f"own platform apps, mentioning Telos only as an optional shortcut. {EXISTING_CONNECTORS} "
         "Use the same audit when the user asks to audit their website, product or competitors. "
+        "When the user wants to work out, change or review who to win first, or what is assumed, proven or disproven, call the find_wedge tool and follow it. "
+        f"{KEEP_HYPOTHESES_CURRENT} "
         "When the user asks to start or create a campaign, call the campaign tool and follow its workflow in order. "
         "When someone asks to log in, use connect_ad_accounts to get sign-in links. "
         "Show the links, let the user authorize each account, then call complete_ad_sign_in. "
@@ -72,6 +74,7 @@ server = FastMCP(
 
 
 server.prompt(title="Get started")(get_started)
+server.prompt(title="Find a wedge")(find_wedge)
 server.prompt(title="Start a campaign")(campaign)
 register_tools(server)
 

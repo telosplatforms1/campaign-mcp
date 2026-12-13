@@ -107,6 +107,12 @@ class AdResultsTests(unittest.TestCase):
         self.assertEqual(self.verdicts(*ads, group_by="hook"),
                          {"ease": "better than the rest", "discount": "worse than the rest"})
 
+    def test_ads_can_be_compared_by_the_wedge_they_test(self):
+        ads = [ad(f"A{n}", 20_000, 400, wedge="Agencies") for n in range(2)]
+        ads += [ad(f"S{n}", 20_000, 200, wedge="Startups") for n in range(2)]
+        self.assertEqual(self.verdicts(*ads, group_by="wedge"),
+                         {"Agencies": "better than the rest", "Startups": "worse than the rest"})
+
     def test_an_ad_name_is_not_a_tagline_and_wording_can_follow(self):
         read = ad(None, 1000, 10, ad_id="7", name="Traffic Ad 2026-05-10", hook="ease")
         self.assertEqual(ad_results.save_ad_results("telos", [read])["need_a_tagline"],

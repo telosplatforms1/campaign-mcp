@@ -51,7 +51,8 @@ AD_CREATIVE_CHECK = (
 )
 
 CREATIVE_DIRECTION = (
-    "Take the wedge, brand type, tone, topics and themes from BRAND.md in get_brand_profile, and all styling from DESIGN.md. Use "
+    "Take the wedge from HYPOTHESIS.md, never rely on anything it marks disproven, and take the brand type, tone, topics and themes from BRAND.md, both in get_brand_profile, "
+    "and all styling from DESIGN.md. Use "
     "the DESIGN.md fonts in every ad, slide and landing page, with no other font for a campaign; if it does not "
     "confirm a font, ask for it. Follow "
     "the Direction section of BRAND.md over its defaults, and the user's request for this campaign over both. "
@@ -78,6 +79,52 @@ LANDING_PAGE_GUIDANCE = (
     "site's deployment workflow when available."
 )
 
+KEEP_HYPOTHESES_CURRENT = (
+    "HYPOTHESIS.md is the brand's living list of what it assumes and what it has learned. Whenever ad results, research or "
+    "the user bring evidence about one of its hypotheses, update it in the same reply with save_brand_profile and replace. When the "
+    "evidence meets the result agreed for it in advance, mark it proven or disproven with the numbers and date, and tell "
+    "the user in one line so they can correct it. When there is no agreed result, the evidence is mixed, or you cannot tell whether it counts, "
+    "add the evidence, keep the status and ask. Then carry the change through: revise the hypotheses that depend on it, and update the lines of "
+    "CLIENTS.md, BRAND.md and RESEARCH.md it contradicts, keeping the Direction section."
+)
+
+WEDGE_CONVERSATION = (
+    "A wedge is one buyer, problem and offer to win first, before selling everything else. Treat each one as a hypothesis: a "
+    "guess to prove or drop, not a decision. Work it out by talking, one short question at a time. "
+    "Let the user think out loud, follow what they say rather than a script, and say back what you heard in their words. "
+    "Start from what is known: HYPOTHESIS.md, the audit, past ad results. When these point to a wedge, "
+    "open with it in two or three short lines (who, the problem they have now, what to lead with, why they would pick it over the "
+    "closest competitor) and ask what rings true and what does not. When they support several about equally, or none, "
+    "say so in one line and ask which buyer to explore, with up to three options. "
+    "Then ask only what is still unclear, such as who bought fastest and why, what they used before, what made "
+    "them look now, and who was a poor fit. Ask for a real customer or conversation behind a claim, and "
+    "say plainly when something is still a guess. If the user already has a clear wedge, or wants to stop talking, skip to the test. "
+    "When the wedge is clear, propose the smallest test of it: where to reach that buyer, the message, the one "
+    "number to watch, the result that would prove or disprove it, and when to decide or how much to spend first. Use the user's own "
+    "numbers for the target; if there are none, suggest one and say it is a guess. Read the whole test back in a few short lines "
+    "and ask the user to accept or change it. Save it in HYPOTHESIS.md as save_brand_profile describes only after they agree, together with the other assumptions it and the audit rest on. "
+    "Offer to keep other wedges that came up as ideas."
+)
+
+
+def find_wedge(idea: str = "") -> str:
+    """Talk through who to win first and keep the brand's hypotheses current. Use it when the user wants to find, change or review a wedge, or asks what is assumed, proven or disproven."""
+    idea = idea.strip()
+    start = f"Start from the user's idea: {json.dumps(idea, ensure_ascii=False)}. " if idea else ""
+    return (
+        f"{REPLY_STYLE}\n\n"
+        "1. Identify the brand from the request or the project, and ask if it is unclear. Call get_brand_profile with its website's domain. "
+        "Without an audit, offer to read their website for one, but carry on from what the user tells you if they decline.\n"
+        "2. If HYPOTHESIS.md exists, call compare_ad_results by wedge and check what else is new since it was last updated. "
+        f"{KEEP_HYPOTHESES_CURRENT} Show in one line each what is testing, with its number so far against its target, "
+        "and what was newly proven or disproven. If the user only wanted a review, stop there and suggest the "
+        "untested assumption that would hurt most if it were wrong as the next test.\n"
+        f"3. {start}{WEDGE_CONVERSATION}\n"
+        "4. Give the path, then offer to start a campaign for the test with the campaign tool, or to explore another wedge. "
+        "Saving a test never creates an ad or spends money."
+    )
+
+
 def get_started(website: str = "") -> str:
     """Start Distribution Factory for a new user with a brand audit of their marketing website."""
     website = website.strip()
@@ -98,13 +145,8 @@ def get_started(website: str = "") -> str:
         "missing, separately, plus any missing DESIGN.md, as save_brand_profile describes. Summarize each in at "
         "most three bullets, including where the brand stands against competitors, and give the paths. Offer "
         "the full comparison table.\n"
-        "4. Agree the wedge: the one buyer, problem and offer to win first, before selling everything else. If BRAND.md "
-        "already has a Wedge section, use it. Otherwise, when the audit points to one, propose it in two or three short lines: who it is for, "
-        "the problem they have now, what to lead with and why they would pick it over the closest competitor. "
-        "Ask the user to accept or change it. When the audit supports several about equally, or none, do not guess: "
-        "say so in one line and ask which buyer or product they want to win first, with up to three options from "
-        "the audit. Wait for their answer, then save it as the Wedge section of BRAND.md with replace.\n"
-        "5. If RESEARCH.md is missing or its topics do not fit the wedge, save it now. "
+        f"4. Agree the wedge. If HYPOTHESIS.md already has one marked testing or proven, use it. Otherwise: {WEDGE_CONVERSATION}\n"
+        "5. If RESEARCH.md is missing or its topics do not fit the wedges marked testing or proven, save it now. "
         "Show the topics it still marks suggested as a short numbered list and ask which to track. Call "
         "set_campaign_research_topic once for each topic the user picks, then save RESEARCH.md again with "
         "replace, marking those topics tracking. Say in one line that tracked topics are searched daily at "
@@ -143,8 +185,9 @@ def campaign(topic: str = "") -> str:
         "Follow these steps in order. Reuse details the user has already supplied and keep each question concise.\n"
         f"1. Identify the advertiser from the request or the project. Ask if it is unclear. {CREATIVE_REFERENCE_CHECK} "
         "Read the advertiser's audit with get_brand_profile and use it for the hook, the audience and the "
-        "landing page. If it is missing, offer to audit their marketing website with save_brand_profile "
-        "in the same question as any missing references. "
+        "landing page. If there is no audit, offer to audit their marketing website with save_brand_profile "
+        "in the same question as any missing references. If HYPOTHESIS.md has one wedge marked testing or proven, say in one line that the "
+        "campaign tests or builds on it; if several, ask which one; if none, offer to find one with find_wedge, and go on if they decline. "
         f"{CREATIVE_DIRECTION} Then agree the tagline before any picture. Offer three to five short "
         "taglines, each with a different hook rather than a rewording, and the past ad, page or document it builds "
         "on. First call compare_ad_results by hook and by tagline when it is available. Recommend and put first a tagline "
@@ -236,6 +279,7 @@ DISCONNECT = ToolAnnotations(destructiveHint=True, idempotentHint=True, openWorl
 
 TOOLS = (
     Tool(get_started, START_CAMPAIGN, access="managed"),
+    Tool(find_wedge, START_CAMPAIGN, access="managed"),
     Tool(campaign, START_CAMPAIGN, access="managed"),
     Tool(connections.connect_ad_accounts, CONNECT, access="connection", connection_action="begin"),
     Tool(complete_ad_sign_in, CONNECT, access="connection", connection_action="status"),

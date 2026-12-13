@@ -37,7 +37,7 @@ does and its features), `CLIENTS.md` (who it sells to), `COMPETITION.md`
 topics and themes) and `RESEARCH.md` (suggested topics to track). It also saves
 a `DESIGN.md` if the brand has none. After the audit it proposes a wedge, the one
 buyer, problem and offer to win first, or asks you for one when the site does
-not make it clear. Your answer is saved in `BRAND.md` and guides later
+not make it clear. Once you agree, it is saved in `HYPOTHESIS.md` as [a test](#find-and-test-wedges) and guides later
 campaigns. It then suggests topics that fit the wedge, asks which to track, saves your picks as [research topics](#distribution-factory-research)
 and marks them in `RESEARCH.md`. Saving topics needs no keys; fetching results
 needs your own `XAI_API_KEY` and `PERPLEXITY_API_KEY`. If you have run ads
@@ -349,6 +349,27 @@ authorization.
 codex mcp add google-ads -- uvx --from google-ads-mcp==0.0.6 google-ads-mcp
 ```
 
+## Find and test wedges
+
+A wedge is the one buyer, problem and offer to win first. Say **“Help me find a
+wedge”** or run the **Find a wedge** prompt, then think out loud. The agent starts
+from your audit and past results, asks one question at a time, and says when
+something is still a guess. Together you turn it into a small test: where to
+reach that buyer, the message, the number to watch, the results that would prove or disprove it, and
+when to decide.
+
+Once you agree, the test is saved in the brand's `HYPOTHESIS.md`. That document
+lists everything the brand currently assumes: wedges, plus assumptions about
+its buyers, problems, offers, messages, channels, prices and competitors. Each is
+an idea, testing, proven or disproven, with the evidence behind it.
+
+It stays current as you work. When ad results, research or something you say meets
+the result you agreed in advance, the agent marks the hypothesis proven or
+disproven, tells you, and updates whatever relied on it. When the evidence is
+mixed, it asks. Campaigns use the wedge being tested or already proven and avoid
+anything disproven. Ask **“What have we proven so far?”** to review it. Saving a
+test never creates an ad or spends money.
+
 ## Start a campaign
 
 Say **campaign** or **start a campaign** in a chat with Distribution Factory connected.
@@ -393,9 +414,9 @@ If an ad account is already connected, the agent offers to read past ads from
 it. When a platform returns only an ad's name, the agent asks you for the
 headline people saw.
 
-Ask **“Which taglines worked?”** to rank them by tagline, hook or picture.
+Ask **“Which taglines worked?”** to rank them by tagline, hook, picture or wedge.
 Distribution Factory does the ranking itself, separately for each platform, and
-marks entries without enough data instead of naming a winner. A hook or picture
+marks entries without enough data instead of naming a winner. A hook, picture or wedge
 counts as better or worse only if that holds without any single ad. Lessons it can
 support go in the What worked section of `BRAND.md`, which later campaigns use.
 
