@@ -51,7 +51,7 @@ AD_CREATIVE_CHECK = (
 )
 
 CREATIVE_DIRECTION = (
-    "Take the wedge from HYPOTHESIS.md, never rely on anything it marks disproven, and take the brand type, tone, topics and themes from BRAND.md, both in get_brand_profile, "
+    "Take the wedge and the ICP, for the audience and targeting, from HYPOTHESIS.md, never rely on anything it marks disproven, and take the brand type, tone, topics and themes from BRAND.md, both in get_brand_profile, "
     "and all styling from DESIGN.md. Use "
     "the DESIGN.md fonts in every ad, slide and landing page, with no other font for a campaign; if it does not "
     "confirm a font, ask for it. Follow "
@@ -84,7 +84,7 @@ KEEP_HYPOTHESES_CURRENT = (
     "the user bring evidence about one of its hypotheses, update it in the same reply with save_brand_profile and replace. When the "
     "evidence meets the result agreed for it in advance, mark it proven or disproven with the numbers and date, and tell "
     "the user in one line so they can correct it. When there is no agreed result, the evidence is mixed, or you cannot tell whether it counts, "
-    "add the evidence, keep the status and ask. Then carry the change through: revise the hypotheses that depend on it, and update the lines of "
+    "add the evidence, keep the status and ask. Then carry the change through: revise the ICP and the hypotheses that depend on it, and update the lines of "
     "CLIENTS.md, BRAND.md and RESEARCH.md it contradicts, keeping the Direction section."
 )
 
@@ -103,7 +103,7 @@ WEDGE_CONVERSATION = (
     "closest competitor) and ask what rings true and what does not. When they support several about equally, or none, "
     "say so in one line and ask which buyer to explore, with up to three options. "
     "Then ask only what is still unclear, such as who bought fastest and why, what they used before, what made "
-    "them look now, and who was a poor fit. Ask for a real customer or conversation behind a claim, and "
+    "them look now, who decides and pays, and who was a poor fit. Fill in the ICP from the answers and leave the rest open rather than asking about every line. Ask for a real customer or conversation behind a claim, and "
     "say plainly when something is still a guess. If the user already has a clear wedge, or wants to stop talking, skip to the test. "
     "Once the user has said something worth keeping, save the wedge in HYPOTHESIS.md as an idea and update it as it takes shape, and say once that it is kept. "
     "When the wedge is clear, propose the smallest test of it: where to reach that buyer, the message, the one "
@@ -122,7 +122,7 @@ def find_wedge(idea: str = "") -> str:
         f"{REPLY_STYLE}\n\n"
         "1. Identify the brand from the request, the project or the saved brands that get_brand_profile lists without a brand, and ask only if it is still unclear. Call get_brand_profile with its website's domain. "
         "Without an audit, offer to read their website for one, but carry on from what the user tells you if they decline.\n"
-        "2. If HYPOTHESIS.md exists, call compare_ad_results by wedge and check what else is new since it was last updated. "
+        "2. If HYPOTHESIS.md exists, add its ICP section if it has none, call compare_ad_results by wedge and check what else is new since it was last updated. "
         f"{KEEP_HYPOTHESES_CURRENT} Show in one line each what is testing, with its number so far against its target, "
         "and what was newly proven or disproven. If the user only wanted a review, stop there and suggest the "
         "untested assumption that would hurt most if it were wrong as the next test.\n"
