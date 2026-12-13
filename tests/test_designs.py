@@ -29,7 +29,7 @@ class DesignLibraryTests(unittest.TestCase):
         designs.save_brand_profile("Telos", "PRODUCT.md", "# Product")
         designs.save_brand_profile("telos", "COMPETITION.md", "# Competition")
         profile = designs.get_brand_profile("telos")
-        self.assertEqual(profile["missing"], ["CLIENTS.md", "BRAND.md", "HYPOTHESIS.md", "RESEARCH.md"])
+        self.assertEqual(profile["missing"], ["CLIENTS.md", "BRAND.md", "HYPOTHESIS.md", "RESEARCH.md", "PROGRESS.md"])
         self.assertEqual(profile["documents"]["COMPETITION.md"]["content"], "# Competition")
         with self.assertRaisesRegex(ValueError, "already has PRODUCT.md"):
             designs.save_brand_profile("telos", "PRODUCT.md", "# Other")
@@ -62,6 +62,15 @@ class DesignLibraryTests(unittest.TestCase):
         self.assertEqual(skill["content"], "# Impeccable")
         self.assertTrue(Path(skill["skill_path"]).with_name("scripts").joinpath("impeccable").is_file())
         self.assertFalse(list(self.root.rglob("hooks.json")))
+
+    def test_saved_brands_are_listed_with_their_progress(self):
+        self.assertEqual(designs.get_brand_profile(), {"brands": []})
+        designs.save_brand_profile("example.com", "PRODUCT.md", "# Product")
+        designs.save_brand_profile("example.com", "PROGRESS.md", "Next: agree the wedge")
+        designs.save_brand_design("telos", "# Design")
+        self.assertEqual(designs.get_brand_profile()["brands"], [
+            {"brand": "example.com", "documents": ["PRODUCT.md", "PROGRESS.md"], "progress": "Next: agree the wedge"},
+            {"brand": "telos", "documents": [], "progress": None}])
 
     def test_website_domain_is_a_brand(self):
         designs.save_brand_profile("Example.com", "PRODUCT.md", "# Product")

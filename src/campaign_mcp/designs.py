@@ -151,6 +151,13 @@ def _reference_database(state: Path):
         yield db
 
 
+def _saved_brands() -> list[str]:
+    if state := sandbox_file():
+        with _reference_database(state) as db:
+            return [row[0] for row in db.execute("SELECT DISTINCT brand FROM brand_references ORDER BY brand")]
+    return sorted({path.parent.name for path in (credential_path("drafts").parent / "brands").glob("*/*")})
+
+
 def get_brand_design(brand: str) -> dict[str, str | bool]:
     """Check a brand's saved DESIGN.md and example landing page before making ads.
 
@@ -182,8 +189,7 @@ def get_campaign_build_design(brand: str | None = None) -> BuildDesign:
     if state is None:
         raise DesignSkillError("Distribution Factory build design requires an authenticated owner.")
     if brand is None:
-        with _reference_database(state) as db:
-            brands = [row[0] for row in db.execute("SELECT DISTINCT brand FROM brand_references ORDER BY brand")]
+        brands = _saved_brands()
         if len(brands) > 1:
             return BuildDesign(brand_choices=brands)
         brand = next(iter(brands), None)
@@ -239,24 +245,34 @@ def save_brand_design(brand: str, content: str) -> dict[str, str | bool]:
     return {"brand": brand.lower(), "exists": True, "path": _reference_location(path)}
 
 
-PROFILE_DOCUMENTS = ("PRODUCT.md", "COMPETITION.md", "CLIENTS.md", "BRAND.md", "HYPOTHESIS.md", "RESEARCH.md")
+PROFILE_DOCUMENTS = ("PRODUCT.md", "COMPETITION.md", "CLIENTS.md", "BRAND.md", "HYPOTHESIS.md", "RESEARCH.md", "PROGRESS.md")
 
 
-def get_brand_profile(brand: str) -> dict:
-    """Read a brand's saved audit: PRODUCT.md (what it does and its features),
+def get_brand_profile(brand: str | None = None) -> dict:
+    """List the brands with saved work, or read one brand's documents.
+
+    Omit the brand at the start of a chat, when the user has not named one, to
+    see every saved brand with its documents and progress. Never ask a
+    returning user for something saved here. Pass a brand to read its audit: PRODUCT.md (what it does and its features),
     COMPETITION.md (competitors and a feature comparison table), CLIENTS.md
     (who it sells to), BRAND.md (its tone, topics and themes, and the user's
     direction), HYPOTHESIS.md (its wedges and other assumptions, and which
-    are proven or disproven) and RESEARCH.md (topics to track).
+    are proven or disproven), RESEARCH.md (topics to track) and PROGRESS.md
+    (where the work stands and the next step).
 
     Check it before planning a campaign so the brief starts from the saved
-    audit. If HYPOTHESIS.md is missing, use find_wedge: it comes from talking with
-    the user, not from the website. If another document is missing, offer to audit the advertiser's marketing
-    website and wait for agreement, then follow save_brand_profile. When you
+    audit. HYPOTHESIS.md comes from talking with the user in find_wedge, and
+    PROGRESS.md from the work itself, not from the website. If another
+    document is missing, offer to audit the advertiser's marketing website and wait for agreement, then follow save_brand_profile. When you
     audit, also check get_brand_design. If the brand has no DESIGN.md, create
     one from the same website in the same pass and save it with
     save_brand_design; the agreement to read the site covers both.
     """
+    if brand is None:
+        return {"brands": [{
+            "brand": name, "documents": list(profile["documents"]),
+            "progress": profile["documents"].get("PROGRESS.md", {}).get("content"),
+        } for name in _saved_brands() for profile in (get_brand_profile(name),)]}
     folder = _design_path(brand).parent
     documents = {}
     for name in PROFILE_DOCUMENTS:
@@ -269,8 +285,8 @@ def get_brand_profile(brand: str) -> dict:
 
 
 def save_brand_profile(
-    brand: str, document: Literal["PRODUCT.md", "COMPETITION.md", "CLIENTS.md", "BRAND.md", "HYPOTHESIS.md", "RESEARCH.md"], content: str,
-    replace: bool = False,
+    brand: str, document: Literal["PRODUCT.md", "COMPETITION.md", "CLIENTS.md", "BRAND.md", "HYPOTHESIS.md", "RESEARCH.md", "PROGRESS.md"],
+    content: str, replace: bool = False,
 ) -> dict[str, str | bool]:
     """Save one Markdown document of a brand's audit, built from its marketing website.
 
@@ -349,8 +365,10 @@ def save_brand_profile(
       or spend to decide by. One that is settled says when, on what numbers,
       what was learned and what it changed. Besides wedges, include up to
       eight assumptions from the audit and the conversation that matter most
-      if wrong, as ideas. Save a wedge or a test only once the user agrees
-      it. Never mark anything proven from the brand's own website alone, and
+      if wrong, as ideas. While a wedge is still being discussed, save it as
+      an idea, with what the user has said and what is still open, so the
+      conversation can continue in another chat. Mark it testing only once
+      the user agrees the test. Never mark anything proven from the brand's own website alone, and
       keep disproven ones so they are not tried again by accident. If new
       evidence contradicts a settled one, reopen it as testing and say why.
       It needs no Sources or Uncertainties section.
@@ -363,6 +381,18 @@ def save_brand_profile(
       a search phrase of one line, why it matters with the document it comes
       from, and its status: suggested or tracking. It needs no Sources
       section; end with Uncertainties.
+    - PROGRESS.md: a short note that lets a new chat continue, not a log.
+      Start with the date and time it was last updated and the one next step.
+      Then setup: what is done and what the user declined, so it is not
+      asked again. Then one section per campaign: its name, the wedge it
+      tests, its status, each choice the user agreed (tagline, platforms,
+      storyboard, picture, landing page), each approval and exactly what it
+      covered, the board ID, draft IDs, file paths and URLs, and its next
+      step. Update it with replace whenever the user makes a choice or a step
+      finishes, without announcing it. Record only what happened, and keep
+      facts about the brand in the other documents. Shorten a finished
+      campaign to one line with its result. It needs no Sources or
+      Uncertainties section.
 
     If the brand has no DESIGN.md yet, create it from the same site with
     save_brand_design. Summarize each document in at most three bullets with
