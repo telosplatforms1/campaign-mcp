@@ -256,7 +256,7 @@ def get_brand_profile(brand: str | None = None) -> dict:
     returning user for something saved here. Pass a brand to read its audit: PRODUCT.md (what it does and its features),
     COMPETITION.md (competitors and a feature comparison table), CLIENTS.md
     (who it sells to), BRAND.md (its tone, topics and themes, and the user's
-    direction), HYPOTHESIS.md (its wedges and other assumptions, and which
+    direction), HYPOTHESIS.md (its ideal customer, wedges and other assumptions, and which
     are proven or disproven), RESEARCH.md (topics to track) and PROGRESS.md
     (where the work stands and the next step).
 
@@ -354,7 +354,14 @@ def save_brand_profile(
       a table with one row per hypothesis: its short name, its type (wedge,
       buyer, problem, offer, message, channel, price or competitor), status
       (idea, testing, proven or disproven) and the latest evidence in a few
-      words. Then give each its own section in the order testing, idea,
+      words. Next an ICP section: the ideal customer profile for the leading
+      wedge, one line each for the kind of company (size, industry, stage),
+      who feels the problem, who decides and pays, what makes them look now,
+      what they use today, where to reach them, and who is a poor fit and
+      why. Mark each line proven, stated by the user or guess, and write open
+      where nothing is known. CLIENTS.md is who the site speaks to; the ICP
+      is who to win first. Give a second wedge being tested its own ICP only
+      when its customer differs. Then give each its own section in the order testing, idea,
       proven, disproven, with one claim that could turn out false, the
       evidence for and against, each item marked stated by the user, observed
       or guess, with its source and date, and the hypotheses it depends on.

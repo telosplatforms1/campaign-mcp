@@ -368,7 +368,10 @@ reach that buyer, the message, the number to watch, the results that would prove
 when to decide.
 
 Once you agree, the test is saved in the brand's `HYPOTHESIS.md`. That document
-lists everything the brand currently assumes: wedges, plus assumptions about
+starts with your ideal customer profile (ICP): the kind of company, who feels the
+problem, who pays, what makes them look now, where to reach them and who is a poor
+fit, each marked proven, stated by you or a guess. It
+then lists everything the brand currently assumes: wedges, plus assumptions about
 its buyers, problems, offers, messages, channels, prices and competitors. Each is
 an idea, testing, proven or disproven, with the evidence behind it.
 
