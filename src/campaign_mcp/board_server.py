@@ -1,14 +1,14 @@
-"""A web page on this computer that shows creative boards."""
+"""A web page on this computer that lists campaigns and shows their previews."""
 
 import secrets
 import socket
 import threading
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 from urllib.parse import urlsplit
 
 import uvicorn
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, StringConstraints, ValidationError
 from starlette.applications import Starlette
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
@@ -41,6 +41,10 @@ class ItemDecision(BaseModel):
     item_ids: list[str] = Field(min_length=1)
     status: boards.Decision
     note: str = Field(default="", max_length=2000)
+
+
+class NewName(BaseModel):
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 
 
 class LocalOnly:
@@ -78,7 +82,7 @@ class LocalOnly:
             response.set_cookie(self._cookie(request), self.token, httponly=True, samesite="lax", path="/")
             return response
         if not secrets.compare_digest(request.cookies.get(self._cookie(request), "").encode(), self.token.encode()):
-            return JSONResponse({"error": "Open the board from the link in your conversation."}, 403)
+            return JSONResponse({"error": "Open this page from the link in your conversation."}, 403)
         return None
 
     @staticmethod
@@ -95,7 +99,7 @@ def _json(function):
         except DraftError as error:
             return JSONResponse({"error": str(error)}, 400)
         except ValidationError:
-            return JSONResponse({"error": "The page sent a change the board cannot read. Reload the page."}, 400)
+            return JSONResponse({"error": "The page sent a change that cannot be read. Reload the page."}, 400)
     return endpoint
 
 
@@ -103,8 +107,17 @@ async def _read_placements(request: Request) -> dict[str, Any]:
     return boards.list_placements()
 
 
+async def _list_campaigns(request: Request) -> dict[str, Any]:
+    return {"campaigns": await run_in_threadpool(boards.list_campaigns)}
+
+
 async def _read_board(request: Request) -> dict[str, Any]:
-    return await run_in_threadpool(boards.get_creative_board, request.path_params.get("board_id"))
+    return await run_in_threadpool(boards.get_creative_board, request.path_params["board_id"])
+
+
+async def _rename(request: Request) -> dict[str, Any]:
+    change = NewName.model_validate_json(await request.body())
+    return await run_in_threadpool(boards.rename, request.path_params["board_id"], change.name)
 
 
 async def _edit_item(request: Request) -> dict[str, Any]:
@@ -149,12 +162,13 @@ async def _page(request: Request) -> Response:
 def create_app(token: str) -> LocalOnly:
     return LocalOnly(Starlette(routes=[
         Route("/", _page),
-        Route("/boards/{board_id}", _page),
+        Route("/campaigns/{board_id}", _page),
         Route("/api/placements", _json(_read_placements)),
-        Route("/api/boards", _json(_read_board)),
-        Route("/api/boards/{board_id}", _json(_read_board)),
-        Route("/api/boards/{board_id}/decision", _json(_decide), methods=["POST"]),
-        Route("/api/boards/{board_id}/items/{item_id}", _json(_edit_item), methods=["PATCH"]),
+        Route("/api/campaigns", _json(_list_campaigns)),
+        Route("/api/campaigns/{board_id}", _json(_read_board)),
+        Route("/api/campaigns/{board_id}", _json(_rename), methods=["PATCH"]),
+        Route("/api/campaigns/{board_id}/decision", _json(_decide), methods=["POST"]),
+        Route("/api/campaigns/{board_id}/items/{item_id}", _json(_edit_item), methods=["PATCH"]),
         Route("/api/media", _json(_add_media), methods=["POST"]),
         Route("/api/media/{media_id}", _read_media),
         Mount("/assets", StaticFiles(directory=PAGE)),
@@ -171,7 +185,7 @@ class BoardServer:
         self.server = uvicorn.Server(uvicorn.Config(create_app(self.token), access_log=False, log_config=None, log_level="warning"))
 
     def link(self, board_id: str | None = None) -> str:
-        path = f"/boards/{board_id}" if board_id else "/"
+        path = f"/campaigns/{board_id}" if board_id else "/"
         return f"http://127.0.0.1:{self.socket.getsockname()[1]}{path}?key={self.token}"
 
     def run(self) -> None:
@@ -182,18 +196,20 @@ _running: BoardServer | None = None
 _starting = threading.Lock()
 
 
-def open_creative_board(board_id: str) -> dict[str, str]:
-    """Get the link to a creative board's web page on this computer.
+def open_creative_board(board_id: str | None = None) -> dict[str, str]:
+    """Get the link to a campaign's page on this computer, or to the list of every campaign.
 
-    Give the user the link. The page shows each graphic as its platform would, including
+    Give the user the link. Omit the ID for the list, where they can open or rename any
+    campaign. A campaign's page shows each graphic as its platform would, including
     text that is cut off and pictures that are cropped. The user can edit copy, swap media,
-    approve each item and skip platforms or formats they are not launching. Then call wait_for_board_review to continue when they finish. The link works while
-    this server is running.
+    approve each item and skip platforms or formats they are not launching. Then call
+    wait_for_board_review to continue when they finish. Ads that already ran are shown with
+    their results and need no review. The link works while this server is running.
     """
     global _running
-    board = boards.get_creative_board(board_id)["board"]
+    name = boards.get_creative_board(board_id)["board"]["name"] if board_id else "Campaigns"
     with _starting:
         if _running is None:
             _running = BoardServer()
             threading.Thread(target=_running.run, name="creative-board", daemon=True).start()
-    return {"url": _running.link(board_id), "name": board["name"]}
+    return {"url": _running.link(board_id), "name": name}

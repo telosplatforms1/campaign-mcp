@@ -154,9 +154,9 @@ def check_conversion_tracking(
     Names show what is counted, so point out when only early steps such as
     ViewContent arrive and nothing records a signup or sale. Unverified means
     the platform cannot confirm delivery; suggest a test in its Events Manager.
-    It is read-only and changes no pixel, event or campaign. For Meta and X,
+    It is read-only and changes no pixel, event or campaign. For Meta, TikTok and X,
     find read-only tools for pixels, datasets or conversion events with
-    meta_ads_list_tools and x_ads_list_tools. If none fit, say that platform
+    meta_ads_list_tools, tiktok_ads_list_tools and x_ads_list_tools. If none fit, say that platform
     was not checked. ChatGPT Ads is included by default when it is configured.
     """
     start = date.today() - timedelta(days=days)

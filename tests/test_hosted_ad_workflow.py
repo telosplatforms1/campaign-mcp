@@ -56,7 +56,7 @@ async def test_only_the_owner_can_create_the_current_browser_approved_ad(tmp_pat
         image = (await call("upload_ad_image", {"upload_id": "test", "content_base64": png}))["structuredContent"]["image_id"]
         proposal = {
             "brief": {"image_id": image, "headline": "Test offer", "description": "Ad copy",
-                      "destination_url": "https://example.com", "countries": ["CA"], "audience": "Developers"},
+                      "destination_url": "https://example.com", "countries": ["CA"], "audience": "Developers", "hook": "ease"},
             "platforms": {"google": {"account_id": "123", "account_name": "Example", "format": "display",
                          "placement": {"action": "new_campaign", "campaign_name": "Example"}, "audience": {}}},
         }

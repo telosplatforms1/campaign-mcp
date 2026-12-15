@@ -150,6 +150,8 @@ def ads_summary(
     for selected platforms, a row per platform, and overall
     totals. Keep monetary values grouped by currency and show any issues for
     accounts missing from the totals. Click definitions can vary by platform.
+    This CTR includes clicks without a verified website pageview. Before sales,
+    use discovery_report with ad-level landing_page_views to guide creative tests.
     By default ChatGPT Ads is included when its local API key is configured.
     """
     if start_date is not None or end_date is not None:

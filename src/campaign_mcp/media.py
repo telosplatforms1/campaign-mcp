@@ -1,4 +1,4 @@
-"""Images and videos made by Telos, saved beside the user's own files for the creative board."""
+"""Images and videos made by Telos, saved beside the user's own files for their campaigns."""
 
 import asyncio
 import time
@@ -13,6 +13,10 @@ from . import boards, telos
 from .drafts import DraftError
 
 POLL_SECONDS = 5
+VIDEO_PREFERENCES = {
+    "text_to_video": "wan3.0-video",
+    "image_to_video": "bytedance-seedance-2.5",
+}
 
 
 class MediaError(DraftError):
@@ -23,10 +27,10 @@ class MediaUnavailable(MediaError):
     """Telos did not answer. Asking again is safe."""
 
 
-def _client() -> httpx.AsyncClient:
-    origin, headers = telos.account(MediaError, (
-        "images and video. The key needs the inference:write permission. Without Telos, make images with your own "
-        "image tool, and ask the user for video clips"))
+async def _client() -> httpx.AsyncClient:
+    origin, headers = await asyncio.to_thread(telos.account, MediaError, (
+        "images and video. Without Telos, make images with your own "
+        "image tool, and ask the user for video clips"), "inference:write")
     return httpx.AsyncClient(base_url=origin, headers=headers, timeout=60, follow_redirects=False)
 
 
@@ -36,7 +40,7 @@ def _check(response: httpx.Response) -> None:
     if response.status_code == 429 or response.status_code >= 500 and response.headers.get("X-Error-Code") is None:
         raise MediaUnavailable("Telos is busy. Try again shortly.")
     if response.status_code == 401:
-        raise MediaError("Telos rejected the account key.")
+        raise MediaError("Telos rejected the credential. Check your configured key or sign in again.")
     try:
         detail = response.json().get("detail")
     except (ValueError, AttributeError):
@@ -61,14 +65,22 @@ async def list_media_models(media_type: Literal["image", "video"], model: str | 
     """List the Telos models that can make images or videos, with prices, or read one model's options.
 
     Make images with your own image tool when you have one. Use Telos for images only when you have
-    none, and for every generated video. Call this first without a model and take the default unless
-    the placement needs another shape, length or feature. Call it again with the model to get the
-    JSON schema for its parameters, the input pointers that accept images or videos, and its prices.
+    none, and for every generated video. Call first without a model. Honor the user's model choice.
+    Otherwise use recommendations.text_to_video for prompts or recommendations.image_to_video
+    when animating a photo. If absent, use the compatible Telos default. Call again with the chosen
+    model to check pricing, input pointers and parameters. If the placement needs a different shape,
+    length or feature, pick a compatible listed model before estimating the cost.
     """
-    async with _client() as client:
+    async with await _client() as client:
         if model is None:
             found = await _ask(client, "GET", "/v1/jobs/models")
-            return {"models": [item for item in found["data"] if item["media_type"] == media_type]}
+            models = [item for item in found["data"] if item["media_type"] == media_type]
+            if media_type == "video":
+                available = {item["id"] for item in models if "generate" in item.get("operations", [])}
+                recommendations = {task: mid for task, mid in VIDEO_PREFERENCES.items() if mid in available}
+                if recommendations:
+                    return {"models": models, "recommendations": recommendations}
+            return {"models": models}
         operations, catalog = await asyncio.gather(
             _ask(client, "GET", "/v1/jobs/operations", params={"model": model}),
             _ask(client, "GET", f"/v1/catalog/{model}"))
@@ -88,13 +100,14 @@ async def create_media(
     Follow the schema from list_media_models for parameters, with the shape and length from
     list_placements. Ask for PNG or JPEG images. inputs starts from saved media: map an input pointer,
     such as /image or /reference_images/0, to a media ID from import-ad-image or the board. Use the
-    brand's own product pictures, and leave readable text and logos for the placement's copy.
+    brand's own product pictures. Generate the base artwork without text or logos.
+    Add approved text and brand assets separately in the final layout.
     Crop a video's starting image to the video's exact shape first, because models fill any
     difference with black bars. If you cannot crop it, start the video from the prompt alone.
 
     Several jobs can run at once. Then call wait_for_media with the job IDs.
     """
-    async with _client() as client:
+    async with await _client() as client:
         handles = {}
         for pointer, media_id in (inputs or {}).items():
             content_type, data = await asyncio.to_thread(boards.read_media, media_id)
@@ -128,7 +141,10 @@ async def _collect(client: httpx.AsyncClient, job_id: UUID) -> dict[str, Any]:
     for artifact in job["artifacts"]:
         try:
             with boards.incoming_media() as (file, incoming):
-                async with client.stream("GET", artifact["content_url"]) as response:
+                url = client.base_url.join(artifact["content_url"])
+                if url.copy_with(path="/", query=None, fragment=None) != client.base_url.copy_with(path="/"):
+                    raise MediaError("Telos returned an unexpected file origin.")
+                async with client.stream("GET", url) as response:
                     if not response.is_success:
                         await response.aread()
                     _check(response)
@@ -155,7 +171,7 @@ async def wait_for_media(job_ids: list[UUID] = Field(min_length=1, max_length=8)
     """
     until = time.monotonic() + boards.REVIEW_WAIT_SECONDS
     done: dict[UUID, dict[str, Any]] = {}
-    async with _client() as client:
+    async with await _client() as client:
         while True:
             waiting = [job_id for job_id in dict.fromkeys(job_ids) if job_id not in done]
             answers = await asyncio.gather(*(_collect(client, job_id) for job_id in waiting), return_exceptions=True)

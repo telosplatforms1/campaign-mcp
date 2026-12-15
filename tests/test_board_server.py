@@ -19,9 +19,9 @@ class BoardServerTests(unittest.IsolatedAsyncioTestCase):
         self.video = boards.import_media(directory / "clip.mp4")["media_id"]
         self.board = boards.save_creative_board(boards.Board(
             brand="Example", name="Launch", destination_url="https://example.com",
-            items=[{"placement": "linkedin_post", "media_ids": [self.image]}, {"placement": "instagram_reel", "media_ids": [self.video]}],
+            items=[{"hook": "ease", "placement": "linkedin_post", "media_ids": [self.image]}, {"hook": "ease", "placement": "instagram_reel", "media_ids": [self.video]}],
         ))
-        self.path = f"/api/boards/{self.board['board_id']}"
+        self.path = f"/api/campaigns/{self.board['board_id']}"
 
     def client(self, host=HOST, signed_in=True):
         client = httpx.AsyncClient(transport=httpx.ASGITransport(board_server.create_app("secret")), base_url=host)
@@ -33,14 +33,14 @@ class BoardServerTests(unittest.IsolatedAsyncioTestCase):
         async with self.client(signed_in=False) as client:
             self.assertEqual((await client.get(self.path)).status_code, 403)
             self.assertEqual((await client.get(self.path, params={"key": "wrong"})).status_code, 403)
-            opened = await client.get(f"/boards/{self.board['board_id']}", params={"key": "secret"})
-            self.assertEqual((opened.status_code, opened.headers["location"]), (303, f"/boards/{self.board['board_id']}"))
+            opened = await client.get(f"/campaigns/{self.board['board_id']}", params={"key": "secret"})
+            self.assertEqual((opened.status_code, opened.headers["location"]), (303, f"/campaigns/{self.board['board_id']}"))
             self.assertIn("HttpOnly", opened.headers["set-cookie"])
             page = await client.get(opened.headers["location"])
             self.assertIn("<creative-board", page.text)
             self.assertIn("frame-ancestors 'none'", page.headers["content-security-policy"])
             self.assertEqual((await client.get(self.path)).json()["revision"], self.board["revision"])
-            self.assertEqual(len((await client.get("/api/placements")).json()["placements"]), 16)
+            self.assertEqual(len((await client.get("/api/placements")).json()["placements"]), 18)
             self.assertEqual((await client.get("/assets/board.js")).status_code, 200)
 
     async def test_another_site_cannot_reach_the_board(self):
@@ -82,10 +82,20 @@ class BoardServerTests(unittest.IsolatedAsyncioTestCase):
             invalid = {**decision, "status": "published", "expected_revision": decided.json()["revision"]}
             self.assertEqual((await client.post(f"{self.path}/decision", json=invalid)).status_code, 400)
 
+    async def test_page_lists_and_renames_campaigns(self):
+        async with self.client() as client:
+            client.headers["origin"] = HOST
+            self.assertEqual((await client.patch(self.path, json={"name": "  Spring launch "})).json()["board"]["name"], "Spring launch")
+            for name in (" ", "x" * 121):
+                self.assertEqual((await client.patch(self.path, json={"name": name})).status_code, 400)
+            listed = (await client.get("/api/campaigns")).json()["campaigns"]
+            self.assertEqual([(one["name"], one["proposed"]) for one in listed], [("Spring launch", 2)])
+
     async def test_open_tool_serves_one_page_beside_the_mcp_server(self):
         with patch.object(board_server, "_running", None):
             first = board_server.open_creative_board(self.board["board_id"])["url"]
             self.assertEqual(board_server.open_creative_board(self.board["board_id"])["url"], first)
+            self.assertEqual(board_server.open_creative_board()["name"], "Campaigns")
             self.assertEqual(sum(thread.name == "creative-board" for thread in threading.enumerate()), 1)
             async with httpx.AsyncClient(follow_redirects=True) as client:
                 self.assertIn("<creative-board", (await client.get(first)).text)

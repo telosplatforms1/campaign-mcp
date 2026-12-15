@@ -22,7 +22,8 @@ def uses_telos() -> bool:
 
 
 def _request(method: str, path: str, **options) -> dict:
-    origin, headers = telos.account(CampaignResearchError, "research")
+    origin, headers = telos.account(CampaignResearchError, "research",
+                                    "automations:read" if method == "GET" else "automations:write")
     try:
         response = httpx.request(
             method, f"{origin}/api/automations/campaign-research/{path}",

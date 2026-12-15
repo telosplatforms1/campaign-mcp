@@ -14,27 +14,27 @@ def sample_ads_summary() -> dict[str, Any]:
     topics, and search history until the user explicitly ends the demo. Keep
     live account data and tools out of demo answers. Label the figures synthetic.
 
-    Includes six campaigns, paying-customer LTV and projected ad ROI, a CAD
-    6,000 budget for the next 14 days, and a CAD 125 target cost per qualified
-    signup. The research section contains synthetic saved topics and timestamped
+    Optimize only for synthetic ROAS based on paid revenue. Includes six campaigns, a CAD
+    6,000 budget for the next 14 days, and supporting signup and projected ROI diagnostics. The research section contains synthetic saved topics and timestamped
     search history. Show the reporting dates and keep branded search separate
     when planning new-customer acquisition.
     """
     campaigns = [
         _campaign("google", "Telos brand search", "brand_search", 650, 8_000, 640, 38, 21,
-                  paying_customers=8, ltv=180),
+                  paying_customers=8, ltv=180, revenue=960),
         _campaign("google", "High-intent inference API search", "prospecting", 1_650, 20_000, 900, 31, 17,
-                  paying_customers=7, ltv=310),
+                  paying_customers=7, ltv=310, revenue=1890),
         _campaign("reddit", "Developer communities", "prospecting", 1_300, 120_000, 960, 20, 13,
-                  paying_customers=5, ltv=320),
+                  paying_customers=5, ltv=320, revenue=1350),
         _campaign("reddit", "Broad AI interests", "prospecting", 850, 180_000, 900, 12, 3,
-                  paying_customers=1, ltv=120),
+                  paying_customers=1, ltv=120, revenue=90),
         _campaign("linkedin", "AI infrastructure decision-makers", "prospecting", 1_050, 26_000, 260, 13, 6,
-                  paying_customers=2, ltv=475),
+                  paying_customers=2, ltv=475, revenue=780),
         _campaign("linkedin", "Website retargeting", "retargeting", 500, 7_500, 105, 9, 5,
-                  paying_customers=2, ltv=330),
+                  paying_customers=2, ltv=330, revenue=540),
     ]
     totals = _metrics(
+        revenue=sum(row["revenue"] for row in campaigns),
         spend=sum(row["spend"] for row in campaigns),
         impressions=sum(row["impressions"] for row in campaigns),
         clicks=sum(row["clicks"] for row in campaigns),
@@ -54,7 +54,7 @@ def sample_ads_summary() -> dict[str, Any]:
         "end_date": "2026-12-05",
         "planning_days": 14,
         "budget": 6_000,
-        "target_cost_per_qualified_signup": 125,
+        "objective": "roas",
         "qualified_signup_definition": (
             "A signup that creates an API key and makes a successful inference call within seven days of signing up. "
             "Qualified signups are deduplicated across campaigns."
@@ -69,20 +69,22 @@ def sample_ads_summary() -> dict[str, Any]:
 
 
 def _campaign(platform, name, segment, spend, impressions, clicks, signups, qualified_signups, *,
-              paying_customers, ltv):
+              paying_customers, ltv, revenue):
     return {
         "platform": platform,
         "campaign": name,
         "segment": segment,
         **_metrics(spend, impressions, clicks, signups, qualified_signups, paying_customers=paying_customers,
-                   lifetime_gross_profit=paying_customers * ltv),
+                   revenue=revenue, lifetime_gross_profit=paying_customers * ltv),
     }
 
 
-def _metrics(spend, impressions, clicks, signups, qualified_signups, *, paying_customers, lifetime_gross_profit):
+def _metrics(spend, impressions, clicks, signups, qualified_signups, *, paying_customers, lifetime_gross_profit, revenue):
     profit_after_ads = lifetime_gross_profit - spend
     return {
         **delivery_metrics(spend, impressions, clicks),
+        "revenue": revenue,
+        "roas": ratio(revenue, spend),
         "signups": signups,
         "qualified_signups": qualified_signups,
         "cost_per_qualified_signup": ratio(spend, qualified_signups),

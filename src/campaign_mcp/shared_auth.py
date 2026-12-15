@@ -2,7 +2,7 @@
 
 from typing import Literal, get_args
 
-Provider = Literal["reddit", "linkedin", "google", "x", "meta", "openai"]
+Provider = Literal["reddit", "linkedin", "google", "x", "meta", "openai", "tiktok"]
 PROVIDERS: tuple[Provider, ...] = get_args(Provider)
 
 GOOGLE_SCOPE = "https://www.googleapis.com/auth/adwords"

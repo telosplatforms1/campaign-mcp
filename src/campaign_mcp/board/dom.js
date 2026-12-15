@@ -27,6 +27,7 @@ const paths = {
   muted: 'M4 10v4h4l5 4V6L8 10zM17 10l4 4M21 10l-4 4',
   remove: 'M6 6l12 12M18 6L6 18',
   check: 'M5 12.5l4.5 4.5L19 7.5',
+  edit: 'M5 19l1-4L16 5l3 3L9 18zM14 7l3 3',
   more: 'M6 12h.01M12 12h.01M18 12h.01',
 };
 
@@ -39,4 +40,21 @@ export function icon(name) {
   path.setAttribute('d', paths[name]);
   svg.append(path);
   return svg;
+}
+
+const svg = (name, props) => {
+  const element = document.createElementNS('http://www.w3.org/2000/svg', name);
+  for (const [key, value] of Object.entries(props)) element.setAttribute(key, value);
+  return element;
+};
+
+/** A small circle for where a campaign stands. In review, it fills as graphics are approved. */
+export function progress(state, share = 0) {
+  const mark = svg('svg', { viewBox: '0 0 16 16', class: `mark ${state}`, 'aria-hidden': 'true' });
+  const solid = state === 'approved';
+  mark.append(svg('circle', { cx: 8, cy: 8, r: 6.5, class: solid ? 'fill' : 'edge' }));
+  if (state === 'review') mark.append(svg('circle', { cx: 8, cy: 8, r: 2.25, class: 'pie', pathLength: 100, 'stroke-dasharray': `${share * 100} 100` }));
+  if (solid || state === 'past') mark.append(svg('path', { d: 'M5 8.2l2.1 2.1L11 6.2', class: 'tick' }));
+  if (state === 'changes') mark.append(svg('path', { d: 'M8 4.8v3.8M8 11h.01', class: 'tick' }));
+  return mark;
 }

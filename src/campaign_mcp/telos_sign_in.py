@@ -1,0 +1,239 @@
+"""One Telos sign-in for a local install, and the ad account tools that run through it."""
+
+import base64
+import json
+import os
+import threading
+import time
+from concurrent.futures import Future
+from contextlib import asynccontextmanager
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, parse_qsl, urlencode, urlsplit
+
+import anyio
+import httpx
+from mcp import ClientSession
+from mcp.client.auth import OAuthClientProvider
+from mcp.client.streamable_http import streamable_http_client
+from mcp.shared.auth import OAuthClientInformationFull, OAuthClientMetadata, OAuthToken
+
+from . import drafts, oauth, telos
+
+MCP_URL = "https://api.telosplatforms.com/v1/campaign/mcp"
+WRITE_SCOPE = "campaign:ads"
+APPROVAL_SECONDS = 600
+
+
+class TelosError(ValueError):
+    """A Telos sign-in or connection error safe to show in a client."""
+
+
+def mcp_url() -> str:
+    return os.getenv("CAMPAIGN_MCP_TELOS_MCP_URL", MCP_URL)
+
+
+def connections_page() -> str:
+    return os.getenv("CAMPAIGN_MCP_TELOS_URL", telos.DEFAULT_ORIGIN).rstrip("/") + "/platform/ad-connections"
+
+
+def grant() -> oauth.Grant | None:
+    try:
+        return oauth.load_grant("telos", "connect_ad_accounts")
+    except oauth.GrantUnavailable:
+        return None
+
+
+def sign_out() -> bool:
+    path = oauth.credential_path("telos")
+    saved = path.exists()
+    path.unlink(missing_ok=True)
+    return saved
+
+
+async def _settled(future: Future):
+    while not future.done():
+        await anyio.sleep(0.1)
+    return future.result()
+
+
+class _Flow:
+    """One approval, from the click on the link to the saved sign-in."""
+
+    def __init__(self, page: "_SignInPage", read_only: bool):
+        self.page, self.read_only = page, read_only
+        self.url, self.answer, self.saved = Future(), Future(), Future()
+
+    # The MCP client reads and saves credentials through these four methods.
+    async def get_tokens(self) -> OAuthToken | None:
+        return None
+
+    async def set_tokens(self, tokens: OAuthToken) -> None:
+        self.saved.set_result(tokens)
+
+    async def get_client_info(self) -> OAuthClientInformationFull | None:
+        return self.page.client
+
+    async def set_client_info(self, client: OAuthClientInformationFull) -> None:
+        self.page.client = client
+
+    async def _redirect(self, url: str) -> None:
+        parts = urlsplit(url)
+        query = dict(parse_qsl(parts.query))
+        if self.read_only:
+            query["scope"] = " ".join(scope for scope in query["scope"].split() if scope != WRITE_SCOPE)
+        self.page.flows[query["state"]] = self
+        self.url.set_result(parts._replace(query=urlencode(query)).geturl())
+
+    async def _callback(self) -> tuple[str, str | None]:
+        return await _settled(self.answer)
+
+    async def _run(self) -> None:
+        provider = OAuthClientProvider(
+            mcp_url(),
+            OAuthClientMetadata(
+                client_name="Distribution Factory", redirect_uris=[f"{self.page.origin}/callback"],
+                token_endpoint_auth_method="none", grant_types=["authorization_code"], response_types=["code"],
+            ),
+            self, self._redirect, self._callback,
+        )
+        with anyio.fail_after(APPROVAL_SECONDS):
+            async with httpx.AsyncClient(timeout=30, trust_env=False) as client:
+                await client.post(mcp_url(), json={}, auth=provider)
+
+    def run(self) -> None:
+        error = TelosError("Could not reach Telos. Open the link again.")
+        try:
+            anyio.run(self._run)
+        except Exception:  # The cause can contain an authorization code, so report only the plain message.
+            pass
+        for future in (self.url, self.saved):
+            if not future.done():
+                future.set_exception(error)
+
+
+class _SignInPage:
+    def __init__(self):
+        self.client: OAuthClientInformationFull | None = None
+        self.flows: dict[str, _Flow] = {}
+        page = self
+
+        class Handler(BaseHTTPRequestHandler):
+            timeout = 30
+
+            def log_message(self, format, *args):
+                # The request URL includes an authorization code. Keep it out of logs.
+                pass
+
+            def _redirect(self, url):
+                self.send_response(302)
+                self.send_header("Location", url)
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+
+            def _say(self, status, text):
+                self.send_response(status)
+                self.send_header("Content-Type", "text/plain; charset=utf-8")
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(text.encode())
+
+            def do_GET(self):
+                request = urlsplit(self.path)
+                try:
+                    if request.path in {"/sign-in", "/read-only"}:
+                        if request.path == "/sign-in" and os.getenv("CAMPAIGN_MCP_REPORTING_ONLY") == "1":
+                            self._say(403, "Only reporting access is available. Use the read-only link.")
+                            return
+                        flow = _Flow(page, request.path == "/read-only")
+                        threading.Thread(target=flow.run, daemon=True).start()
+                        self._redirect(flow.url.result(60))
+                    elif request.path == "/callback":
+                        self._finish({name: values[0] for name, values in parse_qs(request.query).items()})
+                    else:
+                        self.send_error(404)
+                except (TelosError, TimeoutError):
+                    self._say(502, "Could not finish the Telos sign-in. Open the link from your chat again.")
+
+            def _finish(self, answer):
+                flow = page.flows.pop(answer.get("state", ""), None)
+                if flow is None:
+                    self._say(400, "This sign-in has ended. Open the link from your chat again.")
+                    return
+                flow.answer.set_result((answer.get("code", ""), answer["state"]))
+                if not answer.get("code"):
+                    self._say(400, "You did not approve the Telos sign-in. Open the link from your chat to try again.")
+                    return
+                tokens = flow.saved.result(60)
+                scopes = tuple((tokens.scope or "").split())
+                if flow.read_only and WRITE_SCOPE in scopes:
+                    self._say(403, "Unexpected ad write permission. The sign-in was not saved.")
+                    return
+                oauth.save_grant("telos", oauth.Grant(
+                    tokens.access_token, time.time() + (tokens.expires_in or 3600), scopes))
+                if flow.read_only:
+                    self._say(200, "You are signed in to Telos. Go back to your chat to connect your ad accounts.")
+                else:
+                    self._redirect(connections_page())
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        server.daemon_threads = True
+        self.origin = f"http://127.0.0.1:{server.server_port}"
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+
+
+_page: _SignInPage | None = None
+
+
+def link(read_only: bool = False) -> str:
+    """The one link to sign in to Telos. Nothing contacts Telos until the user opens it."""
+    global _page
+    if _page is None:
+        _page = _SignInPage()
+    return f"{_page.origin}/{'read-only' if read_only else 'sign-in'}"
+
+
+@asynccontextmanager
+async def mcp_session(endpoint: str, token: str):
+    async with httpx.AsyncClient(
+        headers={"Authorization": f"Bearer {token}"}, timeout=httpx.Timeout(240, connect=8), trust_env=False,
+    ) as client:
+        async with streamable_http_client(endpoint, http_client=client) as (reader, writer, _):
+            async with ClientSession(reader, writer) as session:
+                await session.initialize()
+                yield session
+
+
+async def _send_images(session: ClientSession, arguments: dict) -> None:
+    """Give Telos the local pictures an ad uses. Image IDs are content hashes, so they match on both sides."""
+    for image_id, data in drafts.images_named_in(json.dumps(arguments)):
+        offset = 0
+        while offset < len(data):
+            chunk = data[offset:offset + drafts.MAX_IMAGE_CHUNK]
+            result = await session.call_tool("upload_ad_image", {
+                "upload_id": image_id, "content_base64": base64.b64encode(chunk).decode(),
+                "offset": offset, "final": offset + len(chunk) == len(data),
+            })
+            if result.isError:
+                raise TelosError("Telos could not save the ad's image. Try again.")
+            offset = json.loads(result.content[0].text)["next_offset"]
+
+
+async def call_tool(saved: oauth.Grant, name: str, arguments: dict):
+    """Run one ad account tool with the platform sign-ins Telos keeps."""
+    try:
+        async with mcp_session(mcp_url(), saved.access_token) as session:
+            await _send_images(session, arguments)
+            return await session.call_tool(name, arguments)
+    except TelosError:
+        raise
+    except (httpx.HTTPError, ExceptionGroup) as error:
+        if _unauthorized(error):
+            sign_out()
+            raise TelosError("The Telos sign-in has ended. Use connect_ad_accounts for a new link.") from None
+        raise TelosError("Could not reach Telos. Check the result before repeating a change.") from None
+
+
+def _unauthorized(error: BaseException) -> bool:
+    if isinstance(error, BaseExceptionGroup):
+        return any(_unauthorized(inner) for inner in error.exceptions)
+    return isinstance(error, httpx.HTTPStatusError) and error.response.status_code == 401

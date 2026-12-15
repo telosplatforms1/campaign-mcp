@@ -11,8 +11,13 @@ license = "MIT"
 license-files = ["LICENSE", "src/campaign_mcp/board/fonts/OFL.txt"]
 requires-python = ">=3.11"
 dependencies = [
+    "beautifulsoup4>=4.12,<5",
     "httpx>=0.28,<1",
     "mcp>=1.30,<2",
+    "pillow>=12,<14",
+    "playwright>=1.51,<2",
+    "pyobjc-framework-vision>=10 ; sys_platform == 'darwin'",
+    "resvg-py>=0.2,<1",
 ]
 
 [project.optional-dependencies]

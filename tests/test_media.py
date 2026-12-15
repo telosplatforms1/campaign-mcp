@@ -44,6 +44,25 @@ class MediaTests(unittest.TestCase):
         self.assertEqual(self.run_with(answer, lambda: media.list_media_models("video", "v")),
                          {"model": "v", "operations": {"generate": {}}, "pricing": [{"status": "priced"}]})
 
+    def test_video_recommendations_preserve_telos_defaults_and_image_choices(self):
+        video = {"media_type": "video", "operations": ["generate"], "default": False}
+        videos = [dict(video, id="veo", default=True), dict(video, id="wan3.0-video"),
+                  dict(video, id="bytedance-seedance-2.5")]
+        image = dict(video, id="image", media_type="image", default=True)
+
+        def answer(request):
+            return httpx.Response(200, json={"data": videos + [image]})
+
+        result = self.run_with(answer, lambda: media.list_media_models("video"))
+        self.assertEqual(result["recommendations"], {
+            "text_to_video": "wan3.0-video", "image_to_video": "bytedance-seedance-2.5"})
+        self.assertEqual(result["models"], videos)
+        self.assertEqual(self.run_with(answer, lambda: media.list_media_models("image")), {"models": [image]})
+
+        videos[2]["operations"] = ["edit"]
+        result = self.run_with(answer, lambda: media.list_media_models("video"))
+        self.assertEqual(result["recommendations"], {"text_to_video": "wan3.0-video"})
+
     def test_an_unanswered_job_is_repeated_under_one_key(self):
         path = self.directory / "product.png"
         path.write_bytes(PNG)
@@ -89,6 +108,14 @@ class MediaTests(unittest.TestCase):
         self.assertEqual(failed["error"], "provider_failed")
         self.assertEqual(made["charged_usd"], "1.44")
         self.assertEqual(boards.read_media(made["media"][0]["media_id"])[0], "video/mp4")
+
+    def test_download_never_sends_authorization_to_another_origin(self):
+        def answer(request):
+            return httpx.Response(200, json={"status": "succeeded", "artifacts": [
+                {"content_url": "https://other.example/content"}]})
+        result = self.run_with(answer, lambda: media.wait_for_media([JOB]))
+        self.assertIn("unexpected file origin", result["jobs"][0]["error"])
+        self.assertEqual(len(self.requests), 1)
 
     def test_a_long_video_hands_back_control(self):
         with patch.object(boards, "REVIEW_WAIT_SECONDS", 0):

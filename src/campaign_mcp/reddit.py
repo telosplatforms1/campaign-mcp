@@ -2,9 +2,10 @@ import hashlib
 import json
 import os
 from collections.abc import Iterator
-from typing import Any
+from typing import Annotated, Any
 
 import httpx
+from pydantic import Field
 
 from . import credential_context, drafts, oauth
 from .storage import managed_file
@@ -170,9 +171,12 @@ def list_ad_groups(ad_account_id: str) -> dict[str, Any]:
     )
 
 
-def list_ads(ad_account_id: str) -> dict[str, Any]:
-    """List all ads Reddit returns for an ad account, with campaign IDs, destinations, and delivery status."""
-    return _list(
+def list_ads(ad_account_id: str, include_creative: bool = False) -> dict[str, Any]:
+    """List all ads Reddit returns for an ad account, with campaign IDs, destinations, and delivery status.
+
+    Set include_creative to also get each ad's creative: the headline, text and pictures people saw.
+    """
+    ads = _list(
         f"/ad_accounts/{_resource_id(ad_account_id)}/ads",
         (
             "id", "name", "campaign_id", "ad_group_id", "configured_status", "delivery_status",
@@ -180,6 +184,14 @@ def list_ads(ad_account_id: str) -> dict[str, Any]:
             "post_id", "supplementary_text",
         ),
     )
+    if include_creative:
+        posts = {ad["post_id"]: None for ad in ads["data"] if ad.get("post_id")}
+        with _ads_client(oauth.load_grant("reddit", LOGIN_COMMAND)) as client:
+            for post_id in posts:
+                posts[post_id] = _get_resource(client, f"/structured_posts/{_resource_id(post_id)}").get("creative")
+        for ad in ads["data"]:
+            ad["creative"] = posts.get(ad.get("post_id"))
+    return ads
 
 
 def list_pixels(ad_account_id: str) -> dict[str, Any]:
@@ -332,7 +344,10 @@ def _copy_preview(
     return {"revision": _fingerprint(preview), **preview}
 
 
-def preview_paused_copy(ad_account_id: str, source_ad_id: str, name: str) -> dict[str, Any]:
+def preview_paused_copy(
+    ad_account_id: str, source_ad_id: str, name: str,
+    hook: Annotated[str | None, Field(description=drafts.HOOK)] = None,
+) -> dict[str, Any]:
     """Preview a paused copy using the source ad's existing post, campaign, and group.
 
     Inspect the creative (including inline links in text posts) and the group's targeting.
@@ -341,9 +356,8 @@ def preview_paused_copy(ad_account_id: str, source_ad_id: str, name: str) -> dic
     grant = oauth.load_grant("reddit", LOGIN_COMMAND)
     with _ads_client(grant) as client:
         proposal = _copy_preview(client, _resource_id(ad_account_id), source_ad_id, name)
-    if managed_file():
-        return drafts.save_proposal("reddit", proposal)
-    return proposal
+    saved = drafts.save_proposal("reddit", proposal, hook)
+    return saved if managed_file() else proposal
 
 
 def _verified_copy(client: httpx.Client, ad_id: str, preview: dict[str, Any]) -> dict[str, Any]:

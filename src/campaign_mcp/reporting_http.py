@@ -21,7 +21,7 @@ from starlette.responses import Response
 
 from . import managed, shared_auth
 from .ads_mcp import AdsMCPError
-from .catalog import APPROVE_TOOL, CONNECTION_META, DRAFT_META, WRITE_META, register_tools
+from .catalog import APPROVE_TOOL, ROAS_POLICY, CONNECTION_META, DRAFT_META, WRITE_META, register_tools
 from .credential_context import ReportingAccessDenied, use_grants
 from .designs import BUILD_DESIGN_TOOL, BuildDesign, DesignSkillError, get_campaign_build_design
 from .drafts import DraftError, Platform, approve_ad, change_hosted_draft
@@ -96,7 +96,7 @@ class ReportingCredentials:
             payload = json.loads(base64.urlsafe_b64decode(raw))
             grants = {
                 provider: Grant(access_token=grant["access_token"], expires_at=grant["expires_at"],
-                                scopes=tuple(grant["scopes"]))
+                                scopes=tuple(grant["scopes"]), allow_write=grant.get("allow_write") is True)
                 for provider, grant in payload.items()
                 if provider in shared_auth.PROVIDERS and grant["expires_at"] > time()
             }
@@ -112,6 +112,7 @@ def create_app(key: str, *, enable_research: bool = False, enable_demo: bool = F
         raise ValueError("CAMPAIGN_REPORTING_SERVICE_KEY must contain at least 32 characters.")
     server = ReportingServer(
         "Campaign Reporting",
+        instructions=ROAS_POLICY,
         stateless_http=True,
         json_response=True,
         # The HTTP interface is server-to-server and requires a service credential.

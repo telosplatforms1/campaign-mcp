@@ -115,7 +115,7 @@ class OpenAIAdsTests(unittest.TestCase):
             image.write_bytes(b"\x89PNG\r\n\x1a\nmock image payload")
             brief = drafts.AdBrief(image_id=drafts.import_image(image)["image_id"], headline="See our example",
                                    description="Example body.", destination_url="https://example.com/ads",
-                                   countries=["US", "CA"], audience="Example audience")
+                                   countries=["US", "CA"], audience="Example audience", hook="ease")
             variant = drafts.AdVariant(account_id=ACCOUNT["id"], account_name=ACCOUNT["name"], format="chat_card",
                 placement=drafts.AdPlacement(action="new_campaign", campaign_name="Example Campaign",
                                              group_name="Example Group", budget="CAD 50.25/day"),

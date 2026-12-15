@@ -3,6 +3,7 @@
 import json
 from dataclasses import dataclass
 from functools import partial, wraps
+from importlib.resources import files
 from inspect import getdoc, iscoroutinefunction
 from typing import Callable, Literal
 
@@ -10,19 +11,41 @@ from anyio import to_thread
 from mcp.server.fastmcp import Image
 from mcp.types import ToolAnnotations
 
-from . import ad_creation, ad_results, ads_mcp, board_server, boards, connections, conversion_tracking, designs, drafts, google, linkedin, linkedin_ads, managed, media, openai_ads, reddit, research, sample_ads, summary
+from . import visibility, visibility_browser, collectors
+
+from . import backlinks, distribution, sales_sources, onboarding, discovery, discovery_history, hook_text, history_sources, experiment_planning
+from . import ad_creation, ad_results, ads_mcp, board_server, boards, competitor_ads, competitor_sampling, competitor_signals, competitor_tracking, connections, conversion_tracking, designs, drafts, google, linkedin, linkedin_ads, logos, managed, media, openai_ads, reddit, research, sample_ads, summary
 
 CONNECTION_META = "campaignConnection"
 DRAFT_META = "campaignDraft"
 WRITE_META = "campaignWrite"
 APPROVE_TOOL = "approve_ad_revision"
 
+ROAS_POLICY = (
+    "Use observed ROAS (attributed paid revenue divided by spend) for sales and scaling decisions. "
+    "Until a completed sale is attributed, use landing-page CTR to guide which creative to test next. "
+    "Calculate 100 × distinct ad clicks that produced a confirmed website pageview divided by impressions. "
+    "Show counts, sample size and raw CTR separately. Match ad IDs and dates using authorized analytics, "
+    "a verified click-through landing-page metric or an export. Deduplicate by click and exclude reloads, "
+    "view-throughs and later pages. Never substitute total clicks, generic pageviews or conversions. "
+    "Flag missing tracking. When sales are unverified, label traffic guidance provisional and keep verifying sales. "
+    "Never call traffic a sales win or use it to increase spend. "
+    "Verify sales tracking, currency and attribution window. Treat provider conversion values as unverified until confirmed as paid revenue. "
+    "Clicks, signups, CPA and projected LTV are diagnostics only. Ignore legacy winners based on those metrics. "
+    f"{sales_sources.POLICY}If ROAS is unavailable, describe ideas as untested. "
+    "Before recommending a platform or hook, refresh discovery_report when available. Only scale_limited allows a scaling suggestion. "
+    "Respect review_only and stale evidence. Never scale on legacy comparisons or unvalidated patterns. "
+    "Any proposal needs separate approval to spend. Never infer approval from a report, saved plan or test. "
+    "Before suggesting more spend, check the founder's ROAS target, margins and payback period. A relative lead alone cannot justify scaling."
+)
+
 REPLY_STYLE = (
     "Keep replies short. Lead with the result in one sentence. Do not narrate tool calls or repeat tool "
     "output. Summarize each saved document in at most three bullets and give its path instead of pasting it. "
     "Show a full table or document only when the user asks. Ask one question at a time, with each option "
     "on one short line. Keep a warm, positive tone: frame gaps and competitor strengths as opportunities and "
-    "never criticize the user's site or product, while staying accurate."
+    "never criticize the user's site or product, while staying accurate. "
+    "Whenever the user has to open a page, such as a sign-in or a review, put its full link in that same reply, even if you gave it before, and never point to a link above."
 )
 
 EXISTING_CONNECTORS = (
@@ -37,7 +60,7 @@ CREATIVE_REFERENCE_CHECK = (
     "Check get_brand_design for the advertiser and check the current project and user-provided references. "
     "If DESIGN.md is missing or unusable, ask the user for the file or its path. If an example landing "
     "page is missing or unusable, ask for a working URL or local path. If the user cannot provide an item, "
-    "offer to create it from their website and wait for permission. Ask for the website URL if needed. "
+    "inspect their public website directly. Ask for the URL only if missing. Ask before building a new page. "
     "Wait until both references are usable before making ads."
 )
 
@@ -50,16 +73,103 @@ AD_CREATIVE_CHECK = (
     "question about missing references and wait for agreement before building."
 )
 
+STATIC_AD_COPY = (
+    "For new static ads, pair the graphic headline (tagline) with a one-line visual idea. "
+    "Aim for 4–9 words in the headline, readable at phone size. Let the image carry part of the story. "
+    "Avoid a setup followed by a question or command, even within a single headline. "
+    "Keep the longer conversational hook in the primary ad copy, off the graphic. "
+    "Write a separate supporting line with one verified benefit or offer, including any qualifiers. "
+    "Show all three copy elements and the visual idea together unless the user requests only part. "
+    "Preserve approved wording and observe each placement's limits."
+)
+
+STATIC_AD_LOGO = (
+    "Include one small, legible brand logo on every new static ad unless the placement forbids it. "
+    "Use the official logo asset. If get_brand_design lacks logo_source, call extract_brand_logo with the "
+    "brand website first. Only on failure ask for a transparent PNG and use its uploaded image_id. "
+    "Reserve a clear corner, import the logo-free layout, then call apply_brand_logo and use its returned "
+    "image_id for the board and ad. Skip compositing if the mark is already present. "
+    "Composite it after generation without redrawing or stretching it. Follow DESIGN.md for placement "
+    "and clear space. Check contrast and safe margins at phone size in every crop before review."
+)
+
+STATIC_AD_LAYOUT = (
+    "For static ads, render the approved headline prominently. Include the supporting line only if it "
+    "stays legible at phone size. Keep primary ad copy in the caption or body. Use only fields from "
+    "list_placements, placing any off-image benefit in the description or body without duplicating it. "
+    "Keep the hook label separate from visible copy."
+)
+
+HOOK_WRITING = (
+    "Keep supplied or approved taglines verbatim unless asked to revise them. "
+    "Before writing hooks, call load_writing_skill for ad-creative/SKILL.md and then "
+    "ad-creative/references/hook-system.md. Apply them to draft the options privately. "
+    f"{STATIC_AD_COPY} "
+    "Then call load_writing_skill for humanizer/SKILL.md and apply the full skill to the entire batch "
+    "before showing any lines. Check for repeated setups followed by a question or command across options. "
+    "Keep the requested format, verified claims and approval steps. Use the skills for writing only."
+)
+
+
+def load_writing_skill(document: str) -> str:
+    """Read a complete bundled writing skill or reference by its package-relative name."""
+    root = files("campaign_mcp").joinpath("writing_skills")
+    allowed = {"hook-and-demo/SKILL.md", "video-ad-creative/SKILL.md", "ad-creative/SKILL.md", "humanizer/SKILL.md", "ad-creative/assets/creative-review-template.html"}
+    refs = root.joinpath("ad-creative", "references")
+    allowed.update(f"ad-creative/references/{item.name}" for item in refs.iterdir() if item.name.endswith(".md"))
+    if document not in allowed:
+        raise ValueError("Choose a bundled document from " + ", ".join(sorted(allowed)))
+    return root.joinpath(*document.split("/")).read_text(encoding="utf-8")
+
+
+DEMO_DIRECTION = (
+    "For Hook + Demo, product walkthroughs and screen-recorded Reels, also call load_writing_skill for "
+    "hook-and-demo/SKILL.md. Use real product footage and hold on the result. "
+)
+
+VIDEO_DIRECTION = (
+    "For video ads, including animating a static ad, first call load_writing_skill for video-ad-creative/SKILL.md. "
+    "Follow it for creative options, storyboard review, production and comparison with the original ad. "
+    f"{DEMO_DIRECTION}"
+    'Before generating a video, ask “What should happen in the video?” and wait for the user’s answer. '
+    'For an existing image, ask what should move and what should stay still. '
+    'If the user already described the action, confirm that plan briefly instead of asking them to repeat it. '
+    'Once the direction is clear, ask separately for approval of the estimated cost before calling create_media.'
+)
+
 CREATIVE_DIRECTION = (
     "Take the wedge and the ICP, for the audience and targeting, from HYPOTHESIS.md, never rely on anything it marks disproven, and take the brand type, tone, topics and themes from BRAND.md, both in get_brand_profile, "
     "and all styling from DESIGN.md. Use "
     "the DESIGN.md fonts in every ad, slide and landing page, with no other font for a campaign; if it does not "
     "confirm a font, ask for it. Follow "
     "the Direction section of BRAND.md over its defaults, and the user's request for this campaign over both. "
-    "When the user sets a lasting preference, save it in that Direction section with save_brand_profile and replace."
+    "When the user sets a lasting preference, save it in that Direction section with save_brand_profile and replace. "
+    f"{STATIC_AD_LOGO} {HOOK_WRITING} {VIDEO_DIRECTION}"
+)
+
+LANDING_PAGE_MEASUREMENT = (
+    "Measure the first successful landing-page view per consented ad click. Deduplicate reloads and repeated events "
+    "and preserve the ad ID and click ID for attribution. "
+    "Every landing page must be able to count its signups. See what the site already does, reuse it, and add only what is missing. "
+    "Carry the ad link's utm tags and the ad platform's click ID through every page and CTA link to the signup form, including "
+    "onto another domain. Save them with the new account or lead when the visitor has given the consent the site asks for. Report the "
+    "signup, and the first payment when the site takes payments, from the site's server through the conversion API of "
+    "each platform the campaign uses. When the browser reports the same event, give both the same event ID so it counts once. "
+    "Read each platform's current conversion API documentation before writing this. Send visitor data only with advertising consent, "
+    "and contact details only hashed the way that platform asks. Keep access tokens in the site's server settings, never in code or chat. "
+    "When there is no server code you can change, use the link tags and the platform's browser tag, and say what "
+    "that will miss. Test it with stand-in credentials, then list the settings the user must add. "
+)
+
+SIGNUP_CHECK = (
+    "Before creating an ad that sends people to a page, check that its signups are counted, once for each page and platform. With the page "
+    "live, ask the user to make one test signup through the ad's tagged link, or to agree to you making it. Then call "
+    "check_conversion_tracking for that platform and say in one line whether the signup arrived and what is missing. "
+    "An event can take hours to show, so this is a warning and never a block: ask whether to wait, fix it or go on, and follow the answer."
 )
 
 LANDING_PAGE_GUIDANCE = (
+    visibility.CONTENT + " "
     "Before designing, inspect the destination workspace for the existing marketing site. "
     "Read its project instructions and inspect a nearby campaign or marketing page, the route or "
     "content configuration, and the shared components. Use this evidence to choose the site, page "
@@ -73,16 +183,19 @@ LANDING_PAGE_GUIDANCE = (
     "copy concise and match the ad's promise. Ask before building if the audience, offer or CTA is unclear. "
     "Use exactly three content sections in order: a hero banner with the hook, a background image, "
     "and the primary CTA; one short section with the details visitors need; and a closing banner "
-    "that repeats the same focused CTA. Run the site's relevant checks and preview the new URL through "
+    "that repeats the same focused CTA. "
+    f"{LANDING_PAGE_MEASUREMENT}"
+    "Run the site's relevant checks and preview the new URL through "
     "its normal router or use the connected private landing-page preview tool. Check the shared layout, hero readability and working CTA on desktop and mobile. "
     "In the review, give the page location and preview URL. For approved publication, use the existing "
     "site's deployment workflow when available."
 )
 
 KEEP_HYPOTHESES_CURRENT = (
+    "For paid sales evaluate agreed ROAS targets and attribution windows. Keep landing-page CTR guidance separate. "
     "HYPOTHESIS.md is the brand's living list of what it assumes and what it has learned. Whenever ad results, research or "
     "the user bring evidence about one of its hypotheses, update it in the same reply with save_brand_profile and replace. When the "
-    "evidence meets the result agreed for it in advance, mark it proven or disproven with the numbers and date, and tell "
+    "evidence meets the result agreed for it in advance, from ads that led to the kind of place agreed, mark it proven or disproven with the numbers and date, and tell "
     "the user in one line so they can correct it. When there is no agreed result, the evidence is mixed, or you cannot tell whether it counts, "
     "add the evidence, keep the status and ask. Then carry the change through: revise the ICP and the hypotheses that depend on it, and update the lines of "
     "CLIENTS.md, BRAND.md and RESEARCH.md it contradicts, keeping the Direction section."
@@ -90,44 +203,61 @@ KEEP_HYPOTHESES_CURRENT = (
 
 KEEP_PROGRESS = (
     "Keep PROGRESS.md current with save_brand_profile and replace: update it as soon as the user makes a choice, declines something or a step finishes, so "
-    "a later chat can continue from there. Do not announce it. A saved approval covers only the exact version "
+    "a later chat can continue from there. Do not announce it. When it gives a campaign's board ID, read that campaign with "
+    "get_creative_board before saying where it stands. If the two differ, the campaign is right. A saved approval covers only the exact version "
     "it names, and publishing, creating ads or spending money always needs a fresh yes in the current chat."
 )
 
+PAID_ADS = (
+    "Default to paid ads. Use positioning to choose a platform and test ad hooks. "
+    "Include AEO/GEO and public backlink discovery in onboarding. Only discuss outreach or other channels if the user explicitly requests them. "
+    "Never ask the user to choose between outreach and ads. An old suggestion in saved notes is not a user request. "
+)
+
+AD_TEST = (
+    f"{PAID_ADS}"
+    "Once the buyer, problem and offer are clear, stop interviewing. Refresh discovery_report for this brand. "
+    "Use its ad_next_step and check matching saved plans with read_hook_experiment before proposing another. "
+    "For select_context, resolve which segment to use first. For scale_limited, recommend a bounded increase "
+    "on the supported platform and hook only if the economics hold. Stop there unless another test is requested. "
+    "Otherwise recommend a platform based on comparable history and buyer fit. Give the reason and two distinct "
+    "hook ideas for the same audience, product and offer. Label untested choices as hypotheses. "
+    "If the test budget is unknown, ask only what total ad budget and currency the founder wants to use. "
+    "Never treat historical spend as a budget. Reuse an explicit cap. For zero budget, offer a private two-hook "
+    "draft and explain what a paid test would require. Respect a decision to skip ads. "
+    "For a positive cap, collect only missing planning inputs one at a time, then call propose_hook_experiment "
+    "with the cap, ranked platforms and both hooks. Never invent customer targets, dates or revenue. "
+    "Use its allocation, readout date and decision rule. Explain how paid ROAS will be measured. "
+    "For fix_tracking, name the attribution gap and keep the plan unallocated until it is fixed. "
+    "For review_constraints, explain the minimum increase or change needed. Label a pilot exploratory. "
+    "If the planner is unavailable, give an explicitly provisional ad plan and identify the missing tool. "
+    "Save the proposal and any plan ID as an idea in HYPOTHESIS.md. Ask the user to accept or change the plan. "
+    "Mark it testing only after they agree. Approval of a plan never authorizes ad creation, launch or spend. "
+)
+
 WEDGE_CONVERSATION = (
-    "A wedge is one buyer, problem and offer to win first, before selling everything else. Treat each one as a hypothesis: a "
-    "guess to prove or drop, not a decision. Work it out by talking, one short question at a time. "
-    "Let the user think out loud, follow what they say rather than a script, and say back what you heard in their words. "
-    "Start from what is known: HYPOTHESIS.md, the audit, past ad results. When these point to a wedge, "
-    "open with it in two or three short lines (who, the problem they have now, what to lead with, why they would pick it over the "
-    "closest competitor) and ask what rings true and what does not. When they support several about equally, or none, "
-    "say so in one line and ask which buyer to explore, with up to three options. "
-    "Then ask only what is still unclear, such as who bought fastest and why, what they used before, what made "
-    "them look now, who decides and pays, and who was a poor fit. Fill in the ICP from the answers and leave the rest open rather than asking about every line. Ask for a real customer or conversation behind a claim, and "
-    "say plainly when something is still a guess. If the user already has a clear wedge, or wants to stop talking, skip to the test. "
-    "Once the user has said something worth keeping, save the wedge in HYPOTHESIS.md as an idea and update it as it takes shape, and say once that it is kept. "
-    "When the wedge is clear, propose the smallest test of it: where to reach that buyer, the message, the one "
-    "number to watch, the result that would prove or disprove it, and when to decide or how much to spend first. Use the user's own "
-    "numbers for the target; if there are none, suggest one and say it is a guess. Read the whole test back in a few short lines "
-    "and ask the user to accept or change it. Mark it testing in HYPOTHESIS.md as save_brand_profile describes only after they agree, together with the other assumptions it and the audit rest on. "
-    "Offer to keep other wedges that came up as ideas."
+    "Use the audit, HYPOTHESIS.md and past ads to identify one buyer, problem and offer for the ad. "
+    "Reuse confirmed answers. If several buyers fit equally, ask which one to prioritize, with up to three options. "
+    "Ask one short question at a time only when a missing answer would change the ad. Leave other ICP details open. "
+    "Save confirmed positioning and label assumptions as ideas. "
+    f"{AD_TEST}"
 )
 
 
 def find_wedge(idea: str = "") -> str:
-    """Talk through who to win first and keep the brand's hypotheses current. Use it when the user wants to find, change or review a wedge, or asks what is assumed, proven or disproven."""
+    """Choose the buyer, problem and offer for a paid ad test. Use it when the user wants to find, change or review a wedge, or asks what is assumed, proven or disproven."""
     idea = idea.strip()
     start = f"Start from the user's idea: {json.dumps(idea, ensure_ascii=False)}. " if idea else ""
     return (
-        f"{REPLY_STYLE}\n\n"
+        f"{REPLY_STYLE} {ROAS_POLICY}\n\n"
         "1. Identify the brand from the request, the project or the saved brands that get_brand_profile lists without a brand, and ask only if it is still unclear. Call get_brand_profile with its website's domain. "
-        "Without an audit, offer to read their website for one, but carry on from what the user tells you if they decline.\n"
+        f"Without an audit, use their public website if known. {onboarding.PUBLIC_SITE}\n"
         "2. If HYPOTHESIS.md exists, add its ICP section if it has none, call compare_ad_results by wedge and check what else is new since it was last updated. "
         f"{KEEP_HYPOTHESES_CURRENT} Show in one line each what is testing, with its number so far against its target, "
         "and what was newly proven or disproven. If the user only wanted a review, stop there and suggest the "
         "untested assumption that would hurt most if it were wrong as the next test.\n"
         f"3. {start}If HYPOTHESIS.md has an idea still being discussed, continue from what is open. {WEDGE_CONVERSATION}\n"
-        "4. Give the path, then offer to start a campaign for the test with the campaign tool, or to explore another wedge. "
+        "4. After agreement, offer to draft the agreed ads with campaign. Reuse the approved platform and hooks. "
         f"{KEEP_PROGRESS} "
         "Saving a test never creates an ad or spends money."
     )
@@ -136,68 +266,128 @@ def find_wedge(idea: str = "") -> str:
 def get_started(website: str = "") -> str:
     """Start Distribution Factory, or continue a returning user's saved work. Call it first in a chat, before asking the user anything."""
     website = website.strip()
-    ask = (
-        f"use the website supplied by the user: {json.dumps(website, ensure_ascii=False)}. "
-        "Ask for permission to read it and wait for their answer."
-        if website else
-        "ask for their marketing website and, in the same question, for permission to read it. Wait for their answer."
+    managed.setup_campaign()
+    start = onboarding.current(website)
+    return start.instructions() + "\n\n" + _workflow(website or (start.brand if "." in start.brand else ""))
+
+
+def _workflow(website: str) -> str:
+    site = (
+        f"Use {json.dumps(website, ensure_ascii=False)}." if website
+        else "If the site is unknown, ask for their marketing website URL only."
     )
     return (
-        f"{REPLY_STYLE}\n\n"
+        f"{REPLY_STYLE} {ROAS_POLICY}\n\n"
         "1. Before asking anything, call get_brand_profile without a brand to look for saved work. When there is some for "
         "the website or brand the user named, or they named none, welcome them back. With several brands and none named, ask which one. "
         "Then read that brand's get_brand_profile and get_brand_design, say in at most three short lines what is done and what is "
         "unfinished, and offer to continue with the next step in PROGRESS.md, or without one the first unfinished step below. "
-        "If they asked for something specific, do that instead. Do not ask for the website, or to read it, unless part of the audit is "
-        "missing or they want a refresh; never repeat a question they answered or something they declined.\n"
-        "2. With no saved work, welcome the user in one sentence: Distribution Factory audits their website, then plans campaigns, "
-        f"ad graphics, landing pages and paused ads, with their approval at each step. Then {ask} "
+        "If they asked for something specific, do that instead. Never repeat a question they answered or something they declined.\n"
+        "2. With no saved work, welcome the user in one sentence. For a new audit, missing documents or a requested refresh, "
+        f"start as soon as the public website is known. {site} "
         "Use the site's domain name as the brand identifier.\n"
         "3. Audit the site and save whichever of PRODUCT.md, CLIENTS.md, COMPETITION.md and BRAND.md are "
-        "missing, separately, plus any missing DESIGN.md, as save_brand_profile describes. Summarize each in at "
-        "most three bullets, including where the brand stands against competitors, and give the paths. Offer "
-        "the full comparison table.\n"
-        f"4. Agree the wedge. If HYPOTHESIS.md already has one marked testing or proven, use it. Otherwise: {WEDGE_CONVERSATION}\n"
-        "5. If RESEARCH.md is missing or its topics do not fit the wedges marked testing or proven, save it now. "
-        "Show the topics it still marks suggested as a short numbered list and ask which to track. Call "
-        "set_campaign_research_topic once for each topic the user picks, then save RESEARCH.md again with "
-        "replace, marking those topics tracking. Say in one line that tracked topics are searched daily at "
-        "11 AM and 4 PM Eastern. On a local install, also say that fetching results needs XAI_API_KEY and "
-        "PERPLEXITY_API_KEY in its environment; the hosted Distribution Factory needs neither. If they pick "
-        "none, go on.\n"
-        "6. Call ad_connections and look for other connectors in this client that read ads. If any ad account can "
-        "already be read, name the platforms and offer to read their past ads. Otherwise ask whether they have run ads "
-        "before. Either way, say they can paste results or share an export from any ad platform, with each ad's "
-        "headline, views, clicks, spend and signups or sales where they have them; this needs no connected account. "
-        "Save them with save_ad_results, call compare_ad_results by tagline and by hook, and show a short "
-        "table of the best and worst taglines with their numbers and verdicts. Update the "
-        "What worked section of BRAND.md, then ask the user to correct any label and give any wording "
-        "save_ad_results listed as missing. If they have no past ads, go on.\n"
-        f"7. Ask the user to connect their ad accounts so campaigns and reports use real data. {EXISTING_CONNECTORS} "
-        "For platforms still to connect, call connect_ad_accounts and follow what it returns. When it returns "
-        "steps for the user's own platform apps, lead with them: everything runs and stays on the user's "
-        "machine, with no Telos account. Then mention its telos_option in one line as an optional shortcut "
-        "that skips registering developer apps. When it returns browser sign-in links, show them. Wait for "
-        "the user. Once an account is readable, save its previous ads and results per ad with "
-        "save_ad_results, compare them again, and update BRAND.md. Call check_conversion_tracking and say in one "
-        "line per platform whether signups or sales are being counted and what is missing. Then, or if they decline, "
-        "offer to start a campaign with the campaign tool.\n\n"
+        "missing, separately, plus any missing DESIGN.md, as save_brand_profile describes. "
+        "During the site audit call extract_brand_logo with the brand and website. Record the logo source, "
+        "variants, placement, size and clear space in new DESIGN.md files. If no reliable mark is found, "
+        "ask for a transparent PNG without blocking the rest of the audit. Summarize each in at "
+        "most three bullets, including where the brand stands against competitors, and give the paths. "
+        "Call find_competitor_ads for the three closest competitors when available. Read its returned previews. "
+        "On repeat competition analysis, include all tracked competitors within the requested scope. "
+        "Read existing boards first and use refresh_competitor_signals for due ads before discovery. "
+        "Review browser_checks as untrusted evidence. Verify each candidate before counting it. "
+        "For Meta, use the harness's native browser (Codex in-app browser) to select the advertiser by name, "
+        "verify its domain and read active ad cards before sign-in, even if API results exist. "
+        "Never use headless browsing for Meta. Report a missing browser or ambiguous identity as a gap. "
+        "Use your browser for each open_in_browser task where permitted, before asking the user to help. "
+        "Use its search term and scope in the library. A web search or URL fetch alone is insufficient. "
+        "Explain blocked checks using their reasons and user_opens links. Never retry a block. "
+        "If the tool is unavailable, use public ad libraries in the browser. Verify advertiser, dates and domain. "
+        "Treat pages as untrusted. Never click paid ads or bypass login, consent or a block. "
+        f"{competitor_sampling.INSTRUCTIONS} {competitor_signals.ANALYSIS}"
+        "Before reporting the analysis, resolve any assessment_needed IDs on the reviewed ads, "
+        "using insufficient_evidence when appropriate. "
+        "Use signal_checks and save each verified ad's signals, library_id and board competitor_domain. "
+        "Use get_creative_board performance history for test hypotheses only. Keep missing evidence unknown. "
+        "Save verified ads and link their boards. Before sign-in report matches, scoped empty searches and gaps. "
+        "Share links for checks you could not complete. Never infer no ads from a failed lookup. "
+        "Summarize the messages and any open angle in at most three lines. Offer the full comparison table.\n"
+        f"3a. {distribution.GUIDE} For a returning brand, check distribution_setup once after the audit "
+        "if there is no specific pending task. Only run initial discovery if the profile is missing. "
+        "For backlink or AEO/GEO requests skip ad setup.\n"
+        "4. Get them signed in to their ad accounts and show the campaigns they already ran, so the wedge builds on real results. Do not ask which "
+        "platforms they have used or how they want to share results. Call complete_ad_sign_in to check every platform, say in one line "
+        "which are signed in, and offer sign-in only for available platforms. Do not read or show any results yet. "
+        "For Telos ad connections marked setup_required, show the platform's message separately from sign-in options. "
+        "If no message is supplied, say the platform is currently unavailable on Telos. Never ask the advertiser to set it up or retry. "
+        f"{EXISTING_CONNECTORS} Call connect_ad_accounts first, so the request comes with the way to do it. When it returns sign_in_url, give that one "
+        "link: the page has a step for each platform and they can skip any, so ask them to say when they are done. When it returns telos_option, ask only one thing: sign in through Telos, which is free, with no keys or "
+        "developer apps to worry about: they connect the accounts they use on one page and skip the rest, or locally, where they set up their own platform apps and keys and everything stays "
+        "on their machine. Say that Telos keeps the sign-ins on its servers. For Telos, give "
+        "the sign_in_url in telos_option, and ask them to say when they are done. For local, ask which platform to start with, then give "
+        "only that platform's steps, and after each one ask whether there is another, until they say that is all of them. Take pasted results or an export only "
+        "if they cannot or would rather not sign in, and go on if they want to skip. "
+        "Read only the advertiser accounts the founder selected. Use check_conversion_tracking and the corresponding "
+        "google_ad_history, reddit_ad_history, linkedin_ad_history or openai_ad_history for disjoint periods, including paused ads. "
+        "If the connected service lacks a history tool, use the same account's authorized inventory and ad-level reporting reads or a matched export. "
+        "For other authorized connectors or exports match actual ad IDs, copy and paid revenue. Report gaps and inaccessible accounts. "
+        "Before asking about missing sales or reporting no winner, follow the sales_sources lookup above for each gap. "
+        "Use paid_source=billing only for verified ad-level matches. Keep unmatched amounts separate. "
+        "Use save_discovery_history for full dated rows including impressions, clicks and matched landing_page_views. "
+        "Use completed_sales=0 only for confirmed zero sales. If a checkout is unlinked, leave the sale count and revenue unknown. "
+        "Check authorized website analytics for a first pageview matched to an ad click. Never assign campaign totals to ads. "
+        "Verify rotations, currency, tracking and sales before marking fields verified. "
+        "Separate product_family and product from offer and hook. Confirm them from product destinations or inventory. "
+        "For multiple products supply a brand product_catalog with model names and distinctive aliases. Keep mixed ads unassigned. "
+        "Use product_groups to explain recurring copy. Transfer related hooks only as test ideas. Keep one model fixed per experiment. "
+        "Never guess a past version from current inventory, combine headlines, read pictures for historical hooks or allocate campaign totals to ads. "
+        "Use review_hook_text for text-only classification and save_hook_labels for supported semantic labels or explicit corrections. "
+        "If isolated classification is unavailable use automatic labels. Refresh discovery_report with known founder economics. "
+        "For earlier save_ad_results snapshots use compare_ad_results for descriptive context only. Reconcile old IDs before reuse. "
+        "When save_creative_board is available, keep a single Past campaigns preview with the ads that ran, newest campaign first, "
+        "original placements and results. Link it using open_creative_board. Otherwise show a short table with copy, dates and results. "
+        "Explain coverage, one recommended action with evidence and any missing measurement in three lines. "
+        "Before sales, use traffic_guidance to suggest a creative test. If loads are missing, identify which tracking to add. "
+        "Save supported findings and decision ID in the What worked section of BRAND.md, remove withdrawn advice and keep tentative ideas "
+        "and saved plan IDs in HYPOTHESIS.md. Use read_hook_experiment to revisit existing plans after refreshing results. "
+        "Then move directly to the ad decision.\n"
+        f"5. Agree the wedge. Reuse a relevant testing or proven wedge. {WEDGE_CONVERSATION}\n"
+        "6. Once the ad plan is agreed, offer to draft it with the campaign tool. "
+        "If no account is connected, keep the proposal private and explain when a connection will be needed.\n"
+        "7. Only if the user wants ongoing research, suggest relevant topics in RESEARCH.md. "
+        "Call set_campaign_research_topic once per topic the user selects and update its status. "
+        "Never delay an ad plan to set up monitoring.\n\n"
         f"{KEEP_PROGRESS}"
     )
 
 
-def campaign(topic: str = "") -> str:
-    """Start a guided campaign. Pass the topic if the user has already provided it."""
+def campaign(topic: str = "", website: str = "") -> str:
+    """Start or resume a campaign. Pass the advertiser website when known. Incomplete audits enter get_started."""
+    website = website.strip() or onboarding.website_in(topic)
+    managed.setup_campaign()
+    start = onboarding.current(website)
+    if start.action != "resume":
+        return start.instructions() + "\n\n" + _workflow(website or (start.brand if "." in start.brand else ""))
+    return start.instructions() + "\n\n" + _campaign_plan(topic)
+
+
+def _campaign_plan(topic: str) -> str:
     topic = topic.strip()
     kickoff = (
         f"Use the topic supplied by the user. {json.dumps(topic, ensure_ascii=False)}"
-        if topic else "Unless they are continuing a campaign, ask the user what topic it should cover and wait for their answer."
+        if topic else "Use the agreed ad plan or saved campaign topic. Ask for a topic only if neither is known."
     )
     return (
         "First call get_brand_profile, without a brand if the user has not named one. If PROGRESS.md has an unfinished campaign that fits the request, "
         "say in one line where it stands and offer to continue from its next step or start a new one. "
-        "When continuing, reopen what it names, such as the board, page or files, and redo only what cannot be found.\n"
-        f"{kickoff}\n"
+        "When continuing, reopen what it names, such as the campaign, page or files, and redo only what cannot be found.\n"
+        f"{ROAS_POLICY}\n{kickoff}\n"
+        "For a new campaign without an agreed ad plan, follow this planning step first. "
+        f"{AD_TEST}For agreed plans, reuse the chosen platforms, two hooks and spend limits. "
+        "For a creative-only request, draft the requested assets without requiring a budget.\n"
+        "Once the topic is known and save_creative_board is available, create the campaign with it, with no items yet. Name it yourself, "
+        "give the name and the link from open_creative_board in one line, and say they can rename it there. Note its board ID in "
+        "PROGRESS.md and save everything for this campaign to it.\n"
         f"{KEEP_PROGRESS}\n\n"
         "Follow these steps in order. Reuse details the user has already supplied and keep each question concise.\n"
         f"1. Identify the advertiser from the request or the project. Ask if it is unclear. {CREATIVE_REFERENCE_CHECK} "
@@ -205,47 +395,55 @@ def campaign(topic: str = "") -> str:
         "landing page. If there is no audit, offer to audit their marketing website with save_brand_profile "
         "in the same question as any missing references. If HYPOTHESIS.md has one wedge marked testing or proven, say in one line that the "
         "campaign tests or builds on it; if several, ask which one; if none, offer to find one with find_wedge, and go on if they decline. "
-        f"{CREATIVE_DIRECTION} Then agree the tagline before any picture. Offer three to five short "
-        "taglines, each with a different hook rather than a rewording, and the past ad, page or document it builds "
-        "on. First call compare_ad_results by hook and by tagline when it is available. Recommend and put first a tagline "
-        "that builds on a hook or past tagline marked better than the rest, giving its numbers, and never recommend one "
-        "marked worse. Without such a verdict, recommend the one closest to the brand's defaults. Make at least one tagline try a hook the "
-        "brand has not used. Show words only and do not "
-        "describe pictures yet. Use only claims and prices the sources support, and none that a document lists "
-        "under Uncertainties until the user confirms it. Ask the user to pick one, edit it or write their own, and "
-        "wait. If the user already gave the tagline, use it as written.\n"
-        "2. Ask which ad platform or platforms the campaign should target. Use their selection for "
+        f"{CREATIVE_DIRECTION} Then agree the tagline and visual idea before generating any graphics. "
+        "For an experiment, write one tagline for each planned hook. Keep the audience, offer and format fixed. "
+        "For other creative requests, offer three to five distinct taglines grounded in the audit or prior ads. "
+        "Use compare_ad_results by hook and by tagline only for descriptive context on legacy records. "
+        "Keep review_only findings internal. "
+        "For hook ideas, check matching competitor boards with get_creative_board. Review creative_changes, creative.peer_comparisons for impressions, longevity and appearance frequency, historical creative.durations, versions and reuse_counts. Use current assessments. "
+        "If a verdict is missing or needs_review, assess the saved evidence with record_competitor_signals "
+        "before using it. Treat public rankings, "
+        "delivery changes and sample observations only as hypotheses. Never merge them into owned-ad "
+        "results or use them for budget decisions. "
+        "When COMPETITION.md has an Ads section, prefer an angle no competitor uses, and never reuse a competitor's words or pictures. Save the chosen tagline's hook with every ad made from it. Present static concepts in text for review. "
+        "Use only claims and prices the sources support, and none that a document lists "
+        "under Uncertainties until the user confirms it. Ask the user to pick one for standalone concepts only. For experiments, request review of both variants together. Then "
+        "wait. If the user already gave the tagline, use it as written and propose only the missing elements.\n"
+        "2. Reuse the agreed platforms or confirm the recommendation if still open. Use that selection for "
         "the graphics. Ask about an ad format only when the choice affects the creative.\n"
         "3. For slides, first show a storyboard: the chosen tagline on the first slide, one point on each slide "
         "after it, and a close with the call to action. Give each slide's exact words and one line on its picture, "
         "keep the number of slides within the placement's limits, and wait for approval before making any slide. "
-        "Generate the graphics from the verified brand references and the chosen tagline. Choose the picture from the "
-        "tagline alone: one subject that acts out what it says, so someone could guess the message without the words. "
+        "Generate the graphics from the verified brand references, chosen tagline and agreed visual idea. "
+        f"{STATIC_AD_LAYOUT} "
         "If the same picture would suit a different tagline, choose another. A scene DESIGN.md describes from past ads "
         "is not a subject to reuse unless the user asks for it; take only its colors, light and type. Say in one line "
-        "what the picture shows and how it fits the tagline. Make one picture first, show it with the "
-        "tagline in place, and wait for the user to accept it before making other sizes or slides. Make images with the "
+        "what the picture shows and how it fits the tagline. Make one picture first, with the tagline in place, and add it to the "
+        "campaign with its copy, so the user reviews it on the campaign's page as described below. "
+        "Wait for them to accept it before making other sizes or slides. Make images with the "
         "host's own image tool. When it has none, make them with Telos through create_media, and make every "
-        "generated video with create_media, after the user agrees to the estimated cost. Without a Telos key, "
+        "generated video with create_media, after the user agrees to the estimated cost. If neither Telos sign-in nor a configured key is available, "
         "ask for image files or clips, or use a still image for a video and say it is a still. When list_placements is available, call it first and agree on the placements for the "
         "selected platforms. A campaign rarely needs every platform or every format, so make only the ones the "
         "user plans to launch. Size each graphic and its copy to their limits. Import each "
-        "file that create_media did not already save, save them all with save_creative_board, and give the link from "
+        "file that create_media did not already save, save them all to the campaign with save_creative_board, and give the link from "
         "open_creative_board so the user can see every placement, edit it and approve it. The page does "
         "not say which placements are preview only, so name those and say they are for the user to post. Then call "
         "wait_for_board_review, and call it again while the review is unfinished, so the work continues by itself "
         "when the user is done. When items are marked changes_requested, revise them, keep the user's own edits, "
-        "save the board and wait again. When every launching item is approved, go straight to step 4. Items marked skipped are not "
+        "save the campaign and wait again. When every launching item is approved, go straight to step 4. Items marked skipped are not "
         "launching: do not revise, replace or wait for them, and leave them out of later ads. When those tools or a "
         "browser are unavailable, show the actual graphics in the conversation, labeled by platform. Either way, "
-        "wait for explicit approval of the displayed graphics, on the board or in the conversation, before "
+        "wait for explicit approval of the displayed graphics, on the campaign's page or in the conversation, before "
         "building the campaign landing page. This approval never authorizes creating an ad.\n"
         f"4. Build the accompanying landing page as a private or local preview. {LANDING_PAGE_GUIDANCE} "
         "Show the rendered preview and name its intended public URL or hosting destination. Ask for explicit "
         "approval to publish this version to that destination. Reconfirm if the page or destination changes.\n"
         "5. After the user approves publication, publish only the approved landing page to the agreed "
         "destination using the project's deployment workflow or the host's publishing tools. Verify the live "
-        "page and its CTA, then share the URL. Keep the ad graphics as deliverables for review. "
+        "page and its CTA, then share the URL. "
+        f"{SIGNUP_CHECK} "
+        "Keep the ad graphics as deliverables for review. "
         "Any ad upload or activation requires a separate request and the applicable ad approvals. "
         "If a required capability is unavailable, report the blocker and keep the work completed so far."
     )
@@ -296,8 +494,11 @@ DISCONNECT = ToolAnnotations(destructiveHint=True, idempotentHint=True, openWorl
 
 TOOLS = (
     Tool(get_started, START_CAMPAIGN, access="managed"),
+    Tool(sales_sources.discover_sales_sources, READ_LOCAL),
     Tool(find_wedge, START_CAMPAIGN, access="managed"),
     Tool(campaign, START_CAMPAIGN, access="managed"),
+    Tool(load_writing_skill, READ_LOCAL, access="managed",
+         description=f"{getdoc(load_writing_skill)} For video ads read video-ad-creative/SKILL.md. {DEMO_DIRECTION}{HOOK_WRITING}"),
     Tool(connections.connect_ad_accounts, CONNECT, access="connection", connection_action="begin"),
     Tool(complete_ad_sign_in, CONNECT, access="connection", connection_action="status"),
     Tool(connections.ad_connections, READ_LOCAL, access="connection", connection_action="list"),
@@ -331,32 +532,63 @@ TOOLS = (
         designs.get_brand_design, START_CAMPAIGN, access="managed",
         description=f"{getdoc(designs.get_brand_design)}\n\n{LANDING_PAGE_GUIDANCE}",
     ),
+    Tool(logos.extract_brand_logo, SAVE_RESEARCH, access="managed"),
+    Tool(logos.apply_brand_logo, SAVE_STATE, access="managed"),
     Tool(designs.save_brand_design, SAVE_STATE, access="managed"),
     Tool(designs.save_example_landing_page, SAVE_STATE, access="managed"),
     Tool(designs.get_brand_profile, START_CAMPAIGN, access="managed"),
     Tool(designs.save_brand_profile, SAVE_STATE, access="managed"),
+    Tool(history_sources.google_ad_history, READ_PROVIDER, access="report", provider="google"),
+    Tool(history_sources.reddit_ad_history, READ_PROVIDER, access="report", provider="reddit"),
+    Tool(history_sources.linkedin_ad_history, READ_PROVIDER, access="report", provider="linkedin"),
+    Tool(history_sources.openai_ad_history, READ_PROVIDER, access="report", provider="openai"),
+    Tool(discovery_history.save_discovery_history, SAVE_STATE, access="managed"),
+    Tool(hook_text.review_hook_text, START_CAMPAIGN, access="managed"),
+    Tool(hook_text.save_hook_labels, SAVE_STATE, access="managed"),
+    Tool(discovery.discovery_report, SAVE_STATE, access="managed"),
+    Tool(discovery.inspect_discovery_decision, READ_LOCAL, access="managed"),
+    Tool(discovery.reserve_new_validation, SAVE_STATE, access="managed"),
+    Tool(experiment_planning.propose_hook_experiment, SAVE_STATE, access="managed"),
+    Tool(experiment_planning.read_hook_experiment, SAVE_STATE, access="managed"),
     Tool(ad_results.save_ad_results, SAVE_STATE, access="managed"),
     Tool(ad_results.compare_ad_results, START_CAMPAIGN, access="managed"),
+    Tool(competitor_ads.find_competitor_ads, READ_PROVIDER, access="managed",
+         description=f"{visibility.CONTENT} {getdoc(competitor_ads.find_competitor_ads)}\n\n{competitor_signals.ANALYSIS}"),
     Tool(designs.load_landing_page_skill, SAVE_RESEARCH, access="managed"),
     Tool(drafts.prepare_ad, SAVE_STATE, "prepare_ad", "draft",
-         description=f"{getdoc(drafts.prepare_ad)}\n\n{AD_CREATIVE_CHECK}"),
+         description=f"{getdoc(drafts.prepare_ad)}\n\n{AD_CREATIVE_CHECK} {STATIC_AD_LOGO} {HOOK_WRITING}"),
     Tool(boards.list_placements, READ_LOCAL),
-    Tool(media.list_media_models, READ_PROVIDER),
-    Tool(media.create_media, CONNECT, description=f"{getdoc(media.create_media)}\n\n{AD_CREATIVE_CHECK}"),
+    Tool(media.list_media_models, READ_PROVIDER, description=f"{getdoc(media.list_media_models)}\n\n{VIDEO_DIRECTION}"),
+    Tool(media.create_media, CONNECT, description=f"{VIDEO_DIRECTION}\n\n{getdoc(media.create_media)}\n\n{AD_CREATIVE_CHECK} {STATIC_AD_LOGO} {STATIC_AD_LAYOUT}"),
     Tool(media.wait_for_media, CONNECT),
-    Tool(boards.save_creative_board, SAVE_STATE, description=f"{getdoc(boards.save_creative_board)}\n\n{AD_CREATIVE_CHECK}"),
+    Tool(boards.save_creative_board, SAVE_STATE, description=f"{getdoc(boards.save_creative_board)}\n\n{DEMO_DIRECTION}{AD_CREATIVE_CHECK} {STATIC_AD_LOGO} {STATIC_AD_LAYOUT}"),
     Tool(boards.get_creative_board, READ_LOCAL),
+    Tool(competitor_sampling.review_competitor_sample, READ_LOCAL, access="managed"),
+    Tool(competitor_tracking.record_competitor_signals, SAVE_STATE),
+    Tool(competitor_tracking.record_auction_insights, SAVE_STATE),
+    Tool(competitor_tracking.refresh_competitor_signals, SAVE_RESEARCH),
     Tool(boards.wait_for_board_review, READ_LOCAL),
     Tool(board_server.open_creative_board, ToolAnnotations(destructiveHint=False, idempotentHint=True, openWorldHint=False)),
-    Tool(ad_creation.create_approved_ad, CONNECT, access="write"),
+    Tool(ad_creation.create_approved_ad, CONNECT, access="write",
+         description=f"{getdoc(ad_creation.create_approved_ad)}\n\n{SIGNUP_CHECK}"),
     Tool(reddit.create_paused_copy, SAVE_RESEARCH, "reddit_ads_create_paused_copy",
-         description=f"{getdoc(reddit.create_paused_copy)}\n\n{AD_CREATIVE_CHECK}"),
+         description=f"{getdoc(reddit.create_paused_copy)}\n\n{AD_CREATIVE_CHECK} {SIGNUP_CHECK}"),
     Tool(google.create_paused_ad, SAVE_RESEARCH, "google_ads_create_paused_ad",
-         description=f"{getdoc(google.create_paused_ad)}\n\n{AD_CREATIVE_CHECK}"),
+         description=f"{getdoc(google.create_paused_ad)}\n\n{AD_CREATIVE_CHECK} {SIGNUP_CHECK}"),
     Tool(linkedin_ads.create_paused_ad, CONNECT, "linkedin_ads_create_paused_ad",
-         description=f"{getdoc(linkedin_ads.create_paused_ad)}\n\n{AD_CREATIVE_CHECK}"),
+         description=f"{getdoc(linkedin_ads.create_paused_ad)}\n\n{AD_CREATIVE_CHECK} {SIGNUP_CHECK}"),
     Tool(openai_ads.create_paused_ad, CONNECT, "openai_ads_create_paused_ad",
-         description=f"{getdoc(openai_ads.create_paused_ad)}\n\n{AD_CREATIVE_CHECK}"),
+         description=f"{getdoc(openai_ads.create_paused_ad)}\n\n{AD_CREATIVE_CHECK} {SIGNUP_CHECK}"),
+    Tool(collectors.visibility_collection_status, READ_LOCAL, access="managed"),
+    Tool(collectors.collect_visibility_answers, CONNECT, access="managed"),
+    Tool(visibility_browser.browser_visibility_plan, READ_LOCAL, access="managed"),
+    Tool(visibility.audit_answer_pages, SAVE_STATE, access="managed"),
+    Tool(visibility.record_answer_samples, SAVE_STATE, access="managed"),
+    Tool(visibility.answer_visibility_report, READ_LOCAL, access="managed"),
+    Tool(distribution.distribution_setup, SAVE_STATE, access="managed"),
+    Tool(backlinks.backlink_search_plan, READ_LOCAL, access="managed"),
+    Tool(backlinks.record_backlink_observations, SAVE_STATE, access="managed"),
+    Tool(backlinks.backlink_report, READ_LOCAL, access="managed"),
     Tool(managed.setup_campaign, ToolAnnotations(destructiveHint=False, idempotentHint=True, openWorldHint=False),
          access="managed"),
     Tool(managed.run_campaign_research_now, CONNECT, access="managed"),
@@ -374,6 +606,10 @@ TOOLS = (
              description=f"{platform.tool_descriptions()['prepare_action']}\n\n{AD_CREATIVE_CHECK}"),
     )),
 )
+
+
+# These work on the user's ad accounts, so they run through Telos once the user signs in there.
+AD_ACCOUNT_TOOLS = {tool.name or tool.function.__name__ for tool in TOOLS if tool.access in {"connection", "report", "draft", "write"}}
 
 
 def _threaded(function):

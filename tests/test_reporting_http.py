@@ -1,6 +1,7 @@
 import asyncio
 import base64
 import json
+import os
 import tempfile
 from datetime import datetime
 from pathlib import Path
@@ -25,6 +26,37 @@ BASE_HEADERS = {
 
 
 class ReportingHttpTests(IsolatedAsyncioTestCase):
+    async def test_competitor_library_skips_advertiser_grants_and_keeps_preview(self):
+        from campaign_mcp import competitor_ads, google_library
+        self.enterContext(patch.dict(os.environ, {competitor_ads.REDDIT_TOKEN: "", competitor_ads.META_TOKEN: ""}))
+        from tests_support import PNG
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        app = create_app(KEY, state_root=root)
+        grant = {"meta": {"access_token": "fixture", "expires_at": time() + 60, "scopes": ["ads_read"]}}
+        header = base64.urlsafe_b64encode(json.dumps(grant).encode()).decode()
+        preview = {"google_ads": [{"preview_number": 1}]}
+        response = httpx.Response(200, json={"data": [{"id": "42", "ad_snapshot_url": "fixture"}]},
+                                  request=httpx.Request("GET", competitor_ads.META))
+        self.enterContext(patch.object(google_library, "search", side_effect=lambda site: (preview.copy(), [PNG])))
+        self.enterContext(patch.object(competitor_ads.sources, "apple_search", return_value=[]))
+        self.enterContext(patch.object(competitor_ads, "_bing_ads", return_value=[]))
+        get = self.enterContext(patch.object(competitor_ads.httpx, "get", return_value=response))
+        async with app.app.router.lifespan_context(app.app):
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+                for connected in (True, False):
+                    headers = {**BASE_HEADERS, "x-campaign-owner": str(uuid4())}
+                    if connected:
+                        headers["x-campaign-grants"] = header
+                    result = (await client.post("/mcp", headers=headers, json={
+                        "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
+                            "name": "find_competitor_ads", "arguments": {"name": "Rival", "website": "rival.com"}}})).json()["result"]
+                    data = result["structuredContent"]
+                    self.assertEqual(data["coverage"]["meta"], "browser_pending")
+                    self.assertEqual(data["open_in_browser"][0]["browser"], "harness_native")
+                    self.assertEqual(base64.b64decode(result["content"][1]["data"]), PNG)
+                    self.assertNotIn("fixture", str(result))
+        get.assert_not_called()
+
     async def test_hosted_catalog_reuses_local_definitions_and_keeps_local_only_tools_private(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         app = create_app(KEY, state_root=root)
@@ -49,7 +81,7 @@ class ReportingHttpTests(IsolatedAsyncioTestCase):
                 self.assertTrue({"google_ads_search", "reddit_ads_list_ads", "get_brand_design",
                                  "run_campaign_research_now"} <= hosted.keys())
                 self.assertTrue({"connect_ad_accounts", "complete_ad_sign_in", "prepare_ad",
-                                 "upload_ad_image", "load_landing_page_skill"} <= hosted.keys())
+                                 "upload_ad_image", "load_landing_page_skill", "find_competitor_ads"} <= hosted.keys())
                 self.assertNotIn("google_ads_create_paused_ad", hosted)
                 for name, remote in hosted.items():
                     self.assertEqual(remote["inputSchema"], local[name].inputSchema)
@@ -105,7 +137,7 @@ class ReportingHttpTests(IsolatedAsyncioTestCase):
                 self.assertEqual(image, await call("upload_ad_image", end))
                 prepare = {
                     "brief": {"image_id": image["image_id"], "headline": "Example headline", "description": "Example copy",
-                              "destination_url": "https://example.com/", "countries": ["CA"], "audience": "Developers"},
+                              "destination_url": "https://example.com/", "countries": ["CA"], "audience": "Developers", "hook": "ease"},
                     "platforms": {"reddit": {"account_id": "example", "account_name": "Example",
                                              "format": "image", "audience": {},
                                              "placement": {"action": "new_campaign", "campaign_name": "Example"}}},
@@ -174,6 +206,14 @@ class ReportingHttpTests(IsolatedAsyncioTestCase):
                     self.assertEqual(setup["status"], "ready")
                     self.assertEqual(await call("setup_campaign", owner), setup)
                     self.assertEqual([p.name for p in root.iterdir()], [managed.owner_file(root, owner).name])
+                    site = {"website": "https://example.org"}
+                    self.assertTrue((await call("distribution_setup", args=site))["isError"])
+                    saved = await call("distribution_setup", owner, {
+                        **site, "brand": "Example", "topics": ["APIs"], "competitors": [], "haro": "self_managed",
+                    })
+                    self.assertTrue(saved["plan"]["queries"]["roundup"])
+                    self.assertEqual((await call("distribution_setup", second_owner, site))["haro"], "off")
+                    self.assertEqual((await call("distribution_setup", owner, site))["haro"], "self_managed")
                     topic = await call("set_campaign_research_topic", owner, {"topic": "Public Python releases"})
                     self.assertEqual(datetime.fromisoformat(topic["next_run_at"]), morning)
                     self.assertNotIn("database_path", await call("get_campaign_research_topic", owner))

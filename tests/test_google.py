@@ -22,7 +22,7 @@ class GooglePausedAdTests(unittest.TestCase):
             image_id=image_id, headline="17.5% off MiniMax M4",
             description="Save up to 80% on your AI infrastructure with Telos",
             destination_url="https://telosplatforms.com/products/minimax-m4",
-            countries=["US", "CA"], audience="US and Canada only",
+            countries=["US", "CA"], audience="US and Canada only", hook="discount",
         )
         variant = drafts.AdVariant(
             account_id="1234567890", account_name="Telos", format=google.DISPLAY,

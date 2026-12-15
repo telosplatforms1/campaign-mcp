@@ -9,14 +9,16 @@ import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Annotated, Any, Literal
+from urllib.parse import parse_qsl, urlencode, urlsplit
 from uuid import uuid4
 
 from pydantic import BaseModel, Field, HttpUrl, JsonValue
 
 from .oauth import credential_path
+from .shared_auth import Provider as Platform
 from .storage import database, managed_file, sandbox_file
 
-Platform = Literal["reddit", "meta", "google", "linkedin", "x", "openai"]
+HOOK = "Why someone would care, in one or two words, such as discount, ease, proof, comparison or problem. Reuse the same words across ads."
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
 MAX_IMAGE_CHUNK = 180 * 1024
 
@@ -44,9 +46,10 @@ class AdBrief(BaseModel):
     image_id: str = Field(description="ID from upload_ad_image or campaign-mcp import-ad-image.")
     headline: str
     description: str
-    destination_url: HttpUrl
+    destination_url: HttpUrl = Field(description="The plain link. Each platform's copy gets its own utm tags, so leave them out.")
     countries: list[str] = Field(min_length=1, description="Required ISO alpha-2 country codes, such as US and CA.")
     audience: str = Field(description="Who the advertiser wants to reach, in their own words.")
+    hook: str = Field(description=f"{HOOK} Prepare an ad with a different hook separately.")
 
 
 class AdPlacement(BaseModel):
@@ -68,6 +71,19 @@ class AdVariant(BaseModel):
     headline: str | None = None
     description: str | None = None
     extra_creative: dict[str, JsonValue] = Field(default_factory=dict, description="Other fields for the chosen ad format, such as a long headline.")
+
+
+def _tagged(url: str, platform: str, campaign: str, hook: str, draft_id: str) -> str:
+    """Add the tags that trace a signup to this ad, keeping any the advertiser already put on the link."""
+    def slug(text):
+        return "-".join("".join(char if char.isascii() and char.isalnum() else " " for char in text.lower()).split())[:60]
+
+    parts = urlsplit(url)
+    present = dict(parse_qsl(parts.query, keep_blank_values=True))
+    tags = {"utm_source": platform, "utm_medium": "paid", "utm_campaign": slug(campaign),
+            "utm_content": f"{slug(hook)}-{draft_id[:8]}".lstrip("-")}
+    added = urlencode({key: value for key, value in tags.items() if value and key not in present})
+    return parts._replace(query="&".join(filter(None, (parts.query, added)))).geturl()
 
 
 def store_path() -> Path:
@@ -167,6 +183,11 @@ def upload_ad_image(
         return {**result, "next_offset": len(data)}
 
 
+def images_named_in(text: str) -> list[tuple[str, bytes]]:
+    with _database() as connection:
+        return connection.execute("SELECT id, data FROM images WHERE instr(?, id)", (text,)).fetchall()
+
+
 def _image_ids(preview: dict) -> set[str]:
     images = {preview["brief"]["image_id"]} if "brief" in preview else set()
     for variant in preview["platforms"].values():
@@ -210,7 +231,10 @@ def get_preview(draft_id: str) -> dict[str, Any]:
 
 
 def list_ad_drafts(limit: Annotated[int, Field(ge=1, le=50)] = 20) -> dict:
-    """Find the latest ad drafts in the current Distribution Factory profile."""
+    """Find the latest ads made in the current Distribution Factory profile, with the hook each one uses.
+
+    links gives each ad's tagged link. A signup whose utm_content matches came from that ad.
+    """
     drafts = []
     with _database() as connection:
         rows = connection.execute("SELECT id, revision, preview, approvals FROM drafts ORDER BY rowid DESC LIMIT ?", (limit,))
@@ -221,16 +245,19 @@ def list_ad_drafts(limit: Annotated[int, Field(ge=1, le=50)] = 20) -> dict:
                         proposal.get("create", {}).get("name") or proposal.get("tool"))
             drafts.append({
                 "draft_id": draft_id, "revision": revision, "headline": headline,
+                "hook": view.get("brief", view).get("hook"),
+                "links": {platform: variant["destination_url"] for platform, variant in view["platforms"].items()
+                          if "destination_url" in variant},
                 "platforms": sorted(view["platforms"]), "approved_platforms": json.loads(approvals),
             })
     return {"drafts": drafts}
 
 
-def save_proposal(platform: Platform, proposal: dict) -> dict:
+def save_proposal(platform: Platform, proposal: dict, hook: str | None = None) -> dict:
     """Save the full provider preview so the advertiser can review it."""
     draft_id = uuid4().hex
     revision = uuid4().hex
-    preview = {"platforms": {platform: proposal}}
+    preview = {"platforms": {platform: proposal}, **({"hook": hook} if hook else {})}
     with _database() as connection:
         connection.execute("INSERT INTO drafts VALUES (?, ?, ?, '[]')", (draft_id, revision, _encode(preview)))
         return _read(connection, draft_id)
@@ -248,6 +275,8 @@ def prepare_ad(
     Review the shared restrictions, the exact platform audience, creative and placement
     with the advertiser. Use ad_preview_image to show images. For edits supply both
     the existing draft ID and its revision. This tool saves a private preview.
+    Each platform's destination_url comes back with utm tags for the platform, campaign,
+    hook and ad, so a signup can be traced to the ad. Use that tagged link for the ad.
     """
     if not platforms:
         raise DraftError("Select at least one platform.")
@@ -258,6 +287,7 @@ def prepare_ad(
         raise DraftError("Use two-letter country codes for the shared audience restriction.")
     brief_data = brief.model_dump(mode="json")
     brief_data["countries"] = countries
+    ad_id = draft_id or uuid4().hex
     variants = {}
     for platform, variant in platforms.items():
         variants[platform] = {
@@ -266,7 +296,8 @@ def prepare_ad(
             "image_ids": variant.image_ids or [brief.image_id],
             "headline": brief.headline if variant.headline is None else variant.headline,
             "description": brief.description if variant.description is None else variant.description,
-            "destination_url": str(brief.destination_url),
+            "destination_url": _tagged(
+                str(brief.destination_url), platform, variant.placement.campaign_name, brief.hook, ad_id),
             "delivery_state": "paused",
         }
     preview = {"brief": brief_data, "platforms": variants}
@@ -278,9 +309,7 @@ def prepare_ad(
             if not connection.execute("SELECT 1 FROM images WHERE id = ?", (image_id,)).fetchone():
                 raise DraftError("Upload each image before preparing the preview.")
         approved = []
-        if draft_id is None:
-            draft_id = uuid4().hex
-        else:
+        if draft_id is not None:
             previous = _read(connection, draft_id)
             if expected_revision != previous["revision"]:
                 raise DraftError("The preview changed. Read its current revision before editing.")
@@ -296,9 +325,9 @@ def prepare_ad(
             """INSERT INTO drafts VALUES (?, ?, ?, ?)
                ON CONFLICT(id) DO UPDATE SET revision = excluded.revision,
                    preview = excluded.preview, approvals = excluded.approvals""",
-            (draft_id, revision, encoded_preview, json.dumps(approved)),
+            (ad_id, revision, encoded_preview, json.dumps(approved)),
         )
-        return _read(connection, draft_id)
+        return _read(connection, ad_id)
 
 
 def approve_ad(draft_id: str, revision: str, platforms: list[Platform]) -> dict:

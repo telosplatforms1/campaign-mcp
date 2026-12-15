@@ -9,6 +9,8 @@ class SampleSummaryTests(unittest.TestCase):
     def test_sample_roi_uses_paying_customers_and_rolls_up_lifetime_profit(self):
         report = sample_ads.sample_ads_summary()
         totals = report["totals"]
+        self.assertEqual(report["objective"], "roas")
+        self.assertEqual(totals["roas"], sum(c["revenue"] for c in report["campaigns"]) / totals["spend"])
         self.assertEqual(totals["paying_customers"], 25)
         self.assertEqual(totals["estimated_lifetime_gross_profit"], 6_940)
         self.assertAlmostEqual(totals["ltv_per_paying_customer"], 277.60)

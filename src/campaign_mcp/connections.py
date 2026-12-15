@@ -8,10 +8,9 @@ import time
 from datetime import datetime, timezone
 from typing import Any
 
-from . import ads_mcp, google, linkedin, oauth, openai_ads, reddit, shared_auth
+from . import ads_mcp, google, linkedin, oauth, openai_ads, reddit, shared_auth, telos_sign_in
 
 Provider = shared_auth.Provider
-TELOS_MCP_URL = "https://api.telosplatforms.com/v1/campaign/mcp"
 EXPIRY_WARNING_SECONDS = 14 * 86400
 ADS = {"reddit": reddit, "linkedin": linkedin, "google": google, "openai": openai_ads, **ads_mcp.PLATFORMS}
 
@@ -38,32 +37,43 @@ def _steps(provider: Provider, read_only: bool) -> dict[str, str]:
         return {"status": "local_sign_in", "message": (
             f"Set {openai_ads.KEY_ENV} to an Advertiser API key in the environment that runs Distribution Factory.")}
     platform = ads_mcp.PLATFORMS[provider]
+    if platform.issuer:
+        return {"status": "local_sign_in", "message": (
+            f"Run {platform.login_command}{flag} in your terminal to sign in to {platform.name} MCP. "
+            "Distribution Factory registers a public client automatically.")}
     return {"status": "local_sign_in", "message": (
         f"Set {platform.client_id_env} from your {platform.name} app, then run "
         f"{platform.login_command}{flag} in your terminal.")}
 
 
 def connect_ad_accounts(platforms: list[Provider] | None = None, read_only: bool = False) -> dict[str, Any]:
-    """Connect Reddit, LinkedIn, Google, X, Meta and ChatGPT Ads accounts.
+    """Connect Reddit, LinkedIn, Google, X, Meta, TikTok and ChatGPT Ads accounts.
 
     With no platforms supplied, cover every supported platform. Through Telos,
-    this returns browser sign-in links: show them without opening them and call
-    complete_ad_sign_in after the user approves. A self-hosted install returns
-    the steps to sign in with the advertiser's own platform apps instead:
-    lead with those, and offer telos_option only as an optional shortcut.
+    this returns sign_in_url, one page with a step for each platform that the
+    user can skip. Put the full link in your reply without opening it, and again
+    in every later reply that still needs the sign-in, then call
+    complete_ad_sign_in when they say they are done. A self-hosted install returns
+    two ways to sign in: telos_option, or connections, the steps for the
+    advertiser's own platform apps. Ask the user to pick one, as equal choices,
+    before giving any steps, then give only the steps for their choice.
+    Call this again whenever the user asks for the sign-in link or the chat was
+    reopened: an earlier link or earlier steps in the chat may no longer work.
     Sign-in requests every permission Distribution Factory can use, including ad
     writes, LinkedIn reporting and LinkedIn Page posting; changes still need
     the advertiser's approval. Set read_only only when the user asks for
     read-only access.
     """
-    telos_url = os.getenv("CAMPAIGN_MCP_TELOS_MCP_URL", TELOS_MCP_URL)
     return {
         "connections": {provider: _steps(provider, read_only) for provider in _selected(platforms)},
-        "telos_option": {"url": telos_url, "message": (
-            f"Optional: to skip registering platform developer apps, add {telos_url} as a connector in this "
-            "client and sign in with Telos. Telos then returns browser sign-in links for each ad account and "
-            "keeps the grants on its servers. Everything else works without a Telos account, and saved audits "
-            "and designs on this machine stay here.")},
+        "telos_option": {"sign_in_url": telos_sign_in.link(read_only), "message": (
+            "Sign in through Telos: give this full link. The user opens it on this computer, approves once and "
+            + ("comes back here; then call connect_ad_accounts again with read_only for the links to each platform. " if read_only
+               else "lands on the page where they connect the ad accounts they use, then says they are done. ")
+            + "Nothing needs adding or restarting. It is free to connect, and there are no developer apps or keys "
+            "to set up, except that ChatGPT Ads needs its own API key. Telos keeps the sign-ins on its servers. From then on the ad account, "
+            "ad draft and ad creation tools here use Telos instead of platform apps on this machine, and the user approves ads in Telos, until they run "
+            "campaign-mcp logout. Saved audits, designs and boards stay on this machine.")},
     }
 
 

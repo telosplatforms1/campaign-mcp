@@ -1,6 +1,7 @@
 """Reusable local creative references for campaign agents."""
 
 import hashlib
+import json
 import sqlite3
 import subprocess
 from contextlib import contextmanager
@@ -13,6 +14,7 @@ from zipfile import BadZipFile, ZipFile
 import httpx
 from pydantic import BaseModel
 
+from .onboarding import brand_key
 from .oauth import credential_path
 from .storage import database, managed_file, sandbox_file
 
@@ -115,13 +117,6 @@ def load_landing_page_skill(reference: str = "SKILL.md") -> dict:
     return {"skill_path": str(target), "content": target.read_text(encoding="utf-8")}
 
 
-def brand_key(brand: str) -> str:
-    # The brand, often a website's domain, becomes a path component; keep it inside the local library.
-    if not brand or len(brand) > 100 or brand[0] == "." or not all(c.isascii() and (c.isalnum() or c in "-_.") for c in brand):
-        raise ValueError("Use a website domain, or a name containing letters, numbers, hyphens or underscores.")
-    return brand.lower()
-
-
 def _design_path(brand: str) -> Path:
     return credential_path("drafts").parent / "brands" / brand_key(brand) / "DESIGN.md"
 
@@ -164,11 +159,19 @@ def get_brand_design(brand: str) -> dict[str, str | bool]:
     Use the same brand identifier for all campaigns belonging to that brand.
     The exists flag refers to DESIGN.md. If example_landing_page is present,
     open that reference to confirm the page still renders. Check the project
-    and any user-supplied references for missing items. If either is still
-    missing, ask the user before creating it from their website.
+    and any user-supplied references for missing items. Inspect the public
+    site directly for missing guidance unless the user declines browsing.
+    Ask before building a new page.
     """
     path = _design_path(brand)
-    result: dict[str, str | bool] = {"brand": brand.lower(), "exists": False}
+    result: dict[str, str | bool] = {"brand": brand_key(brand), "exists": False}
+    try:
+        logo = json.loads(_read_reference(path.with_name("logo.json")))
+    except FileNotFoundError:
+        pass
+    else:
+        result["logo_source"] = logo["source"]
+        result["logo_variants"] = ", ".join(logo["variants"])
     page_path = path.with_name("example-landing-page.txt")
     try:
         example = _read_reference(page_path).strip()
@@ -229,8 +232,8 @@ def _save_reference(path: Path, content: str, replace: bool = False) -> None:
 def save_brand_design(brand: str, content: str) -> dict[str, str | bool]:
     """Save a new brand DESIGN.md from an inspected reference website.
 
-    For ad preparation, ask for permission before deriving missing guidance
-    from the advertiser's website. Inspect it at desktop and mobile sizes and
+    Derive missing guidance directly from the advertiser's public website
+    unless they decline browsing. Inspect it at desktop and mobile sizes and
     record the source URL, colors, typography, spacing, layout, components,
     interaction states and uncertainties. For imagery, record the treatment
     (light, color, medium, framing) so it can apply to any subject, such as
@@ -242,7 +245,7 @@ def save_brand_design(brand: str, content: str) -> dict[str, str | bool]:
         raise ValueError("The design document is empty.")
     path = _design_path(brand)
     _save_reference(path, content)
-    return {"brand": brand.lower(), "exists": True, "path": _reference_location(path)}
+    return {"brand": brand_key(brand), "exists": True, "path": _reference_location(path)}
 
 
 PROFILE_DOCUMENTS = ("PRODUCT.md", "COMPETITION.md", "CLIENTS.md", "BRAND.md", "HYPOTHESIS.md", "RESEARCH.md", "PROGRESS.md")
@@ -263,16 +266,23 @@ def get_brand_profile(brand: str | None = None) -> dict:
     Check it before planning a campaign so the brief starts from the saved
     audit. HYPOTHESIS.md comes from talking with the user in find_wedge, and
     PROGRESS.md from the work itself, not from the website. If another
-    document is missing, offer to audit the advertiser's marketing website and wait for agreement, then follow save_brand_profile. When you
+    document is missing, audit the known public marketing site directly unless
+    the user declines browsing. Follow save_brand_profile. When you
     audit, also check get_brand_design. If the brand has no DESIGN.md, create
     one from the same website in the same pass and save it with
-    save_brand_design; the agreement to read the site covers both.
+    save_brand_design.
     """
+    return _profile_documents(brand, include_visibility=True)
+
+
+def _profile_documents(brand, *, include_visibility):
+    from .visibility import brand_context
+
     if brand is None:
         return {"brands": [{
             "brand": name, "documents": list(profile["documents"]),
             "progress": profile["documents"].get("PROGRESS.md", {}).get("content"),
-        } for name in _saved_brands() for profile in (get_brand_profile(name),)]}
+        } for name in _saved_brands() for profile in (_profile_documents(name, include_visibility=False),)]}
     folder = _design_path(brand).parent
     documents = {}
     for name in PROFILE_DOCUMENTS:
@@ -280,7 +290,8 @@ def get_brand_profile(brand: str | None = None) -> dict:
             documents[name] = {"content": _read_reference(folder / name), "path": _reference_location(folder / name)}
         except FileNotFoundError:
             pass
-    return {"brand": brand.lower(), "documents": documents,
+    return {"brand": brand_key(brand), "documents": documents,
+            **(brand_context(brand) if include_visibility else {}),
             "missing": [name for name in PROFILE_DOCUMENTS if name not in documents]}
 
 
@@ -316,6 +327,15 @@ def save_brand_profile(
       product pages and docs index), n/a (it does not sell in that product
       area) or unknown (could not be settled). Label the brand's column as its
       own claims. List the sources under the table.
+      Keep its Ads section, which find_competitor_ads describes. When analyzing ads,
+      update it with dated model judgments, confidence, evidence, source links and
+      hook takeaways. Include creative_changes from refreshed boards with dates and
+      examples of kept, dropped and resumed ads, new variations and unknown coverage.
+      Include review_competitor_sample counts, new concepts, stop reasons and gaps by provider.
+      Weigh historical delivery spans alongside distinct variations and reuse. Identify
+      sample sightings separately. Compare impressions, longevity and frequency
+      with the advertiser’s other ads via creative.peer_comparisons, citing the
+      baseline, peer count and gaps. Mark inconclusive evidence explicitly.
     - BRAND.md: the default creative direction, from the brand's previous
       ads and its website. Read past ads through the ad platform tools
       connected in this client, or from examples the user gives. If there
@@ -337,10 +357,12 @@ def save_brand_profile(
       ideas, hooks, offers and what the pictures are about, such as the
       product, a price, people, a place or a character) and past ads (what
       ran, with results only where a platform reports them). Once
-      compare_ad_results has verdicts, add a What worked section with up to
-      three short lessons, each with its platform and numbers, from entries
-      it marks better or worse than the rest. If there are none, say there
-      is not enough data yet. Label each item stated, observed or inferred,
+      discovery_report has independently supported findings, add a What worked section with up to
+      three short lessons, each with its platform, whether its ads led to the
+      website or stayed on the platform, spend, attributed revenue and observed ROAS with the decision ID. Withdraw stale advice. Never publish hidden review_only findings. If there are none, say there is not
+      enough sales data yet. Keep early traffic guidance separate. Show verified
+      landing-page CTR with clicks that loaded the page and impressions in Past ads.
+      Label each item stated, observed or inferred,
       with its source. Do not add a theme the brand has not used. Add a
       Direction section for what the user asks for: it overrides the
       defaults, and every later update keeps it. When updating from new ads,
@@ -368,7 +390,7 @@ def save_brand_profile(
       A wedge also names its buyer, problem, offer and why they would pick it
       over the closest competitor; its ads reuse its name as their wedge in
       save_ad_results. One being tested also says where it runs, the message,
-      the number to watch, the results that prove or disprove it and the date
+      the number to watch (landing-page CTR for early traffic tests, ROAS for sales), the results that prove or disprove it and the date
       or spend to decide by. One that is settled says when, on what numbers,
       what was learned and what it changed. Besides wedges, include up to
       eight assumptions from the audit and the conversation that matter most
@@ -391,11 +413,14 @@ def save_brand_profile(
     - PROGRESS.md: a short note that lets a new chat continue, not a log.
       Start with the date and time it was last updated and the one next step.
       Then setup: what is done and what the user declined, so it is not
-      asked again. Then one section per campaign: its name, the wedge it
-      tests, its status, each choice the user agreed (tagline, platforms,
-      storyboard, picture, landing page), each approval and exactly what it
-      covered, the board ID, draft IDs, file paths and URLs, and its next
-      step. Update it with replace whenever the user makes a choice or a step
+      asked again. Then one section per campaign. When it is saved with
+      save_creative_board, give its board ID and only what the campaign does
+      not hold: the wedge it tests, the tagline, platforms or storyboard agreed before
+      there are graphics, the landing page and exactly what the user approved
+      of it, draft IDs, and the next step. Leave its name, copy, graphics,
+      status and graphic approvals out, because get_creative_board has the
+      current ones. Without a saved campaign, record those here too, with
+      file paths and exactly what each approval covered. Update it with replace whenever the user makes a choice or a step
       finishes, without announcing it. Record only what happened, and keep
       facts about the brand in the other documents. Shorten a finished
       campaign to one line with its result. It needs no Sources or
@@ -413,15 +438,15 @@ def save_brand_profile(
         raise ValueError(f"{document} is empty.")
     path = _design_path(brand).with_name(document)
     _save_reference(path, content, replace)
-    return {"brand": brand.lower(), "document": document, "path": _reference_location(path)}
+    return {"brand": brand_key(brand), "document": document, "path": _reference_location(path)}
 
 
 def save_example_landing_page(brand: str, reference: str) -> dict[str, str]:
     """Save a verified example landing page for reuse in future campaigns.
 
     Provide the URL or absolute local path of a page you have opened and
-    verified. For ad preparation, create a missing example from the
-    advertiser's website only after they agree. An existing saved reference
+    verified. Read existing public pages directly. Ask before building a
+    new example page. An existing saved reference
     can be edited explicitly if the user requests a change.
     """
     reference = reference.strip()
@@ -429,4 +454,4 @@ def save_example_landing_page(brand: str, reference: str) -> dict[str, str]:
         raise ValueError("Provide a landing page URL or absolute local path.")
     path = _design_path(brand).with_name("example-landing-page.txt")
     _save_reference(path, reference + "\n")
-    return {"brand": brand.lower(), "example_landing_page": reference, "path": _reference_location(path)}
+    return {"brand": brand_key(brand), "example_landing_page": reference, "path": _reference_location(path)}

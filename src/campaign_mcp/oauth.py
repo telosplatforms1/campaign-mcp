@@ -27,6 +27,7 @@ class Grant:
     expires_at: float
     scopes: tuple[str, ...] = ()
     refresh_token: str | None = field(default=None, repr=False)
+    allow_write: bool = False
 
 
 def credential_path(provider: str) -> Path:
@@ -59,7 +60,7 @@ def save_private_json(path: Path, values: dict) -> None:
 def save_grant(provider: str, grant: Grant) -> None:
     save_private_json(credential_path(provider), {
         "access_token": grant.access_token, "expires_at": grant.expires_at, "scopes": grant.scopes,
-        "refresh_token": grant.refresh_token,
+        "refresh_token": grant.refresh_token, "allow_write": grant.allow_write,
     })
 
 
@@ -80,7 +81,7 @@ def _read_grant(provider: str, login_command: str) -> Grant:
             raise ValueError
         grant = Grant(
             stored["access_token"], float(stored["expires_at"]), tuple(scopes),
-            stored.get("refresh_token"),
+            stored.get("refresh_token"), stored.get("allow_write") is True,
         )
         if not isinstance(grant.access_token, str) or not grant.access_token or not math.isfinite(grant.expires_at):
             raise ValueError

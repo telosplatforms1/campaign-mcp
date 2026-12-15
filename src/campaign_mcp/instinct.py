@@ -11,8 +11,6 @@ from urllib.parse import urlsplit
 
 import anyio
 import httpx
-from mcp import ClientSession
-from mcp.client.streamable_http import streamable_http_client
 from mcp.server import Server
 from mcp.server.stdio import stdio_server
 from pydantic import ValidationError
@@ -21,6 +19,7 @@ from .local_research import EASTERN
 from .research_batch import TOOL, ResearchBatch, ResearchResult
 from .research_sources import CampaignResearchError
 from .storage import database, sandbox_file
+from .telos_sign_in import mcp_session
 
 CRON_NAME = "Campaign scheduled research"
 
@@ -97,13 +96,8 @@ async def _fetch(batch: ResearchBatch) -> dict:
 async def gateway_session():
     endpoint, token = _research_connection()
     try:
-        async with httpx.AsyncClient(
-            headers={"Authorization": f"Bearer {token}"}, timeout=httpx.Timeout(240, connect=8), trust_env=False,
-        ) as client:
-            async with streamable_http_client(endpoint, http_client=client) as (reader, writer, _):
-                async with ClientSession(reader, writer) as session:
-                    await session.initialize()
-                    yield session
+        async with mcp_session(endpoint, token) as session:
+            yield session
     except (httpx.HTTPError, ExceptionGroup):
         raise CampaignResearchError("Telos Campaign is unavailable. Check the sandbox connection.") from None
 

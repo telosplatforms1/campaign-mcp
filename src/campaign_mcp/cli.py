@@ -10,21 +10,104 @@ from typing import get_args
 import anyio
 from mcp.server.fastmcp import FastMCP
 
-from .catalog import AD_CREATIVE_CHECK, CREATIVE_DIRECTION, EXISTING_CONNECTORS, KEEP_HYPOTHESES_CURRENT, LANDING_PAGE_GUIDANCE, REPLY_STYLE, campaign, find_wedge, get_started, register_tools
-from . import ads_mcp, board_server, boards, drafts, instinct, linkedin, local_research, oauth, openai_ads, reddit, research, summary
+from . import visibility
 
-server = FastMCP(
+from . import competitor_tracking, history_sources, sales_sources
+
+from .catalog import AD_ACCOUNT_TOOLS, AD_CREATIVE_CHECK, CONNECTION_META, CREATIVE_DIRECTION, EXISTING_CONNECTORS, KEEP_HYPOTHESES_CURRENT, LANDING_PAGE_GUIDANCE, PAID_ADS, REPLY_STYLE, ROAS_POLICY, campaign, find_wedge, get_started, register_tools
+from . import ads_mcp, board_server, boards, drafts, instinct, linkedin, local_research, oauth, openai_ads, reddit, research, summary, telos_sign_in
+
+
+class LocalServer(FastMCP):
+    async def list_tools(self):
+        tools = await super().list_tools()
+        if not (grant := telos_sign_in.grant()):
+            return tools
+        # A signed-in client delegates connections to Telos, which can offer
+        # platforms beyond the ones supported by local developer apps.
+        hosted = {}
+        try:
+            with anyio.fail_after(8):
+                async with telos_sign_in.mcp_session(telos_sign_in.mcp_url(), grant.access_token) as remote:
+                    cursor = None
+                    while True:
+                        page = await remote.list_tools(cursor=cursor)
+                        hosted.update({t.name: t for t in page.tools if (t.meta or {}).get(CONNECTION_META)})
+                        cursor = page.nextCursor
+                        if not cursor:
+                            break
+        except (TimeoutError, ExceptionGroup):
+            return tools
+        for tool in tools:
+            if (tool.meta or {}).get(CONNECTION_META) and tool.name in hosted:
+                tool.inputSchema = hosted[tool.name].inputSchema
+                tool.description = hosted[tool.name].description
+        return tools
+
+    async def call_tool(self, name, arguments):
+        result = await self._dispatch(name, arguments)
+        if name == "find_competitor_ads" and not result.isError:
+            from . import library_browser
+            return await library_browser.complete(result, arguments["name"], arguments["website"])
+        # Enrich locally after provider delegation, never in the hosted process or saved history.
+        if name in history_sources.HISTORY_TOOLS or name in sales_sources.REPORTS:
+            return await sales_sources.enrich(self.get_context(), name, result)
+        return result
+
+    async def _dispatch(self, name, arguments):
+        if name == "find_competitor_ads" and (grant := telos_sign_in.grant()):
+            if {"campaign:research", "campaign:read"} <= set(grant.scopes):
+                # The hosted worker may have supplemental research credentials.
+                try:
+                    async with telos_sign_in.mcp_session(telos_sign_in.mcp_url(), grant.access_token) as remote:
+                        result = await remote.call_tool(name, arguments)
+                    if not result.isError:
+                        from .competitor_ads import complete_hosted_lookup
+                        return await complete_hosted_lookup(result, arguments["name"], arguments["website"])
+                except (TimeoutError, ExceptionGroup):
+                    pass
+            # Missing scopes or a failed lookup must never select a local account.
+            from .credential_context import use_grants
+            with use_grants({}):
+                return await super().call_tool(name, arguments)
+        if name in AD_ACCOUNT_TOOLS and name not in {tool.name for tool in await super().list_tools()}:
+            raise ValueError("This ad tool is unavailable.")
+        if name in AD_ACCOUNT_TOOLS and (grant := telos_sign_in.grant()):
+            needs_write = name == "connect_ad_accounts" and not arguments.get("read_only")
+            if not needs_write or telos_sign_in.WRITE_SCOPE in grant.scopes:
+                result = await telos_sign_in.call_tool(grant, name, arguments)
+                if name in history_sources.HISTORY_TOOLS and history_sources.payload(result).get("error_code") == "unknown_tool":
+                    # Older Telos deployments expose the component reports only.
+                    async with telos_sign_in.mcp_session(telos_sign_in.mcp_url(), grant.access_token) as remote:
+                        with history_sources.hosted_reports(remote):
+                            return await super().call_tool(name, arguments)
+                return result
+        return await super().call_tool(name, arguments)
+
+
+server = LocalServer(
     "Distribution Factory",
     instructions=(
-        f"{REPLY_STYLE} "
+        f"{REPLY_STYLE} {PAID_ADS}{ROAS_POLICY} "
+        f"{visibility.CONTENT} For AEO/GEO call distribution_setup and answer_visibility_report. "
+        "For backlinks and HARO use distribution_setup. The user receives and submits through their own "
+        "HARO account. Never route HARO through ad sign-in. "
         "When the user starts or comes back to Distribution Factory, call get_started before asking them anything and follow it: "
-        "it continues their saved work, or audits a new user's website. They connect ad accounts with their "
-        f"own platform apps; mention Telos only as an optional shortcut. {EXISTING_CONNECTORS} "
+        "it continues their saved work, or audits a new user's website. They connect ad accounts through "
+        f"Telos or locally with their own platform apps; let them choose. {EXISTING_CONNECTORS} "
         "Use the same audit when the user asks to audit their website, product or competitors. "
+        "During competitor analysis, follow find_competitor_ads sampling instructions and call "
+        "review_competitor_sample per provider before saving. Assess every verified ad using current evidence and saved history. "
+        "Compare impressions, longevity and frequency via creative.peer_comparisons against the advertiser's other ads. "
+        "Weigh creative.durations with variations and reuse, keeping capture windows separate from provider delivery. "
+        "Save the verdict, confidence, reason and hook takeaway in each item’s assessment. "
+        "For competitor ads, read browser_checks. Use the harness's native browser (Codex in-app browser) "
+        "for the Meta advertiser search. Complete remaining open_in_browser searches in an interactive browser "
+        "where permitted. A web search or page fetch cannot verify an ad. Report specific blockers and user_opens links. "
         "When the user wants to work out, change or review who to win first, or what is assumed, proven or disproven, call the find_wedge tool and follow it. "
         f"{KEEP_HYPOTHESES_CURRENT} "
-        "When the user asks to start or create a campaign, call the campaign tool and follow its workflow in order. "
-        "When someone asks to log in, use connect_ad_accounts to get sign-in links. "
+        "For marketing or campaign requests, first call get_started with any supplied website before asking questions. Follow the returned first step. Use campaign after the audit. "
+        "When someone asks to log in, use connect_ad_accounts to get the sign-in link or steps. "
         "Show the links, let the user authorize each account, then call complete_ad_sign_in. "
         "For ChatGPT Ads, use openai_ads_auth_status to verify the Advertiser API key. "
         "Never ask a user to paste app secrets or OAuth tokens in chat. "
@@ -33,7 +116,7 @@ server = FastMCP(
         "After an ad account is connected, and before reporting CPA or ROAS, use check_conversion_tracking and name "
         "what is missing. "
         "When the user asks for sample or test ads data, use sample_ads_summary. In a sample budget recommendation, "
-        "compare cost per qualified signup, paying-customer acquisition cost, and projected ad ROI by campaign. "
+        "optimize only for ROAS by campaign. Keep cost per qualified signup, acquisition cost and projected ROI as context. "
         "Report branded search separately and account for the full budget. Describe LTV-based ROI as projected "
         "and the sample figures as synthetic. "
         f"{AD_CREATIVE_CHECK} {CREATIVE_DIRECTION} This applies when using connected platform tools or Ads Manager. "
@@ -41,7 +124,7 @@ server = FastMCP(
         "and use reddit_ads_create_paused_copy only when the user has approved that copy. "
         "For a shared ad upload, use prepare_ad to save the proposed paused ads. "
         "Use the host's available tools to prepare proposed image and headline variations. "
-        "When the user wants to see how graphics or copy would look on a platform, save a creative board with "
+        "When the user wants to see how graphics or copy would look on a platform, save them in a campaign with "
         "save_creative_board and give the link from open_creative_board, then call wait_for_board_review. "
         "Show the advertiser the preview, including the image variations from ad_preview_image. "
         "Keep shared restrictions such as countries on every platform. "
@@ -71,19 +154,43 @@ server = FastMCP(
 )
 
 
-server.prompt(title="Get started")(get_started)
-server.prompt(title="Find a wedge")(find_wedge)
-server.prompt(title="Start a campaign")(campaign)
-register_tools(server)
+def register_interface(target):
+    target.prompt(title="Get started")(get_started)
+    target.prompt(title="Find a wedge")(find_wedge)
+    target.prompt(title="Start a campaign")(campaign)
+    register_tools(target)
+
+
+register_interface(server)
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(prog="campaign-mcp")
     commands = parser.add_subparsers(dest="command", required=True)
+    audit = commands.add_parser("visibility", help="Offline AEO/GEO checks and research")
+    audit.add_argument("website", help="Brand domain or URL")
+    audit.add_argument("action", choices=["setup", "audit", "import", "report", "briefs", "prompts", "probe", "browser", "worksheet", "collect", "review", "queue"])
+    audit.add_argument("--config", help="Trusted local collector JSON file")
+    audit.add_argument("--every-minutes", type=int, help="Repeat unattended collect runs at this interval")
+    audit.add_argument("--resume", action="store_true", help="Resume one paused engine after resolving the problem")
+    audit.add_argument("--guided", action="store_true", help="Offer interactive review after collection")
+    audit.add_argument("--engine", help="Browser observation label, including market if needed")
+    target = audit.add_mutually_exclusive_group()
+    target.add_argument("--url", help="HTTPS homepage for manual observations")
+    target.add_argument("--local-page", help="Controlled loopback page for local automation")
+    audit.add_argument("--locale", help="Browser locale, e.g. en-CA")
+    audit.add_argument("--timezone", help="Browser timezone, e.g. America/Toronto")
+    audit.add_argument("--executable-path", help="Optional Chromium executable")
+    audit.add_argument("--model", help="Local model for probe only")
+    audit.add_argument("--port", type=int, default=8080, help="Loopback chat-completions port")
+    audit.add_argument("--limit", type=int, default=5, help="Maximum questions per browser run or probe")
+    audit.add_argument("--days", type=int, default=30)
+    audit.add_argument("--origin", choices=["observed", "local"], default="observed")
     sign_in = commands.add_parser("login", help="Connect an ads account in the system browser")
     sign_in.add_argument("--client-id")
     sign_in.add_argument("--read-only", action="store_true",
                          help="Request only read access instead of every permission Distribution Factory uses")
+    commands.add_parser("logout", help="Stop using Telos for ad accounts on this machine")
     status = commands.add_parser("status", help="Check ads account access")
     oauth_providers = {"linkedin": linkedin, "reddit": reddit, **ads_mcp.PLATFORMS}
     sign_in.add_argument("--provider", choices=tuple(oauth_providers), default="linkedin")
@@ -96,6 +203,8 @@ def main() -> None:
     summary_parser.add_argument("--start-date")
     summary_parser.add_argument("--end-date")
     summary_parser.add_argument("--platform", action="append", choices=get_args(summary.ReportingProvider))
+    commands.add_parser("competitor-due", help="Refresh due competitor ads once")
+    commands.add_parser("competitor-worker", help="Watch saved competitor boards for weekly updates")
     commands.add_parser("research-worker", help="Run the local campaign research scheduler")
     research_now = commands.add_parser("research-now", help="Search the saved local topics now")
     research_now.add_argument("--topic", help="Search only this saved topic")
@@ -103,25 +212,47 @@ def main() -> None:
     commands.add_parser("instinct-research-due", help="Run due research through the Telos gateway")
     import_image = commands.add_parser("import-ad-image", help="Import a local PNG or JPEG into an ad preview")
     import_image.add_argument("path", type=Path)
-    import_video = commands.add_parser("import-ad-video", help="Import a local MP4, MOV or WebM video for a creative board")
+    import_video = commands.add_parser("import-ad-video", help="Import a local MP4, MOV or WebM video for a campaign")
     import_video.add_argument("path", type=Path)
-    board = commands.add_parser("board", help="Open a creative board in the browser")
-    board.add_argument("board_id", nargs="?", help="Show this board instead of the list")
+    board = commands.add_parser("board", help="Open your campaigns in the browser")
+    board.add_argument("board_id", nargs="?", help="Show this campaign instead of the list")
     approve = commands.add_parser("approve-ad", help="Review and approve a revision for paused ad creation")
     approve.add_argument("draft_id")
     approve.add_argument("revision")
     approve.add_argument("platforms", nargs="+", choices=get_args(drafts.Platform))
     args = parser.parse_args()
+    if args.command == "visibility":
+        try:
+            if args.every_minutes is not None:
+                from .collectors import watch
+                watch(args)
+            else:
+                print(visibility.command(args, sys.stdin))
+        except (ValueError, TypeError) as exc:
+            audit.error(str(exc))
+        return
 
+    if args.command in {"serve", "board", "research-worker"}:
+        competitor_tracking.start()
+    if args.command == "competitor-due":
+        print(json.dumps(anyio.run(competitor_tracking.due)))
+        return
+    if args.command == "competitor-worker":
+        competitor_tracking.worker()
+        return
     if args.command == "serve":
         server.run()
         return
 
     if args.command == "board":
         page = board_server.BoardServer()
-        print(f"Creative board: {page.link(args.board_id)}\nPress Ctrl+C to stop.", flush=True)
+        print(f"Campaigns: {page.link(args.board_id)}\nPress Ctrl+C to stop.", flush=True)
         webbrowser.open(page.link(args.board_id))
         page.run()
+        return
+
+    if args.command == "logout":
+        print("Signed out of Telos on this machine." if telos_sign_in.sign_out() else "Not signed in to Telos on this machine.")
         return
 
     if args.command == "serve-instinct":

@@ -12,6 +12,7 @@ from mcp import types
 
 from campaign_mcp import ad_creation, ads_mcp, connections, drafts, oauth
 
+TIKTOK = ads_mcp.PLATFORMS["tiktok"]
 X = ads_mcp.PLATFORMS["x"]
 META = ads_mcp.PLATFORMS["meta"]
 SERVER = {
@@ -24,6 +25,29 @@ class SignInTests(unittest.TestCase):
     def setUp(self):
         home = self.enterContext(tempfile.TemporaryDirectory())
         self.enterContext(patch.dict(os.environ, {"XDG_CONFIG_HOME": home}, clear=True))
+
+    def test_tiktok_registers_once_and_uses_pkce_without_app_secret(self):
+        callback = "http://127.0.0.1:8765/tiktok/callback"
+        grant = oauth.Grant("example", time() + 300, TIKTOK.read_scopes, "refresh")
+        server = {**SERVER, "registration_endpoint": "https://example.com/register"}
+        with (patch.object(TIKTOK, "authorization_server", return_value=server),
+              patch.object(ads_mcp.httpx, "post") as register,
+              patch.object(oauth, "await_authorization", return_value=("code", callback)) as consent,
+              patch.object(oauth, "exchange_code", return_value=grant) as exchange,
+              patch.object(TIKTOK, "discover_tools", return_value=["example"])):
+            register.return_value.json.return_value = {"client_id": "registered", "redirect_uris": [callback],
+                                                       "token_endpoint_auth_method": "none"}
+            for write in (False, True):
+                self.assertEqual(TIKTOK.login(write=write)["status"], "connected")
+                self.assertEqual(TIKTOK._grant().allow_write, write)
+            register.assert_called_once()
+            self.assertEqual(register.call_args.kwargs["json"]["redirect_uris"], [callback])
+            fields = exchange.call_args.args[1]
+            self.assertEqual(fields["client_id"], "registered")
+            self.assertNotIn("client_secret", fields)
+            self.assertEqual(consent.call_args.args[1]["scope"], "mcp:tt4b")
+            self.assertEqual(consent.call_args.args[1]["code_challenge"], oauth.pkce_challenge(fields["code_verifier"]))
+            self.assertTrue(TIKTOK.refresh(TIKTOK._grant()).allow_write)
 
     def test_x_needs_the_advertisers_own_app(self):
         with patch.object(X, "authorization_server") as discovery, self.assertRaises(oauth.SignInError) as error:
@@ -132,10 +156,24 @@ class PlatformToolTests(unittest.TestCase):
                     platform.call_tool("create_campaign", {})
                 self.assertEqual(self.session.calls, [("list_campaigns", {"account_id": "a"})])
 
+    def test_tiktok_read_only_cannot_execute_even_an_approved_change(self):
+        self.connect(TIKTOK)
+        draft = TIKTOK.prepare_action("create_campaign", {"status": "PAUSED"})
+        ident, revision = draft["draft_id"], draft["revision"]
+        drafts.approve_ad(ident, revision, ["tiktok"])
+        with self.assertRaises(ads_mcp.AdsMCPError):
+            ad_creation.create_approved_ad(ident, revision, "tiktok")
+        self.assertEqual(self.session.calls, [])
+        oauth.save_grant("tiktok", oauth.Grant("token", time() + 600, TIKTOK.write_scopes, allow_write=True))
+        ad_creation.create_approved_ad(ident, revision, "tiktok")
+        with self.assertRaises(drafts.DraftError):
+            ad_creation.create_approved_ad(ident, revision, "tiktok")
+        self.assertEqual(self.session.calls, [("create_campaign", {"status": "PAUSED"})])
+
     def test_an_approved_change_runs_once_with_the_saved_arguments(self):
         self.connect(META)
         arguments = {"account_id": "a", "name": "Launch", "status": "PAUSED"}
-        draft = META.prepare_action("create_campaign", arguments)
+        draft = META.prepare_action("create_campaign", arguments, "proof")
         self.assertEqual(self.session.calls, [])
         with self.assertRaises(ads_mcp.AdsMCPError):
             META.prepare_action("list_campaigns", {})
@@ -149,4 +187,5 @@ class PlatformToolTests(unittest.TestCase):
         self.assertEqual(self.session.calls, [("create_campaign", arguments)])
         with self.assertRaises(drafts.DraftError):
             ad_creation.create_approved_ad(draft["draft_id"], draft["revision"], "meta")
-        self.assertEqual(drafts.list_ad_drafts()["drafts"][0]["headline"], "create_campaign")
+        listed = drafts.list_ad_drafts()["drafts"][0]
+        self.assertEqual((listed["headline"], listed["hook"]), ("create_campaign", "proof"))

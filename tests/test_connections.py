@@ -15,17 +15,18 @@ class SelfHostedSignInTests(unittest.TestCase):
 
     def test_every_platform_gets_own_app_steps_or_the_hosted_route(self):
         links = connections.connect_ad_accounts()["connections"]
-        self.assertEqual(set(links), {"google", "reddit", "linkedin", "x", "meta", "openai"})
+        self.assertEqual(set(links), {"google", "reddit", "linkedin", "x", "meta", "openai", "tiktok"})
         self.assertIn("login --provider reddit in your terminal", links["reddit"]["message"])
         self.assertIn("LINKEDIN_CLIENT_ID", links["linkedin"]["message"])
         read_only = connections.connect_ad_accounts(["linkedin"], read_only=True)
         self.assertIn("login --provider linkedin --read-only", read_only["connections"]["linkedin"]["message"])
+        self.assertIn("login --provider tiktok", links["tiktok"]["message"])
         self.assertIn("META_ADS_CLIENT_ID", links["meta"]["message"])
         self.assertNotIn("http", json.dumps(links))
-        self.assertEqual(read_only["telos_option"]["url"], connections.TELOS_MCP_URL)
-        self.assertTrue(read_only["telos_option"]["message"].startswith("Optional:"))
-        with patch.dict(os.environ, {"CAMPAIGN_MCP_TELOS_MCP_URL": "https://staging.example/mcp"}):
-            self.assertIn("https://staging.example/mcp", connections.connect_ad_accounts()["telos_option"]["message"])
+        self.assertTrue(read_only["telos_option"]["sign_in_url"].endswith("/read-only"))
+        option = connections.connect_ad_accounts()["telos_option"]
+        self.assertRegex(option["sign_in_url"], r"^http://127\.0\.0\.1:\d+/sign-in$")
+        self.assertEqual(option, connections.connect_ad_accounts()["telos_option"])
 
     def test_saved_sign_ins_are_listed_and_disconnected(self):
         oauth.save_private_json(oauth.credential_path("reddit"), {

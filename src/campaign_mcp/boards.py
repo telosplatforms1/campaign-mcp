@@ -1,4 +1,4 @@
-"""Creative boards: campaign graphics shown in each platform's placement for review."""
+"""Campaigns: each one's graphics and copy, shown in each platform's placement for review."""
 
 import asyncio
 import hashlib
@@ -9,15 +9,17 @@ import sqlite3
 import tempfile
 import time
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from functools import cache
 from importlib.resources import files
 from pathlib import Path
 from typing import Any, Literal
 from uuid import uuid4
 
+import httpx
 from pydantic import BaseModel, Field
 
-from . import drafts
+from . import competitor_signals, creative_history, drafts
 from .drafts import DraftError
 
 MAX_VIDEO_BYTES = 200 * 1024 * 1024
@@ -32,24 +34,35 @@ Decision = Literal["approved", "changes_requested", "skipped", "proposed"]
 
 
 class BoardChanged(DraftError):
-    """The board has a newer revision than the one being edited."""
+    """The campaign has a newer revision than the one being edited."""
 
 
 class BoardItem(BaseModel):
     id: str | None = Field(default=None, description="Keep the ID from get_creative_board when revising an item. Omit it for a new item.")
     placement: str = Field(description="A placement key from list_placements.")
-    media_ids: list[str] = Field(default_factory=list, description="Image or video IDs in display order. Slides use several.")
+    media_ids: list[str] = Field(default_factory=list, description="Image or video IDs in display order. Slides use several. For an ad that already ran, the https link an ad platform gave for its picture or video also works and is saved as a copy.")
+    hook: str = Field(description=drafts.HOOK)
     text: BoardText = Field(default_factory=dict, description="Text for this item only, by the placement's field names. Omit a field to use the board's text.")
+    result: str = Field(default="", description="Only for an ad that already ran: its campaign, dates and numbers in one line. The page then shows the ad with this line, read only, with nothing to approve.")
+    library_id: str = Field(default="", max_length=130, description="Stable provider ad ID, required for Apple and Bing. Other IDs can be read from individual library URLs.")
+    x_user_id: str = Field(default="", pattern=r"^[0-9]{0,24}$", description="Verified numeric advertiser ID for X EU repository exports.")
+    market: str = Field(default="", pattern=r"^([A-Z]{2})?$", description="Two-letter market for this ad, when known.")
+    creative_family: str = Field(default="", max_length=150, description="Competitor only. Reuse a stable, specific concept label across variants of the same pitch. Defaults to the hook. Keep distinct offers separate.")
+    assessment: competitor_signals.Assessment | None = Field(default=None, description="Your fresh judgment for this competitor ad. Omit for unrelated edits.")
+    signals: list[competitor_signals.Evidence] = Field(default_factory=list, max_length=12, description="New dated observations only. Copy verified provider signals. Omit when revising without new evidence.")
+    source_url: str = Field(default="", description="Only for a competitor's ad: its https link in the platform's public ad library.")
 
 
 class Board(BaseModel):
     brand: str = Field(description="Name shown as the account on every mockup.")
-    name: str = Field(description="Campaign name.")
-    destination_url: str
+    name: str = Field(description="Campaign name. Choose one yourself: two to five words on who it is for or what it offers. The user can rename it on the page, so when revising keep the name get_creative_board returns.")
+    competitor_domain: str = Field(default="", max_length=253, description="Verified public domain for weekly Meta and Reddit lookups, without scheme or path.")
+    competitor_of: str = Field(default="", description="Only for ads a competitor ran: the user's own brand. The brand and name are then the competitor's, and every item is shown read only under Competitor ads.")
+    destination_url: str = Field(default="", description="Where the ads lead. Leave it out until it is known.")
     handle: str = ""
     avatar_id: str | None = Field(default=None, description="Image ID of the logo or profile picture.")
     text: BoardText = Field(default_factory=dict, description="Text shared by every placement, by field name from list_placements.")
-    items: list[BoardItem] = Field(min_length=1)
+    items: list[BoardItem] = Field(default_factory=list)
 
 
 @cache
@@ -58,7 +71,7 @@ def _placements() -> dict[str, dict]:
 
 
 def list_placements() -> dict[str, Any]:
-    """List every placement a creative board can show, with the platform's published limits.
+    """List every placement a campaign can show, with the platform's published limits.
 
     Use it before making graphics or writing copy. For each text field, show is how many
     characters stay visible before the platform cuts the text off, and max is the platform's
@@ -73,6 +86,7 @@ def list_placements() -> dict[str, Any]:
 def _database():
     with drafts._database() as connection:
         connection.execute("CREATE TABLE IF NOT EXISTS boards (id TEXT PRIMARY KEY, revision TEXT NOT NULL, board TEXT NOT NULL)")
+        competitor_signals.setup(connection)
         yield connection
 
 
@@ -132,6 +146,23 @@ def import_media(path: Path) -> dict[str, str]:
         raise DraftError("Could not open the selected file.") from None
 
 
+def _copy_media(url: str) -> str:
+    """Save a copy of the picture or video an ad platform links to."""
+    try:
+        with incoming_media() as (file, path), httpx.stream("GET", url, timeout=30) as response:
+            response.raise_for_status()
+            size = 0
+            for chunk in response.iter_bytes():
+                size += len(chunk)
+                if size > MAX_VIDEO_BYTES:
+                    raise DraftError("Use a file of 200 MiB or smaller.")
+                file.write(chunk)
+            file.flush()
+            return keep_media(path)["media_id"]
+    except (httpx.HTTPError, httpx.InvalidURL, DraftError) as error:
+        raise DraftError(f"Could not copy {url}: {error} Leave it out to show the ad without its picture.") from None
+
+
 def _find_media(connection: sqlite3.Connection, media_id: str) -> dict[str, Any] | None:
     if row := connection.execute("SELECT format FROM images WHERE id = ?", (media_id,)).fetchone():
         return {"type": "image", "format": row[0]}
@@ -159,7 +190,7 @@ def _shown(board: dict, item: dict) -> list:
     text = {**board["text"], **item["text"]}
     fields = _placements()[item["placement"]]["text"]
     return [item["placement"], item["media_ids"], {field: text[field] for field in fields if field in text},
-            board["brand"], board["handle"], board["avatar_id"], board["destination_url"]]
+            board["brand"], board["handle"], board["avatar_id"], board["destination_url"], item.get("result", "")]
 
 
 def _media_ids(board: dict) -> list[str]:
@@ -170,16 +201,27 @@ def _media_ids(board: dict) -> list[str]:
 def _read(connection: sqlite3.Connection, board_id: str) -> dict[str, Any]:
     row = connection.execute("SELECT revision, board FROM boards WHERE id = ?", (board_id,)).fetchone()
     if row is None:
-        raise DraftError("Creative board not found.")
+        raise DraftError("Campaign not found.")
     board = json.loads(row[1])
-    return {"board_id": board_id, "revision": row[0], "board": board,
+    extra = {}
+    if board.get("competitor_of"):
+        extra = {"performance": competitor_signals.report(connection, board_id, board),
+                 "auction_context": competitor_signals.auction_history(connection, board_id, board)}
+        extra["creative_changes"] = creative_history.summary(extra["performance"])
+        pending = [key for key, signal in extra["performance"].items()
+                   if not signal.get("assessment") or signal["assessment"]["needs_review"]]
+        if pending:
+            extra["assessment_needed"] = pending
+    return {"board_id": board_id, "revision": row[0], "board": board, **extra,
             "media": {media_id: _find_media(connection, media_id) for media_id in _media_ids(board)}}
 
 
 def _write(connection: sqlite3.Connection, board_id: str, board: dict) -> dict[str, Any]:
     for media_id in _media_ids(board):
         if _find_media(connection, media_id) is None:
-            raise DraftError(f"Import the image or video before adding it to the board: {media_id}")
+            raise DraftError(f"Import the image or video before adding it to the campaign: {media_id}")
+    competitor_signals.save(connection, board_id, board)
+    board["updated_at"] = datetime.now(UTC).isoformat(timespec="seconds")
     connection.execute(
         "INSERT INTO boards VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET revision = excluded.revision, board = excluded.board",
         (board_id, uuid4().hex, json.dumps(board, ensure_ascii=False)),
@@ -191,64 +233,149 @@ def _current(connection: sqlite3.Connection, board_id: str, expected_revision: s
     connection.execute("BEGIN IMMEDIATE")
     current = _read(connection, board_id)
     if current["revision"] != expected_revision:
-        raise BoardChanged("The board changed. Read its current revision before editing.")
+        raise BoardChanged("The campaign changed. Read its current revision before editing.")
     return current["board"]
 
 
 def save_creative_board(board: Board, board_id: str | None = None, expected_revision: str | None = None) -> dict[str, Any]:
-    """Save the campaign's graphics and copy as a board that shows each one in its placement.
+    """Save a campaign: its name, graphics and copy, with each graphic shown in its placement.
+
+    Create the campaign as soon as its topic is known, with a name and no items, so it appears
+    in the user's list of campaigns. That needs no creative references. Keep one board ID for
+    the whole campaign and add to it. Save the first picture here too, and give the link from
+    open_creative_board instead of opening or showing only the file.
 
     Import images with upload_ad_image or campaign-mcp import-ad-image, and videos with
-    campaign-mcp import-ad-video. The same image ID works in prepare_ad. To revise a board,
+    campaign-mcp import-ad-video. The same image ID works in prepare_ad. To revise a campaign,
     supply its ID, its current revision and the item IDs from get_creative_board. Items the
     change leaves as shown keep the user's decision; changed items return to proposed.
     Include only the platforms and formats the user plans to launch. A skipped item stays
     skipped, even when left out here, until the user adds it back on the page.
     Approving an item approves the creative only. It never creates an ad.
+
+    To show ads that already ran, save them as a campaign of their own and give each item its
+    result. Use the words and pictures that ran, unchanged. These need no creative references
+    and no review, so do not call wait_for_board_review. The same goes for a competitor's ads,
+    saved on one board per competitor with competitor_of and competitor_domain. Preserve
+    library_id, source_url and market. Copy the verified signals list from each lookup.
+    For every competitor ad you analyze, include your assessment alongside its signals.
+    Existing assessments are in performance[item_id].assessment. Reassess from current
+    observations. Omit assessment on unrelated edits to preserve its original date.
+    For competitor discovery, pass verified batches through review_competitor_sample before saving.
+    Save new creative variations with the same creative_family and distinct verified library IDs.
+    Existing competitor ads omitted from a refresh are retained. Missing results never mean dropped.
+    Review creative_changes and performance[item_id].creative after saving.
+    Weekly monitoring tracks saved competitor items. For new observations on an existing
+    board use record_competitor_signals. Exclude competitor evidence from sales decisions.
     """
     if (board_id is None) != (expected_revision is None):
-        raise DraftError("Supply both the board ID and expected revision when editing a board.")
+        raise DraftError("Supply both the board ID and expected revision when editing a campaign.")
     proposed = board.model_dump(mode="json")
     if unknown := {item["placement"] for item in proposed["items"]} - _placements().keys():
         raise DraftError(f"Use placement keys from list_placements. Unknown: {', '.join(sorted(unknown))}")
+    for item in proposed["items"]:
+        item["media_ids"] = [_copy_media(media) if media.startswith("https://") else media for media in item["media_ids"]]
     with _database() as connection:
         previous, earlier = {}, None
         if board_id is not None:
             earlier = _current(connection, board_id, expected_revision)
             previous = {item["id"]: item for item in earlier["items"]}
-        for item in proposed["items"]:
+            if earlier.get("competitor_of") and "competitor_domain" not in board.model_fields_set:
+                proposed["competitor_domain"] = earlier.get("competitor_domain", "")
+        refreshing = bool(earlier and proposed["competitor_of"] and all(
+            proposed[k] == earlier.get(k) for k in ("competitor_of", "brand")
+        ))
+        # Retain ads omitted by a partial search, matching repeated library IDs.
+        known = {}
+        if refreshing:
+            for old in previous.values():
+                identity, _, key = competitor_signals.identify(earlier, old)
+                if key:
+                    known[identity] = old["id"]
+        for original, item in zip(board.items, proposed["items"]):
+            if refreshing and not item["id"]:
+                identity, _, _ = competitor_signals.identify(proposed, item)
+                item["id"] = known.get(identity)
             before = previous.pop(item["id"], None)
             if before is None:
                 item["id"] = uuid4().hex[:12]
-            if before and (before["status"] == "skipped" or _shown(earlier, before) == _shown(proposed, item)):
+            if proposed["competitor_of"]:
+                if before and before.get("source_url") == item.get("source_url") and before["placement"] == item["placement"]:
+                    for field in ("market", "library_id", "x_user_id"):
+                        if field not in original.model_fields_set:
+                            item[field] = before.get(field, "")
+                if before and refreshing and competitor_signals.identify(earlier, before)[0] == competitor_signals.identify(proposed, item)[0]:
+                    for field in ("creative_family", "media_ids", "text", "result", "source_url"):
+                        if field not in original.model_fields_set and field in before:
+                            item[field] = before[field]
+                item.update(status="ran", note="", user_edited=[])
+            elif before and (before["status"] == "skipped" or _shown(earlier, before) == _shown(proposed, item)):
                 item.update({key: before[key] for key in ("status", "note", "user_edited")})
             else:
-                item.update(status="proposed", note="", user_edited=[])
-        proposed["items"] += [item for item in previous.values() if item["status"] == "skipped"]
+                item.update(status="ran" if item["result"] or proposed["competitor_of"] else "proposed", note="", user_edited=[])
+        proposed["items"] += [item for item in previous.values() if refreshing or item["status"] == "skipped"]
         return _write(connection, board_id or uuid4().hex, proposed)
 
 
 def get_creative_board(board_id: str | None = None) -> dict[str, Any]:
-    """Read a creative board with the user's decision, note and edits for each item.
+    """Read a campaign with the user's decision, note and edits for each item.
 
-    Each item's status is proposed, approved, changes_requested or skipped, and user_edited
+    Each item's status is proposed, approved, changes_requested, skipped or ran, and user_edited
     lists the fields the user changed on the page. Skipped means the user is not launching that
-    placement. Omit the ID to list the latest boards.
+    placement. Ran means the item shows a past ad. Omit the ID to list the latest campaigns
+    and, apart from them, the boards of competitors' ads. When doing competition
+    analysis, weigh creative.durations alongside versions, reuse_counts, reuse and
+    weekly changes. Read creative.peer_comparisons for impressions, longevity and
+    frequency versus the same advertiser’s other ads. Check peer_gap if absent.
+    Distinguish provider dates from sample sightings. Review
+    performance and finish assessment_needed items with
+    record_competitor_signals. A simple request to view a board needs no writes.
     """
     with _database() as connection:
         if board_id is not None:
             return _read(connection, board_id)
-        boards = []
-        for found, board in connection.execute("SELECT id, board FROM boards ORDER BY rowid DESC LIMIT 20"):
+    campaigns = list_campaigns()
+    return {"boards": [one for one in campaigns if not one["competitor_of"]][:20],
+            "competitor_boards": [one for one in campaigns if one["competitor_of"]]}
+
+
+def list_campaigns() -> list[dict[str, Any]]:
+    """Summarize every campaign, the newest first."""
+    campaigns = []
+    with _database() as connection:
+        for found, board in connection.execute("SELECT id, board FROM boards ORDER BY rowid DESC"):
             board = json.loads(board)
             launching = [item for item in board["items"] if item["status"] != "skipped"]
-            boards.append({"board_id": found, "brand": board["brand"], "name": board["name"], "items": len(launching),
-                           "approved": sum(item["status"] == "approved" for item in launching)})
-        return {"boards": boards}
+            count = {status: sum(item["status"] == status for item in launching)
+                     for status in ("proposed", "changes_requested", "approved", "ran")}
+            media = dict.fromkeys(media_id for item in launching for media_id in item["media_ids"])
+            extra = {}
+            if board.get("competitor_of"):
+                performance = competitor_signals.report(connection, found, board)
+                evidence = performance.values()
+                changes = creative_history.summary(performance)
+                extra["creative_counts"] = {k: len(v) for k, v in changes.items()}
+                extra["with_signals"] = sum(bool(r["history"]) for r in evidence)
+                extra["latest_signal"] = max((r["history"][0]["date"] for r in evidence if r["history"]), default="")
+            campaigns.append({"board_id": found, **extra, "brand": board["brand"], "name": board["name"],
+                              "competitor_of": board.get("competitor_of", ""), "items": len(launching), **count,
+                              "hooks": sorted({item["hook"] for item in board["items"] if item.get("hook")}),
+                              "platforms": list(dict.fromkeys(_placements()[item["placement"]]["platform"] for item in launching)),
+                              "media": [{"id": media_id, **(_find_media(connection, media_id) or {})} for media_id in [*media][:3]],
+                              "updated_at": board.get("updated_at", "")})
+    return campaigns
+
+
+def rename(board_id: str, name: str) -> dict[str, Any]:
+    """Save the user's own name for a campaign."""
+    with _database() as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        board = _read(connection, board_id)["board"]
+        return _write(connection, board_id, {**board, "name": name})
 
 
 async def wait_for_board_review(board_id: str) -> dict[str, Any]:
-    """Wait while the user reviews a creative board, so the work continues without a message from them.
+    """Wait while the user reviews a campaign, so the work continues without a message from them.
 
     Call this right after giving the user the link. finished is true once every placement they are
     launching is approved or has changes requested, and the board comes with it. One call waits under
@@ -300,5 +427,7 @@ def decide(board_id: str, expected_revision: str, item_ids: list[str], status: D
 def _item(board: dict, item_id: str) -> dict:
     for item in board["items"]:
         if item["id"] == item_id:
+            if item["status"] == "ran":
+                raise DraftError("This ad already ran, so it cannot be changed here.")
             return item
-    raise DraftError("This item is no longer on the board.")
+    raise DraftError("This item is no longer in the campaign.")

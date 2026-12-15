@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 import httpx
 
-from campaign_mcp import oauth, reddit
+from campaign_mcp import drafts, oauth, reddit
 
 
 class RedditLoginTests(unittest.TestCase):
@@ -126,13 +126,19 @@ class RedditCopyTests(unittest.TestCase):
         return httpx.Response(200, json={"data": resources[path]})
 
     def preview(self):
-        return reddit.preview_paused_copy("a2_test", "source", "MiniMax paused")
+        return reddit.preview_paused_copy("a2_test", "source", "MiniMax paused", "discount")
 
     def create(self, preview):
         return reddit.create_paused_copy("a2_test", "source", "MiniMax paused", preview["revision"])
 
+    def test_ads_include_what_people_saw_only_when_asked(self):
+        self.assertNotIn("creative", reddit.list_ads("a2_test")["data"][0])
+        self.assertEqual(reddit.list_ads("a2_test", include_creative=True)["data"][0]["creative"], self.post["creative"])
+
     def test_paused_copy_is_verified_and_reused(self):
         preview = self.preview()
+        listed = drafts.list_ad_drafts()["drafts"][0]
+        self.assertEqual((listed["headline"], listed["hook"]), ("MiniMax paused", "discount"))
         self.group["targeting"]["geolocations"].reverse()
         for _ in range(2):
             result = self.create(preview)

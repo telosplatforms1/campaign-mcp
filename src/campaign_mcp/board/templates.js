@@ -19,10 +19,12 @@ const pages = {
   X: { address: 'x.com', left: 7, right: 4 },
   Reddit: { address: 'reddit.com', top: true, left: 6, right: 4 },
   ChatGPT: { address: 'chatgpt.com', left: 8 },
+  Apple: { address: 'apps.apple.com' },
+  Google: { address: 'google.com' },
+  Microsoft: { address: 'bing.com' },
 };
 const fullPages = {
   story: { address: 'instagram.com', dark: true },
-  search_result: { address: 'google.com' },
   display: { address: 'A website that shows Google ads' },
 };
 
@@ -43,6 +45,7 @@ export function draw(context) {
 }
 
 const feeds = {
+  Apple: { label: 'Ad', actions: [], headlineAsTitle: true },
   Instagram: { label: 'Ad', textBelow: true, actions: ['like', 'comment', 'share'] },
   Facebook: { label: 'Ad', actions: ['like', 'comment', 'share'], words: ['Like', 'Comment', 'Share'] },
   LinkedIn: { label: 'Promoted', actions: ['like', 'comment', 'repost', 'share'], words: ['Like', 'Comment', 'Repost', 'Send'] },

@@ -27,6 +27,7 @@ class AdPreviewTests(unittest.TestCase):
             destination_url="https://telosplatforms.com/products/minimax-m4",
             countries=["US", "CA"],
             audience="AI developers",
+            hook="discount",
         )
         self.variant = drafts.AdVariant(
             account_id="test-account",
@@ -35,6 +36,21 @@ class AdPreviewTests(unittest.TestCase):
             placement=drafts.AdPlacement(action="new_campaign", campaign_name="Test campaign"),
             audience={"expand_targeting": False},
         )
+
+    def test_each_ad_link_is_tagged_so_a_signup_can_be_traced(self):
+        self.brief.destination_url = drafts.HttpUrl("https://example.com/offer?ref=a%20b&utm_medium=social#plans")
+        variants = {"reddit": self.variant, "linkedin": self.variant}
+        first, second = drafts.prepare_ad(self.brief, variants), drafts.prepare_ad(self.brief, variants)
+        tag = f"discount-{first['draft_id'][:8]}"
+        self.assertEqual(
+            first["preview"]["platforms"]["reddit"]["destination_url"],
+            f"https://example.com/offer?ref=a%20b&utm_medium=social&utm_source=reddit&utm_campaign=test-campaign&utm_content={tag}#plans")
+        self.assertIn("utm_source=linkedin", first["preview"]["platforms"]["linkedin"]["destination_url"])
+        self.assertNotIn(tag, second["preview"]["platforms"]["reddit"]["destination_url"])
+        listed = {draft["draft_id"]: draft for draft in drafts.list_ad_drafts()["drafts"]}
+        self.assertIn(tag, listed[first["draft_id"]]["links"]["reddit"])
+        again = drafts.prepare_ad(self.brief, variants, first["draft_id"], first["revision"])
+        self.assertEqual(again["revision"], first["revision"])
 
     def test_approval_follows_the_exact_proposal(self):
         variants = {"reddit": self.variant, "meta": self.variant}
@@ -47,6 +63,7 @@ class AdPreviewTests(unittest.TestCase):
         variants["meta"] = self.variant.model_copy(update={"headline": "Alternative headline"})
         changed = drafts.prepare_ad(self.brief, variants, draft_id, original_revision)
         self.assertEqual(changed["approved_platforms"], ["reddit"])
+        self.assertEqual(drafts.list_ad_drafts()["drafts"][0]["hook"], "discount")
         with self.assertRaises(drafts.DraftError):
             drafts.approve_ad(draft_id, original_revision, ["meta"])
         with self.assertRaises(drafts.DraftError):
@@ -56,7 +73,6 @@ class AdPreviewTests(unittest.TestCase):
         changed = drafts.prepare_ad(self.brief, variants, draft_id, changed["revision"])
         self.assertEqual(changed["approved_platforms"], [])
         for variant in changed["preview"]["platforms"].values():
-            self.assertEqual(variant["destination_url"], str(self.brief.destination_url))
             self.assertEqual(variant["countries"], ["CA", "US"])
             self.assertEqual(variant["delivery_state"], "paused")
 

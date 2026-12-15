@@ -226,6 +226,9 @@ def _finish_run(db, topic, lease, now, manual, result):
 def run_search(*, due_only=False, fetch=collect_and_analyze, topic=None):
     with _db() as db:
         topics = [row["topic"] for row in _topics(db, topic)]
+    if due_only and topic is None:
+        from . import distribution
+        distribution.run_due()
     if not topics and not due_only:
         raise CampaignResearchError("Save the campaign research topic before requesting a run.")
     results = []

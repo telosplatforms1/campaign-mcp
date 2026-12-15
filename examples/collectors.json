@@ -1,0 +1,30 @@
+{
+  "site": "acorn.example",
+  "engines": [
+    {
+      "engine": "Local model | en-CA",
+      "mode": "local",
+      "url": "http://127.0.0.1:9000/",
+      "locale": "en-CA",
+      "timezone": "America/Toronto",
+      "days": 7,
+      "limit": 5
+    },
+    {
+      "engine": "Search | en-CA",
+      "mode": "manual",
+      "url": "https://search.example/",
+      "locale": "en-CA",
+      "days": 7,
+      "limit": 5,
+      "selectors": {
+        "prompt": "textarea",
+        "submit": "button[type=submit]",
+        "complete": "article[data-state=finished]",
+        "answer": ".answer",
+        "citations": "a.source",
+        "blocked": ".challenge, .error, .login-required"
+      }
+    }
+  ]
+}
