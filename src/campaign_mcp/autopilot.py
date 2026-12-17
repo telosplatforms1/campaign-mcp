@@ -254,7 +254,8 @@ def campaign_rows():
     for state, card in _campaigns():
         status = card["status"]
         yield dict(board_id=card["id"], name=_name(card), kind="proposal", status=status,
-                   brand=state["site"], competitor_of="", items=1, ran=0, hooks=[], media=[],
+                   brand=state["site"], competitor_of="", items=1, ran=0, hooks=[],
+                   media=[{"id": card["image_id"], "type": "image"}] if card.get("image_id") else [],
                    platforms=[CHANNEL_NAMES[card["platform"]]], proposed=int(status in ("review", "ready")),
                    approved=int(status == "approved"), changes_requested=int(status == "changes"),
                    updated_at=card.get("updated_at", card["created"]))
@@ -300,9 +301,9 @@ def start_autopilot(website: str = "") -> dict:
         autopilot_status(site),
         url=link + "#automation=" + site,
         next="Give the private link to the user. They choose limits, permissions and opt in there. "
-        "Use autopilot_brief to research, then save_autopilot_draft. Share the campaign detail link "
-        "from open_creative_board with the draft id. Use campaign and the existing "
-        "creative board for visuals. Build the matching page with get_brand_design and the landing page "
+        "Use autopilot_brief to research. Reuse an appropriate brand image or the existing campaign "
+        "creative workflow and pass the uploaded image_id to save_autopilot_draft. Share the detail link "
+        "from open_creative_board with the draft id. Build the matching page with get_brand_design and the landing page "
         "workflow. Test the CTA, signup, purchase and attribution. Publishing needs separate approval. "
         "Never approve in the user's place, bypass the board, duplicate a launch or change spend via chat.",
     )
@@ -393,6 +394,8 @@ def autopilot_brief(website: str) -> dict:
         version=state["version"],
         recent_decisions=state["history"][:5],
         copy_instructions=COPY_INSTRUCTIONS,
+        creative_instructions="Reuse relevant brand artwork. Pass the image_id from upload_ad_image "
+        "or import-ad-image to save_autopilot_draft for review. Google Search launches send only text.",
     )
 
 
@@ -447,6 +450,7 @@ def _insert(state, proposal, brief, automatic=False, winner=None):
         status="review",
         bucket="proven" if winner else "experiment",
         repeat_of=winner["id"] if winner else None,
+        image_id=winner.get("image_id") if winner else None,
         created=jobs._iso(_clock()),
         sources=brief["sources"][:6],
         questions=brief["buyer_questions"][:3],
@@ -478,16 +482,27 @@ def _insert(state, proposal, brief, automatic=False, winner=None):
     return card
 
 
-def save_autopilot_draft(website: str, version: int, proposal: Proposal) -> dict:
-    """Save a private ad and matching landing page from autopilot_brief. Always requires board review."""
+def _check_image(image_id):
+    if not isinstance(image_id, str) or len(image_id) != 64:
+        raise ValueError("Choose an uploaded image.")
+    with drafts._database() as db:
+        if not db.execute("SELECT 1 FROM images WHERE id=?", (image_id,)).fetchone():
+            raise ValueError("Upload this image before adding it to a campaign.")
+
+
+def save_autopilot_draft(website: str, version: int, proposal: Proposal, image_id: str | None = None) -> dict:
+    """Save a private ad and landing page for review. Supply the uploaded image_id for its creative."""
     site = _site(website)
     brief = autopilot_brief(site)
+    if image_id is not None:
+        _check_image(image_id)
     with _store() as db:
         state = _load(db, site)
         _check(state, version)
         if not state["enabled"]:
             raise ValueError("Resume Autopilot before creating a proposal.")
         card = _insert(state, proposal, brief)
+        card["image_id"] = image_id
         _save(db, state)
     return card
 
@@ -673,10 +688,13 @@ def _execute(site, cid, action, version, *, lease=None):
     return {"status": result, "message": reason}
 
 
-def board_action(site, version, action, settings=None, campaign_id="", note="", confirmation="", landing=None):
+def board_action(site, version, action, settings=None, campaign_id="", note="", confirmation="",
+                 landing=None, image_id=None):
     """Called by LocalOnly POST only. No MCP or subscription tool grants permissions."""
     site = _site(site)
     _profile(site)
+    if action == "edit_image" and image_id is not None:
+        _check_image(image_id)
     if action in ("launch", "resume", "pause", "validate"):
         if os.getenv("CAMPAIGN_MCP_REPORTING_ONLY") == "1":
             raise ValueError("Ad changes are unavailable in reporting-only mode.")
@@ -698,15 +716,20 @@ def board_action(site, version, action, settings=None, campaign_id="", note="", 
                 _configure(state, settings)
             elif action == "run" and state["enabled"]:
                 state.update(due=_clock(), next_plan=0)
-            elif action == "edit_landing":
+            elif action in ("edit_landing", "edit_image"):
                 card = _find(state, campaign_id)
                 if card["status"] not in ("review", "ready", "approved"):
                     raise ValueError("Only pending drafts can be edited.")
-                copy = LandingCopy.model_validate(landing).model_dump()
-                if all(card[key] == value for key, value in copy.items()):
+                if action == "edit_image":
+                    edits = {"image_id": image_id}
+                    reason = "Creative image updated."
+                else:
+                    edits = LandingCopy.model_validate(landing).model_dump()
+                    reason = "Landing page copy updated."
+                if all(card.get(key) == value for key, value in edits.items()):
                     return {"message": "No changes."}
-                card.update(copy, status="review")
-                _log(state, "edit_landing", "Landing page copy updated. Review the revised draft.", card)
+                card.update(edits, status="review")
+                _log(state, action, reason + " Review the revised draft.", card)
             elif action in ("approve_copy", "reject", "changes", "handoff"):
                 card = _find(state, campaign_id)
                 if card["status"] not in ("ready", "review", "approved") or (

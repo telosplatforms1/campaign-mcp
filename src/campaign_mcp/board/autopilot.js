@@ -25,7 +25,7 @@ function actions(data, request, dialog, onSaved) {
     method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ site: data.site, action, version: data.version, confirmation: action, ...more })
   })).message;
-  return { form, send };
+  return { form, send, request };
 }
 
 function settings(data, { form, send }, load) {
@@ -142,7 +142,28 @@ function landingEditor(c, send, saved, editing) {
   return editor;
 }
 
-function preview(data, { form, send }, saved, onEdit) {
+function creative(c, review, { form, send, request }) {
+  const image = c.image_id && h('img', { src: '/api/media/' + c.image_id, alt: 'Campaign creative' });
+  const change = imageId => send('edit_image', { campaign_id: c.id, image_id: imageId });
+  const upload = button(image ? 'Replace image' : 'Add image', () => {
+    form(upload.textContent, [
+      h('label', {}, 'PNG or JPEG', h('input', { name: 'image', type: 'file', accept: 'image/png,image/jpeg', required: true }))
+    ], async ({ image }) => {
+      if (image.size > 8 * 1024 * 1024) throw Error('Choose an image up to 8 MiB.');
+      const media = await request('/media', { method: 'POST', body: image });
+      if (media.type !== 'image') throw Error('Choose a PNG or JPEG.');
+      return change(media.media_id);
+    }, 'Save image');
+  });
+  const remove = button('Remove image', () => form('Remove image', [note('Remove the image from this draft?')],
+    () => change(null), 'Remove'));
+  return h('div', { class: 'review-ad', role: 'group', 'aria-label': 'Ad copy' },
+    image, strong(c.headlines.join(' · ')), h('p', {}, c.descriptions.join(' ')),
+    review && bar(upload, image && remove));
+}
+
+function preview(data, actions, saved, onEdit) {
+  const { form, send } = actions;
   const { campaign: c, settings: cfg, enabled } = data;
   const review = ['ready','review','approved'].includes(c.status);
   const details = [platforms[c.platform], c.bucket === 'proven' ? 'Validated repeat' : 'Experiment', (c.currency || cfg.currency) + ' ' + c.amount + ' total', c.start ? c.start + ' – ' + c.end : '7 days',
@@ -150,6 +171,8 @@ function preview(data, { form, send }, saved, onEdit) {
   const act = (action, title, primary = false) => button(title, () => form(title, [
     strong(details), note(c.headlines.join(' · ')), c.url && external(c.url),
     action === 'approve_copy' && note('Approve this ad and landing page copy. Nothing will be published or spent.'),
+    ['validate', 'launch', 'resume'].includes(action) && note('Google Search · Exact match “' + c.keyword +
+      '” · Presence in selected country · Maximize clicks. Google receives the text ad only.'),
     action === 'validate' && note('Read the landing page and conversion action, then validate the proposal with Google. This does not create an ad.'),
     action === 'changes' && field('Requested changes', 'note', '', { rows: 3, max: 500 }),
     ['launch','resume'].includes(action) && note('This turns on live ad delivery and authorizes spending within the displayed total.'),
@@ -161,20 +184,25 @@ function preview(data, { form, send }, saved, onEdit) {
     review && canLaunch && act('validate', 'Check without launching'),
     review && canLaunch && act('launch', 'Approve and launch', true),
     review && act('changes', 'Request changes'), review && act('reject', 'Reject'),
-    review && act('handoff', 'Continue in chat'),
+    review && c.platform !== 'google' && act('handoff', 'Continue in chat'),
     c.status === 'active' && act('pause', 'Pause ad'), enabled && c.status === 'paused' && act('resume', 'Resume ad'));
-  const preview = h('div', { class: 'ap-preview' },
-    h('div', { role: 'group', 'aria-label': 'Ad copy' }, strong(c.headlines.join(' · ')), h('p', {}, c.descriptions.join(' '))),
-    review ? landingEditor(c, send, saved, dirty => { decisions.hidden = dirty; onEdit(dirty); }) :
-      h('div', { role: 'group', 'aria-label': 'Landing page copy' }, strong(c.page_title), h('p', {}, c.page_body), h('b', {}, c.cta)));
-  return h('section', { class: 'ap-panel' },
-    bar(h('span', { class: 'campaign-status ' + c.status }, statusLabel(c.status)), note(details)),
-    preview,
-    c.url && external(c.url, c.url),
-    c.metrics && stats({ Spend: c.currency + ' ' + c.metrics.spend, ROAS: c.metrics.roas == null ? 'Unknown' : Number(c.metrics.roas).toFixed(2) + '×',
+  const ad = creative(c, review, actions);
+  const landing = review ? landingEditor(c, send, saved, dirty => {
+    decisions.hidden = dirty;
+    ad.querySelectorAll('button').forEach(el => { el.disabled = dirty; });
+    onEdit(dirty);
+  }) : h('div', { class: 'landing-copy' }, strong(c.page_title), h('p', {}, c.page_body), h('b', {}, c.cta));
+  const amount = Number(c.amount).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const period = c.start ? c.start + ' – ' + c.end : '7 days';
+  const section = (label, ...content) => h('section', { 'aria-label': label }, h('h2', {}, label), content);
+  return h('section', { class: 'ap-panel review-panel' },
+    h('div', { class: 'review-facts' },
+      section('Budget', bar(strong((c.currency || cfg.currency) + ' ' + amount), note('total · ' + period))),
+      section('Platform', bar(strong(platforms[c.platform]), note(c.country || cfg.country)))),
+    h('div', { class: 'ap-preview' }, section('Creatives', ad),
+      section('Landing page', landing, c.url && external(c.url, c.url))),
+    !review && c.metrics && stats({ Spend: c.currency + ' ' + c.metrics.spend, ROAS: c.metrics.roas == null ? 'Unknown' : Number(c.metrics.roas).toFixed(2) + '×',
       Tracking: c.metrics.tracking, Checked: stamp(c.metrics.at) }),
-    c.resource && note(c.resource),
-    review && canLaunch && note('Google Search only · Exact keyword · Presence in selected country · Maximize clicks. We check the page and recent primary purchases before launch.'),
     decisions);
 }
 
@@ -218,29 +246,18 @@ export function campaignDetail(page, request, data) {
   const body = h('div', { class: 'ws-content' });
   let editing = false;
   const saved = async message => { if (await refresh()) notice.textContent = message; };
-  const { dialog, trigger } = automation(request, saved, data.site);
+  const dialog = h('dialog', { 'aria-labelledby': 'ws-action' });
   page.classList.add('listing');
   page.replaceChildren(sidebar(page).shell, h('main', { class: 'workspace' },
-    h('div', { class: 'ws-top' }, bar(h('a', { href: '/' }, '← Campaigns'), note(data.site)), trigger),
+    h('div', { class: 'ws-top' }, bar(h('a', { href: '/' }, '← Campaigns'), note(data.site))),
     notice, body, dialog));
   function render() {
-    const c = data.campaign;
     document.title = data.board.name + ' · Campaigns';
-    const opened = new Set([...body.querySelectorAll('details[open]')].map(el => el.querySelector('strong').textContent));
-    body.replaceChildren(h('h1', {}, data.board.name), preview(data, actions(data, request, dialog, saved), saved,
-        dirty => { editing = trigger.disabled = dirty; notice.textContent = ''; }),
-      h('section', { class: 'ap-panel' }, h('h2', {}, 'Research'),
-        strong(c.audience), h('p', {}, c.reason),
-        c.questions?.length > 0 && group('Buyer questions', c.coverage,
-          c.questions.map(q => row(strong(q.question), q.buyer_intent?.reason))),
-        c.sources.length > 0 && group('Sources (' + c.sources.length + ')', '',
-          c.sources.map(s => row(external(s.url, s.title), s.detail))),
-        row(strong('Expected outcome'), c.expected), row(strong('Stop rule'), c.stop_rule)),
-      group('Decision history', data.history.length ? 'Last updated ' + stamp(data.history[0].at) : '',
-        data.history.map(e => row(strong(e.action.replaceAll('_', ' ')),
-          [e.reason, e.expected, e.actual && 'Spend ' + (c.currency || data.settings.currency) + ' ' + e.actual.spend]
-            .filter(Boolean).join(' · '), note(stamp(e.at))))));
-    body.querySelectorAll('details').forEach(el => { el.open = opened.has(el.querySelector('strong').textContent); });
+    const status = data.campaign.status;
+    body.replaceChildren(bar(h('h1', {}, data.board.name),
+      h('span', { class: 'campaign-status ' + status }, statusLabel(status))),
+      preview(data, actions(data, request, dialog, saved), saved,
+        dirty => { editing = dirty; notice.textContent = ''; }));
   }
   async function refresh() {
     if (editing || dialog.open || !page.isConnected) return;

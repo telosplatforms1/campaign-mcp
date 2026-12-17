@@ -534,3 +534,31 @@ async def test_edit_landing_copy_only(anyio_backend):
         act("reject", campaign_id=cid)
         with pytest.raises(ValueError, match="pending"):
             act("edit_landing", campaign_id=cid, landing=landing)
+
+
+def test_review_creative_reuses_board_images_and_requires_new_approval(tmp_path):
+    from tests_support import PNG
+    from campaign_mcp import boards
+
+    configure()
+    path = tmp_path / "creative.png"
+    path.write_bytes(PNG)
+    media_id = boards.import_media(path)["media_id"]
+    with pytest.raises(ValueError, match="Upload this image"):
+        ap.save_autopilot_draft(SITE, status()["version"], ap.Proposal(**DRAFT), image_id="0" * 64)
+    card = ap.save_autopilot_draft(SITE, status()["version"], ap.Proposal(**DRAFT), image_id=media_id)
+    cid = card["id"]
+    assert boards.list_campaigns()[0]["media"] == [{"id": media_id, "type": "image"}]
+    assert boards.get_creative_board(cid)["campaign"]["image_id"] == media_id
+    act("approve_copy", campaign_id=cid)
+    with pytest.raises(ValueError, match="uploaded image"):
+        act("edit_image", campaign_id=cid, image_id="https://example.org/image")
+    assert boards.list_campaigns()[0]["status"] == "approved"
+    act("edit_image", campaign_id=cid, image_id=None)
+    assert boards.list_campaigns()[0]["status"] == "review"
+    assert boards.list_campaigns()[0]["media"] == []
+    act("edit_image", campaign_id=cid, image_id=media_id)
+    assert status()["budget"]["committed"] == "0"
+    act("reject", campaign_id=cid)
+    with pytest.raises(ValueError, match="pending"):
+        act("edit_image", campaign_id=cid, image_id=None)

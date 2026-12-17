@@ -128,7 +128,7 @@ export class CampaignList {
     } }, icon('edit'));
     return h('div', { role: 'row', 'data-campaign': campaign.board_id }, progress(state === 'copy-approved' ? 'approved' : state, share), name,
       h('small', { class: 'platforms', role: 'cell' }, campaign.platforms.join(', ')),
-      h('span', { class: 'thumbs', role: 'cell' }, campaign.kind === 'proposal' && h('small', {}, 'Ad + landing page'), campaign.media.map(({ id, type }) => type && thumb(`/api/media/${id}`, type))),
+      h('span', { class: 'thumbs', role: 'cell' }, campaign.kind === 'proposal' && !campaign.media.length && h('small', {}, 'Ad + landing page'), campaign.media.map(({ id, type }) => type && thumb(`/api/media/${id}`, type))),
       h('small', { class: `standing ${state}${this.view ? "" : " campaign-status"}`, role: 'cell' }, label,
         activity && h('span', { class: 'movement' }, activity)), h('small', { class: 'day', role: 'cell' }, campaign.competitor_of ? day(campaign.latest_signal && campaign.latest_signal + 'T12:00:00') || '—' : day(campaign.updated_at)), h('span', { role: 'cell' }, edit));
   }
