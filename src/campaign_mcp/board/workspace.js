@@ -1,4 +1,3 @@
-import { autopilot } from './autopilot.js';
 import { h, icon } from './dom.js';
 import { sidebar, sections } from './sidebar.js';
 
@@ -58,6 +57,31 @@ function field(label, name, value = '', { rows, options, optional, type = 'text'
   return h('label', {}, label, input);
 }
 
+export { field, button, note, strong, bar, row, group, stats, copy, external, select };
+
+export function dialogForm(dialog, onSaved) {
+  return function form(title, fields, save, submit = 'Save') {
+    const error = h('p', { role: 'alert' });
+    const confirm = h('button', { type: 'submit', class: 'ws-primary' }, submit);
+    const cancel = button('Cancel', () => dialog.close());
+    const editor = h('form', { onsubmit: async e => {
+      e.preventDefault();
+      if (confirm.disabled) return;
+      confirm.disabled = cancel.disabled = true;
+      try {
+        const message = await save(Object.fromEntries(new FormData(editor)));
+        dialog.close();
+        await onSaved(message);
+      } catch (err) { error.textContent = err.message; }
+      finally { confirm.disabled = cancel.disabled = false; }
+    } }, h('h2', { id: 'ws-action' }, title), fields, error, bar(cancel, confirm));
+    dialog.replaceChildren(editor);
+    if (!dialog.open) dialog.showModal();
+    dialog.scrollTop = 0;
+    dialog.oncancel = e => { if (confirm.disabled) e.preventDefault(); };
+  };
+}
+
 export async function workspace(page, key, request) {
   const title = sections[key][0];
   document.title = title + ' · Distribution Factory';
@@ -75,27 +99,11 @@ export async function workspace(page, key, request) {
   function remember(site) {
     try { sessionStorage.setItem('distribution-factory.site', site); } catch { /* Private tab. */ }
   }
-  function form(title, fields, save, submit = 'Save') {
-    const error = h('p', { role: 'alert' });
-    const confirm = h('button', { type: 'submit', class: 'ws-primary' }, submit);
-    const cancel = button('Cancel', () => dialog.close());
-    const editor = h('form', { onsubmit: async e => {
-      e.preventDefault();
-      if (confirm.disabled) return;
-      confirm.disabled = cancel.disabled = true;
-      try {
-        const message = await save(Object.fromEntries(new FormData(editor)));
-        dialog.close();
-        offset = 0;
-        await load();
-        notice.textContent = message;
-      } catch (err) { error.textContent = err.message; }
-      finally { confirm.disabled = cancel.disabled = false; }
-    } }, h('h2', { id: 'ws-action' }, title), fields, error, bar(cancel, confirm));
-    dialog.replaceChildren(editor);
-    dialog.showModal();
-    dialog.oncancel = e => { if (confirm.disabled) e.preventDefault(); };
-  }
+  const form = dialogForm(dialog, async message => {
+    offset = 0;
+    await load();
+    notice.textContent = message;
+  });
   const post = (action, data) => request(action, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) });
   const store = (action, item) => post(action, { site: profile.site, item });
 
@@ -278,7 +286,6 @@ export async function workspace(page, key, request) {
     const local = origin === 'local';
     switch (key) {
       case 'wallet': return wallet(data);
-      case 'autopilot': return autopilot(data, { form, field, load, post, button, note, strong, bar, row, group, stats, copy, external, tabs });
       case 'monitoring': {
         const stamp = value => new Date(value).toLocaleString(undefined, { timeZone: data.timezone,
           month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
@@ -575,14 +582,12 @@ export async function workspace(page, key, request) {
         sites = result.sites;
         let recent;
         try { recent = sessionStorage.getItem('distribution-factory.site'); } catch { /* Private tab. */ }
-        if (key === 'autopilot' && location.hash && !profile) recent = location.hash.slice(1);
         profile = sites.find(s => s.site === (profile?.site || recent)) || sites.find(s => s.brand) || sites[0];
         domain.textContent = profile?.site || '';
         controls.replaceChildren();
         if (key !== 'websites') {
           const picker = select('Website', sites.map(s => [s.site, s.site]), profile?.site, value => {
             remember(value);
-            if (key === 'autopilot') history.replaceState(null, '', '#' + value);
             series = '';
             profile = sites.find(s => s.site === value);
             offset = 0;
@@ -602,8 +607,7 @@ export async function workspace(page, key, request) {
       const data = key === 'websites' ? {} : await request(key + '?' + query);
       if (generation !== id) return;
       const parts = report(data);
-      if ((key === 'monitoring' && ['queued', 'running'].includes(data.status)) ||
-          (key === 'autopilot' && (data.running || (data.next_run_at && Date.parse(data.next_run_at) <= Date.now())))) {
+      if (key === 'monitoring' && ['queued', 'running'].includes(data.status)) {
         const refresh = () => {
           if (generation !== id || !main.isConnected) return;
           if (dialog.open || document.hidden) setTimeout(refresh, 5000);

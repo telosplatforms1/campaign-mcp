@@ -1,3 +1,4 @@
+import { campaignDetail } from './autopilot.js';
 import { sidebar, sections } from './sidebar.js';
 import { h, icon } from './dom.js';
 import { check, closestRatio, length, list, ratioOf, textOf } from './checks.js';
@@ -92,6 +93,10 @@ class CreativeBoard extends HTMLElement {
         return await list.load();
       }
       const [{ placements }, data] = await Promise.all([this.request('/placements'), this.request(`/campaigns/${this.boardId}`)]);
+      if (data.kind === 'proposal') {
+        this.watch = campaignDetail(this.page, (path, options) => this.request(path, options), data);
+        return;
+      }
       this.placements = new Map(placements.map((spec) => [spec.key, spec]));
       this.data = data;
       this.selected = data.board.items[0]?.id;

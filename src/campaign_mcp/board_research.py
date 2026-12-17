@@ -13,7 +13,7 @@ from .storage import managed_file
 from . import autopilot, telos_sign_in, telos_visibility, history_sources
 from . import ad_results, backlinks, board_inbox, boards, collectors, distribution, drafts, editorial, local_research, monitoring, visibility
 
-PAGES = ("autopilot", "wallet", "aeo-geo", "backlinks", "content", "competitors", "articles", "signals", "monitoring",
+PAGES = ("wallet", "aeo-geo", "backlinks", "content", "competitors", "articles", "signals", "monitoring",
          "ad-drafts", "performance", "websites")
 LIMIT = 50
 
@@ -161,7 +161,7 @@ async def endpoint(request):
                 raw.extend(chunk)
             result = await run_in_threadpool(_save, key, json.loads(raw))
         else:
-            if key not in PAGES:
+            if key not in PAGES and key != "autopilot":
                 return JSONResponse({"error": "Unknown report."}, 404)
             result = await run_in_threadpool(_report, key, request.query_params)
         return JSONResponse(result)

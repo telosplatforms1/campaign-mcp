@@ -5,7 +5,8 @@ from __future__ import annotations
 import json
 import logging
 import os
-from contextlib import contextmanager
+import sqlite3
+from contextlib import closing, contextmanager
 from datetime import date, timedelta
 from decimal import Decimal
 from typing import Annotated, Literal
@@ -160,6 +161,8 @@ def _log(state, action, reason, card=None, **details):
     event = dict(
         at=jobs._iso(_clock()), action=action, reason=reason, campaign=card["id"] if card else None, **details
     )
+    if card:
+        card["updated_at"] = event["at"]
     state["history"].insert(0, event)
     state["history"] = state["history"][:250]
 
@@ -221,6 +224,56 @@ def autopilot_status(website: str) -> dict:
     return state
 
 
+CHANNEL_NAMES = {"google": "Google Search", "linkedin": "LinkedIn", "reddit": "Reddit",
+                 "openai": "ChatGPT Ads", "meta": "Meta", "x": "X", "tiktok": "TikTok"}
+
+
+def _campaigns():
+    """Read the same proposals as the scheduler without creating a DB or taking a write lock."""
+    if managed_file() or not jobs._path().is_file():
+        return
+    with closing(sqlite3.connect(jobs._path().resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE name='autopilot'").fetchone():
+            return
+        for (payload,) in db.execute("SELECT payload FROM autopilot").fetchall():
+            state = json.loads(payload)
+            for card in state["campaigns"]:
+                yield state, card
+
+
+def _name(card):
+    return card.get("name") or card["headlines"][0]
+
+
+def campaign_rows():
+    for state, card in _campaigns():
+        status = card["status"]
+        yield dict(board_id=card["id"], name=_name(card), kind="proposal", status=status,
+                   brand=state["site"], competitor_of="", items=1, ran=0, hooks=[], media=[],
+                   platforms=[CHANNEL_NAMES[card["platform"]]], proposed=int(status in ("review", "ready")),
+                   approved=int(status == "approved"), changes_requested=int(status == "changes"),
+                   updated_at=card.get("updated_at", card["created"]))
+
+
+def campaign_detail(campaign_id, *, rename=None):
+    for state, card in _campaigns():
+        if card["id"] != campaign_id:
+            continue
+        site = state["site"]
+        if rename is not None:
+            with _store() as db:
+                state = _load(db, site)
+                if (state["expires"] or 0) > _clock():
+                    raise drafts.DraftError("Try renaming after the current review finishes.")
+                card = _find(state, campaign_id)
+                card.update(name=rename, updated_at=jobs._iso(_clock()))
+                _save(db, state)
+        return dict(board_id=campaign_id, kind="proposal", board={"name": _name(card), "items": []},
+                    site=site, campaign=card, version=state["version"], enabled=state["enabled"],
+                    settings=state["settings"], history=[e for e in state["history"] if e["campaign"] == campaign_id])
+    raise drafts.DraftError("Campaign not found.")
+
+
 def start_autopilot(website: str = "") -> dict:
     """Start Distribution Factory Autopilot or resume it. Open the private controls. Never enroll or spend."""
     from . import board_inbox, board_server
@@ -237,12 +290,13 @@ def start_autopilot(website: str = "") -> dict:
             "site": site,
             "next": "Run get_started and distribution_setup for this website, then return here.",
         }
-    link = board_server.open_creative_board()["url"].replace("/?key=", "/autopilot?key=")
+    link = board_server.open_creative_board()["url"]
     return dict(
         autopilot_status(site),
-        url=link + "#" + site,
+        url=link + "#automation=" + site,
         next="Give the private link to the user. They choose limits, permissions and opt in there. "
-        "Use autopilot_brief to research, then save_autopilot_draft. Use campaign and the existing "
+        "Use autopilot_brief to research, then save_autopilot_draft. Share the campaign detail link "
+        "from open_creative_board with the draft id. Use campaign and the existing "
         "creative board for visuals. Build the matching page with get_brand_design and the landing page "
         "workflow. Test the CTA, signup, purchase and attribution. Publishing needs separate approval. "
         "Never approve in the user's place, bypass the board, duplicate a launch or change spend via chat.",
@@ -378,6 +432,8 @@ def _insert(state, proposal, brief, automatic=False, winner=None):
         repeat_of=winner["id"] if winner else None,
         created=jobs._iso(_clock()),
         sources=brief["sources"][:6],
+        questions=brief["buyer_questions"][:3],
+        coverage=brief["coverage"],
         evidence=brief["action"],
         decision_id=brief["decision_id"],
         profile=brief["profile_version"],
@@ -449,7 +505,7 @@ def _configure(state, settings):
     state["settings"] = cfg.model_dump(mode="json")
     state.update(enabled=True, due=_clock(), next_plan=0, lease=None, expires=None)
     for card in state["campaigns"]:
-        if card["status"] in ("review", "ready") and card["settings"] != digest(state["settings"]):
+        if card["status"] in ("review", "ready", "approved") and card["settings"] != digest(state["settings"]):
             # Users often finish their landing page after drafting. Rebind the URL but
             # invalidate all launch authority, even when automatic launches are enabled.
             if (
@@ -476,7 +532,7 @@ def _configure(state, settings):
 
 def _prepare(state, card, profile):
     cfg = Settings.model_validate(state["settings"])
-    if not state["enabled"] or cfg.mode == "advisory" or card["status"] not in ("review", "ready"):
+    if not state["enabled"] or cfg.mode == "advisory" or card["status"] not in ("review", "ready", "approved"):
         raise ValueError("This proposal cannot launch.")
     if any(
         c["status"] in ("uncertain", "launching", "resuming", "pausing") or c.get("blocked")
@@ -625,12 +681,15 @@ def board_action(site, version, action, settings=None, campaign_id="", note="", 
                 _configure(state, settings)
             elif action == "run" and state["enabled"]:
                 state.update(due=_clock(), next_plan=0)
-            elif action in ("reject", "changes", "handoff"):
+            elif action in ("approve_copy", "reject", "changes", "handoff"):
                 card = _find(state, campaign_id)
-                if card["status"] not in ("ready", "review"):
+                if card["status"] not in ("ready", "review", "approved") or (
+                    action == "approve_copy" and card["status"] == "approved"
+                ):
                     raise ValueError("Choose a pending proposal.")
-                card["status"] = action
-                _log(state, action, note.strip()[:500] or "Board review", card)
+                card["status"] = "approved" if action == "approve_copy" else action
+                reason = "Copy approved. No spend authorized." if action == "approve_copy" else note.strip()[:500]
+                _log(state, action, reason or "Board review", card)
                 if action == "changes" and state["enabled"]:
                     state.update(due=_clock(), next_plan=0)
             else:

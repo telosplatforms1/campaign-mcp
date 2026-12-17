@@ -320,7 +320,9 @@ def save_creative_board(board: Board, board_id: str | None = None, expected_revi
 def get_creative_board(board_id: str | None = None) -> dict[str, Any]:
     """Read a campaign with the user's decision, note and edits for each item.
 
-    Each item's status is proposed, approved, changes_requested, skipped or ran, and user_edited
+    Generated campaigns have kind=proposal. Read campaign for copy, landing page, evidence and
+    status. Approval of copy does not authorize launch. For regular creative campaigns,
+    each item's status is proposed, approved, changes_requested, skipped or ran, and user_edited
     lists the fields the user changed on the page. Skipped means the user is not launching that
     placement. Ran means the item shows a past ad. Omit the ID to list the latest campaigns
     and, apart from them, the boards of competitors' ads. When doing competition
@@ -331,9 +333,12 @@ def get_creative_board(board_id: str | None = None) -> dict[str, Any]:
     performance and finish assessment_needed items with
     record_competitor_signals. A simple request to view a board needs no writes.
     """
-    with _database() as connection:
-        if board_id is not None:
-            return _read(connection, board_id)
+    if board_id is not None:
+        with _database() as connection:
+            if connection.execute("SELECT 1 FROM boards WHERE id=?", (board_id,)).fetchone():
+                return _read(connection, board_id)
+        from . import autopilot
+        return autopilot.campaign_detail(board_id)
     campaigns = list_campaigns()
     return {"boards": [one for one in campaigns if not one["competitor_of"]][:20],
             "competitor_boards": [one for one in campaigns if one["competitor_of"]]}
@@ -357,12 +362,19 @@ def list_campaigns() -> list[dict[str, Any]]:
                 extra["creative_counts"] = {k: len(v) for k, v in changes.items()}
                 extra["with_signals"] = sum(bool(r["history"]) for r in evidence)
                 extra["latest_signal"] = max((r["history"][0]["date"] for r in evidence if r["history"]), default="")
-            campaigns.append({"board_id": found, **extra, "brand": board["brand"], "name": board["name"],
+            status = ("draft" if not launching else "past" if count["ran"] == len(launching)
+                      else "changes" if count["changes_requested"] else "review" if count["proposed"] else "approved")
+            campaigns.append({"board_id": found, "status": status, **extra, "brand": board["brand"], "name": board["name"],
                               "competitor_of": board.get("competitor_of", ""), "items": len(launching), **count,
                               "hooks": sorted({item["hook"] for item in board["items"] if item.get("hook")}),
                               "platforms": list(dict.fromkeys(_placements()[item["placement"]]["platform"] for item in launching)),
                               "media": [{"id": media_id, **(_find_media(connection, media_id) or {})} for media_id in [*media][:3]],
                               "updated_at": board.get("updated_at", "")})
+    from . import autopilot
+    proposals = list(autopilot.campaign_rows())
+    if proposals:
+        campaigns.extend(proposals)
+        campaigns.sort(key=lambda c: c["updated_at"], reverse=True)
     return campaigns
 
 
@@ -370,8 +382,11 @@ def rename(board_id: str, name: str) -> dict[str, Any]:
     """Save the user's own name for a campaign."""
     with _database() as connection:
         connection.execute("BEGIN IMMEDIATE")
-        board = _read(connection, board_id)["board"]
-        return _write(connection, board_id, {**board, "name": name})
+        if connection.execute("SELECT 1 FROM boards WHERE id=?", (board_id,)).fetchone():
+            board = _read(connection, board_id)["board"]
+            return _write(connection, board_id, {**board, "name": name})
+    from . import autopilot
+    return autopilot.campaign_detail(board_id, rename=name)
 
 
 async def wait_for_board_review(board_id: str) -> dict[str, Any]:
@@ -387,7 +402,9 @@ async def wait_for_board_review(board_id: str) -> dict[str, Any]:
     while True:
         found = await asyncio.to_thread(get_creative_board, board_id)
         launching = [item for item in found["board"]["items"] if item["status"] != "skipped"]
-        waiting = sum(item["status"] == "proposed" for item in launching)
+        if found.get("kind") == "proposal":
+            launching = [found["campaign"]]
+        waiting = sum(item["status"] in ("proposed", "review", "ready") for item in launching)
         if launching and not waiting:
             return {"finished": True, **found}
         if time.monotonic() >= until:

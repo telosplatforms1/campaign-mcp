@@ -162,6 +162,7 @@ async def _page(request: Request) -> Response:
 def create_app(token: str, *, haro_topics=()) -> LocalOnly:
     return LocalOnly(Starlette(routes=[
         Route("/", _page),
+        Route("/autopilot", lambda request: RedirectResponse("/", 303)),
         board_inbox.routes(haro_topics),
         *board_research.routes(_page),
         *board_connectors.routes(_page),

@@ -459,3 +459,40 @@ def test_tool_round_trip_and_no_model_spending_authority():
         == "private_draft"
     )
     assert status()["budget"]["committed"] == "0"
+
+
+@pytest.mark.anyio
+async def test_campaign_list_detail_and_copy_review(anyio_backend, monkeypatch):
+    from campaign_mcp import boards
+
+    origin = "http://127.0.0.1:8080"
+    monkeypatch.setattr(board_server, "open_creative_board", lambda: {"url": origin + "/?key=private"})
+    assert ap.start_autopilot(SITE)["url"] == origin + "/?key=private#automation=" + SITE
+    configure()
+    first = draft()
+    act("reject", campaign_id=first["id"])
+    second = draft(keyword="another product")
+    path = "/api/campaigns/" + second["id"]
+    transport = httpx.ASGITransport(board_server.create_app("private"))
+    async with httpx.AsyncClient(transport=transport, base_url=origin, headers={"origin": origin}) as client:
+        assert (await client.get(path)).status_code == 403
+        await client.get("/?key=private")
+        assert (await client.get("/autopilot")).headers["location"] == "/"
+        rows = (await client.get("/api/campaigns")).json()["campaigns"]
+        assert {c["board_id"]: c["status"] for c in rows} == {first["id"]: "reject", second["id"]: "review"}
+        assert "account" not in json.dumps(rows)
+        assert (await client.get("/campaigns/" + second["id"])).status_code == 200
+        assert (await client.patch(path, json={"name": "My draft"})).status_code == 200
+        detail = (await client.get(path)).json()
+        assert detail["board"]["name"] == "My draft"
+        assert detail["campaign"]["page_title"] == DRAFT["page_title"]
+        assert {e["campaign"] for e in detail["history"]} == {second["id"]}
+        review = dict(site=SITE, action="approve_copy", campaign_id=second["id"], version=detail["version"])
+        assert (await client.post("/api/workspace/autopilot", json=review)).status_code == 200
+        assert (await client.post("/api/workspace/autopilot", json=review)).status_code == 400
+        assert (await client.get(path)).json()["campaign"]["status"] == "approved"
+        assert (await boards.wait_for_board_review(second["id"]))["finished"]
+        assert status()["budget"]["committed"] == "0"
+        assert [r["status"] for r in boards.list_campaigns()] == ["approved", "reject"]
+        configure(monthly="550")
+        assert (await client.get(path)).json()["campaign"]["status"] == "review"

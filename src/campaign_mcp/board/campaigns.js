@@ -1,3 +1,4 @@
+import { automation, statusLabel } from './autopilot.js';
 import { sidebar } from './sidebar.js';
 import { h, icon, progress } from './dom.js';
 
@@ -12,7 +13,8 @@ const views = {
 const viewOf = ({ competitor_of, items, ran }) => competitor_of ? '#competitors' : items && ran === items ? '#past' : '';
 
 /** Where a campaign stands, as its icon and the words beside it. */
-function standing({ items, ran, proposed, changes_requested, approved, with_signals }) {
+function standing({ kind, status, items, ran, proposed, changes_requested, approved, with_signals }) {
+  if (kind === 'proposal') return [status === 'approved' ? 'copy-approved' : status, statusLabel(status)];
   if (with_signals !== undefined) return ['past', with_signals + ' of ' + items + ' with signals'];
   if (!items) return ['draft', 'Draft'];
   if (ran === items) return ['past', `${ran} ${ran === 1 ? 'ad' : 'ads'}`];
@@ -54,10 +56,18 @@ export class CampaignList {
     this.nav = h('div');
     const { shell, home } = sidebar(page, { extra: this.nav });
     this.home = home;
+    const site = new URLSearchParams(location.hash.slice(1)).get('automation');
+    const settings = automation(request, async message => { await this.load(); this.notice.textContent = message; }, site);
+    this.filter = h('select', { 'aria-label': 'Filter by status', onchange: () => this.render() });
+    this.tools = h('div', { class: 'workspace campaign-tools' }, this.filter, settings.trigger, settings.dialog);
     page.replaceChildren(shell,
-      h('main', { class: 'campaigns' }, h('div', { class: 'title' }, this.heading = h('h1'), this.notice = h('span', { class: 'notice', role: 'status' })),
+      h('main', { class: 'campaigns' }, h('div', { class: 'title' }, this.heading = h('h1'), this.notice = h('span', { class: 'notice', role: 'status' }), this.tools),
         this.list = h('div', { onkeydown: (event) => this.move(event) })),
     );
+    if (site) {
+      history.replaceState(null, '', location.pathname);
+      settings.open();
+    }
   }
 
   async load() {
@@ -72,7 +82,15 @@ export class CampaignList {
     const focused = this.list.getRootNode().activeElement?.closest('[data-campaign]')?.dataset.campaign;
     const inView = (key) => this.campaigns.filter((campaign) => viewOf(campaign) === key);
     if (!inView(this.view).length) this.view = '';
-    const shown = inView(this.view);
+    const all = inView(this.view);
+    const states = new Map(all.map(c => [standing(c)[0], c.kind === 'proposal' ? statusLabel(c.status)
+      : c.status === 'review' ? 'Awaiting review' : standing(c)[1]]));
+    const selected = this.filter.value;
+    this.filter.replaceChildren(h('option', { value: '' }, 'All statuses'),
+      ...[...states].map(([key, label]) => h('option', { value: key }, label)));
+    if (states.has(selected)) this.filter.value = selected;
+    this.filter.hidden = states.size < 2;
+    const shown = this.view || !this.filter.value ? all : all.filter(c => standing(c)[0] === this.filter.value);
     // A competitor's board is named after it, so what tells those apart is whose competitor it is.
     this.ownerOf = (campaign) => campaign.competitor_of || campaign.brand;
     this.owners = new Set(shown.map(this.ownerOf)).size;
@@ -83,6 +101,7 @@ export class CampaignList {
         history.replaceState(null, '', key);
         this.render();
       } }, icon(key === '#past' ? 'past' : 'compare'), h('span', {}, label))));
+    this.tools.hidden = !!this.view;
     this.heading.textContent = document.title = views[this.view].label;
     this.list.replaceChildren(shown.length ? h('div', { class: 'rows', role: 'table', 'aria-label': this.heading.textContent }, this.headers(), shown.map((campaign) => this.row(campaign)))
       : h('p', { class: 'none' }, views[this.view].empty));
@@ -100,17 +119,17 @@ export class CampaignList {
     const activity = changes && [['kept', 'kept'], ['dropped', 'dropped'], ['resumed', 'resumed'], ['new_variations', 'added']]
       .filter(([key]) => changes[key]).map(([key, title]) => changes[key] + ' ' + title).join(' · ');
     const link = h('a', { href: `/campaigns/${campaign.board_id}` }, campaign.name);
-    const name = h('span', { class: 'name', role: 'cell' }, link, this.owners > 1 && h('small', {}, this.ownerOf(campaign)));
+    const name = h('span', { class: 'name', role: 'cell' }, link, (this.owners > 1 || campaign.kind === 'proposal') && h('small', {}, this.ownerOf(campaign)));
     const edit = h('button', { type: 'button', class: 'tool', 'aria-label': `Rename ${campaign.name}`, title: 'Rename', onclick: () => {
       this.renaming = true;
       const field = nameField(campaign.name, (next) => this.rename(campaign, next));
       name.replaceChildren(field);
       field.select();
     } }, icon('edit'));
-    return h('div', { role: 'row', 'data-campaign': campaign.board_id }, progress(state, share), name,
+    return h('div', { role: 'row', 'data-campaign': campaign.board_id }, progress(state === 'copy-approved' ? 'approved' : state, share), name,
       h('small', { class: 'platforms', role: 'cell' }, campaign.platforms.join(', ')),
-      h('span', { class: 'thumbs', role: 'cell' }, campaign.media.map(({ id, type }) => type && thumb(`/api/media/${id}`, type))),
-      h('small', { class: `standing ${state}`, role: 'cell' }, label,
+      h('span', { class: 'thumbs', role: 'cell' }, campaign.kind === 'proposal' && h('small', {}, 'Ad + landing page'), campaign.media.map(({ id, type }) => type && thumb(`/api/media/${id}`, type))),
+      h('small', { class: `standing ${state}${this.view ? "" : " campaign-status"}`, role: 'cell' }, label,
         activity && h('span', { class: 'movement' }, activity)), h('small', { class: 'day', role: 'cell' }, campaign.competitor_of ? day(campaign.latest_signal && campaign.latest_signal + 'T12:00:00') || '—' : day(campaign.updated_at)), h('span', { role: 'cell' }, edit));
   }
 

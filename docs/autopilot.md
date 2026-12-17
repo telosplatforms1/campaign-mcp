@@ -8,7 +8,7 @@ Autopilot uses your saved buyer questions, competitor research and campaign resu
 
 1. [Install Distribution Factory](getting-started.md) and open a new chat in Codex or Claude Code.
 2. Send **Start Distribution Factory Autopilot**. Choose your website. If you're new, finish the website audit first.
-3. Follow the private link, or run `uv run campaign-mcp board` and open **Advertising → Autopilot**. Check the website in the picker.
+3. Follow the private link, or run `uv run campaign-mcp board` and open **Campaigns → Automation settings**. Check the website in the picker.
 4. Choose **Set up Autopilot**. Pick your objective, channels, currency and target return on ad spend (ROAS). For a dry run, choose **Advisory**, enter zero for all three limits and leave launch details empty.
 5. Choose a model and enable Autopilot. With **Current chat only**, ask “Draft an Autopilot campaign for my site.” With **Codex** or **Claude Code**, the local worker requests a draft from that signed-in client.
 
@@ -18,7 +18,9 @@ The scheduled client uses your plan. It receives your public profile, research e
 
 ## Review a campaign
 
-**Campaigns** shows the proposed channel, buyer, keyword, copy, landing page, expected outcome, stopping rule and total cost. **Research** shows the evidence. **Decisions** records recommendations, actions and measured results. Unverified revenue stays unknown.
+Open **Campaigns** and click a campaign marked **Awaiting review**. Its detail page shows the ad, landing page, proposed budget, research, and decision history.
+
+- **Approve copy** saves your review without publishing the page, launching the ad or committing a budget. The campaign shows **Copy approved**.
 
 - **Request changes** leaves feedback for the next draft. **Reject** closes the proposal.
 - **Download page draft** saves private, standalone HTML. It uses a readable brand color when available and links to your homepage. **Copy page request** gives your agent the instructions to [build the page in your site](campaigns.md#build-a-landing-page-from-a-reference-site). Connect the real signup path, carry click IDs and campaign tags through signup and test purchase attribution with consent. Approve publication separately.

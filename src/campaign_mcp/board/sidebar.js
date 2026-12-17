@@ -1,7 +1,6 @@
 import { h, icon } from './dom.js';
 
 export const sections = {
-  autopilot: ['Autopilot', 'pulse'],
   'ad-drafts': ['Ad drafts', 'draft'],
   performance: ['Ad performance', 'chart'],
   'aeo-geo': ['AEO/GEO', 'search'],
@@ -73,7 +72,7 @@ export function sidebar(page, { folders, tools, extra, footer, site, section, st
     folders.classList.add('df-folders');
   }
   const nav = h('nav', { class: 'df-nav', 'aria-label': 'Navigation' }, standalone ? [inbox, folders, tools] : [
-    group('advertising', 'Advertising', home, extra, link('autopilot'), link('ad-drafts'), link('performance')),
+    group('advertising', 'Advertising', home, extra, link('ad-drafts'), link('performance')),
     group('research', 'Research', link('aeo-geo'), link('competitors'), link('signals'), link('monitoring')),
     group('content', 'Content & PR', link('content'), link('backlinks'), link('articles'), inbox, folders, tools),
     h('div', { class: 'df-setup' }, link('connectors'), link('wallet'), link('websites')),
