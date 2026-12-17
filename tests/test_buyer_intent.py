@@ -200,7 +200,7 @@ def test_invalid_google_input_rejected_before_authorization(keywords, geo):
 
 
 @pytest.mark.skipif(not os.getenv("DF_TEST_CHROMIUM"), reason="Set DF_TEST_CHROMIUM for the local board test")
-def test_edit_priority_in_board(tmp_path, monkeypatch):
+def test_automatic_questions_in_board(tmp_path, monkeypatch):
     pw = pytest.importorskip("playwright.sync_api")
     monkeypatch.setenv("CAMPAIGN_MCP_SANDBOX_FILE", str(tmp_path / "board.db"))
     distribution.distribution_setup(SITE, **PROFILE)
@@ -215,28 +215,19 @@ def test_edit_priority_in_board(tmp_path, monkeypatch):
             page.goto(board.link().replace("/?key=", "/aeo-geo?key="))
             page.get_by_role("button", name="Questions", exact=True).click()
             first = page.locator(".ws-list .ws-row").first
-            pw.expect(first).to_contain_text("Unscored")
-            pw.expect(page.get_by_role("button", name="Copy scoring request")).to_be_visible()
+            pw.expect(first).not_to_contain_text("Unscored")
+            pw.expect(first).not_to_contain_text("No observations yet")
+            pw.expect(page.get_by_text("Your model scores purchase readiness", exact=False)).to_have_count(0)
+            for label in ("Buyer intent", "Copy", "Record", "Copy scoring request", "Record answer"):
+                pw.expect(page.get_by_role("button", name=label, exact=True)).to_have_count(0)
+            pw.expect(first).to_contain_text("Researching criteria")
             q = visibility.prompts(PROFILE)[3]["question"]
             visibility.save_aeo_buyer_signals(SITE, [dict(question=q, assessment=dict(score=88, reason="Rental comparison"))])
             page.reload()
             page.get_by_role("button", name="Questions", exact=True).click()
+            pw.expect(first).to_contain_text(q)
             pw.expect(first).to_contain_text("Rental comparison")
-            first.get_by_role("button", name="Buyer intent").click()
-            dialog = page.get_by_role("dialog")
-            dialog.locator('[name=source]').select_option("licensed")
-            dialog.locator('[name=cpc]').fill("1.25")
-            dialog.locator('[name=currency]').fill("cad")
-            dialog.get_by_role("button", name="Save metrics").click()
-            pw.expect(first).to_contain_text("licensed")
             page.set_viewport_size({"width": 390, "height": 844})
-            target = page.locator(".ws-list .ws-row").filter(has_text="Rental comparison")
-            target.get_by_role("button", name="Buyer intent").click()
-            pw.expect(dialog.locator("[name=currency]")).to_have_value("CAD")
-            dialog.get_by_role("button", name="Clear metrics").click()
-            dialog.get_by_role("button", name="Save metrics").click()
-            pw.expect(first).not_to_contain_text("licensed")
-            pw.expect(first).to_contain_text("Buyer intent 88/100")
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             browser.close()
     finally:

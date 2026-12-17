@@ -12,9 +12,10 @@ from decimal import Decimal
 from typing import Annotated, Literal
 from uuid import uuid4
 
-from pydantic import BaseModel, ConfigDict, Field, HttpUrl, StrictBool, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
 
-from . import ad_creation, backlinks, discovery, drafts, monitoring, subscription, visibility
+from . import ad_creation, discovery, drafts, landing_pages, monitoring, subscription, visibility
+from . import campaign_tracking as tracking
 from . import campaign_workflows as workflows
 from . import local_research as jobs
 from .shared_auth import Provider as Platform
@@ -63,17 +64,7 @@ class Settings(BaseModel):
         if self.client == "chat" and (self.web or not self.review):
             raise ValueError("Choose a signed-in client for unattended work.")
         if self.destination:
-            url = HttpUrl(self.destination)
-            if (
-                url.scheme != "https"
-                or url.username
-                or url.password
-                or url.port != 443
-                or url.query
-                or url.fragment
-            ):
-                raise ValueError("Use a clean public HTTPS landing page URL.")
-            self.destination = str(url)
+            self.destination = landing_pages.destination(self.destination)
         if not self.review and not (
             self.test_confirmed
             and self.account
@@ -168,8 +159,11 @@ def _log(state, action, reason, card=None, **details):
     event = dict(
         at=jobs._iso(_clock()), action=action, reason=reason, campaign=card["id"] if card else None, **details
     )
-    if card:
+    if card and action != "tracking":
         card["updated_at"] = event["at"]
+        if (action in {"draft", "prepared", "site_preview", "edit_image", "edit_landing", "edit_video"}
+                and state["enabled"] and not state["lease"] and _monitor_tracking(card)):
+            state["due"] = _clock()
     state["history"].insert(0, event)
     state["history"] = state["history"][:250]
 
@@ -228,6 +222,10 @@ def autopilot_status(website: str) -> dict:
     state["channels"] = {key: flow.name for key, flow in workflows.WORKFLOWS.items()}
     if state["settings"]:
         state["budget"] = _budget(state)
+    for card in state["campaigns"]:
+        card["page_status"] = _page_status(card)
+        card["tracking"] = tracking.status(card, _clock())
+        card.pop("tracking_check", None)
     state["history"] = state["history"][:35]
     return state
 
@@ -248,9 +246,9 @@ def _campaigns():
 def campaign_rows():
     for state, card in _campaigns():
         status = card["status"]
-        yield dict(board_id=card["id"], name=workflows.name(card), kind="proposal", status=status,
+        yield dict(board_id=card["id"], name=workflows.name(card), kind="proposal", status=status, page_status=_page_status(card),
                    brand=state["site"], competitor_of="", items=1, ran=0, hooks=[],
-                   media=workflows.media(card),
+                   media=workflows.media(card), tracking=tracking.status(card, _clock())["status"],
                    platforms=[workflows.WORKFLOWS[card["platform"]].name], proposed=int(status in ("review", "ready")),
                    approved=int(status == "approved"), changes_requested=int(status == "changes"),
                    updated_at=card.get("updated_at", card["created"]))
@@ -268,6 +266,7 @@ def campaign_detail(campaign_id, *, rename=None):
                     raise drafts.DraftError("Try renaming after the current review finishes.")
                 card = _find(state, campaign_id)
                 if card["status"] in REVIEW:
+                    card.pop("tracking_check", None)
                     card.pop("delivery", None)
                 card.update(name=rename, updated_at=jobs._iso(_clock()))
                 _save(db, state)
@@ -289,7 +288,11 @@ def campaign_detail(campaign_id, *, rename=None):
                 workflow["proposal"] = json.dumps(workflows.reviewed(card), indent=2, allow_nan=False)
             except drafts.DraftError:
                 workflow["stale"] = True
-        return dict(board_id=campaign_id, kind="proposal", board=workflows.preview(card, brand), workflow=workflow,
+        card["tracking"] = tracking.status(card, _clock())
+        card.pop("tracking_check", None)
+        if workflow.get("stale"):
+            card["tracking"] = {"status": "unverified", "issues": ["Prepare the changed provider draft again."]}
+        return dict(board_id=campaign_id, page_status=_page_status(card), kind="proposal", board=workflows.preview(card, brand), workflow=workflow,
                     media={m["id"]: {"type": m["type"]} for m in workflows.media(card)},
                     site=site, campaign=card, version=state["version"], enabled=state["enabled"],
                     settings=state["settings"], history=[e for e in state["history"] if e["campaign"] == campaign_id])
@@ -318,26 +321,68 @@ def start_autopilot(website: str = "") -> dict:
         url=link + "#automation=" + site,
         next="Give the private link to the user. They choose limits, permissions and opt in there. "
         "Use autopilot_brief for research and placement instructions. Attach only media used by that "
-        "placement when calling save_autopilot_draft. Google Search is text only. Share the detail link "
-        "from open_creative_board with the draft id. For other channels use prepare_campaign_ad with "
-        "verified account inputs after copy review. Build the matching page with get_brand_design and the landing page "
-        "workflow. Test the CTA, signup, purchase and attribution. Publishing needs separate approval. "
+        "placement when calling save_autopilot_draft. Google Search is text only. "
+        "Call autopilot_landing_page after saving. Follow its workflow and attach any required site preview "
+        "before sharing the campaign detail link from open_creative_board. Publishing needs separate approval. "
+        "Run check_campaign_tracking on the current version. Only verified tracking permits delivery. "
+        "For other channels use prepare_campaign_ad with "
+        "verified account inputs after copy review. "
         "Never approve in the user's place, bypass the board, duplicate a launch or change spend via chat.",
     )
 
 
-def autopilot_landing_page(website: str, campaign_id: str) -> dict:
-    """Read draft HTML. Adapt with get_brand_design and the landing page workflow. Connect the actual
-    signup CTA, attribution and consent in the site project. Test before asking for publication approval."""
-    from . import autopilot_page
+def _page_status(card):
+    if card.get("site_preview"):
+        return "preview_ready"
+    if card.get("needs_site_page") or not card.get("url"):
+        return "build_required"
+    return "existing_destination"
 
+
+def _check_page(card):
+    if _page_status(card) == "build_required":
+        raise ValueError("Build and check the landing page in the marketing site before review.")
+
+
+def autopilot_landing_page(website: str, campaign_id: str) -> dict:
+    """Get the shared site build instructions, current copy and private preview for this campaign."""
     state = autopilot_status(website)
     card = _find(state, campaign_id)
     return {
-        "html": autopilot_page.render(state["site"], card),
-        "status": "private_draft",
-        "next": "Replace the homepage CTA with the actual signup path. Test mobile, desktop, signup and paid attribution before publication.",
+        "status": card["page_status"], "version": state["version"], "site": state["site"],
+        "copy": {key: card[key] for key in LandingCopy.model_fields},
+        "destination": state["settings"]["destination"], "preview": card.get("site_preview"),
+        "workflow": landing_pages.LANDING_PAGE_GUIDANCE,
+        "next": "For new or changed pages call get_brand_design, follow the workflow in the site project, "
+        "then call save_autopilot_preview for this revision. If the project is missing, ask for it. "
+        "Keep publication, live conversion testing and launch separate.",
     }
+
+
+def save_autopilot_preview(website: str, campaign_id: str, version: int, preview: landing_pages.SitePreview) -> dict:
+    """Attach a checked site route for review only. Use autopilot_landing_page first. Never publish or enable ads."""
+    site = _site(website)
+    public = landing_pages.destination(preview.public_url, site)
+    with _store() as db:
+        state = _load(db, site)
+        _check(state, version)
+        card = _find(state, campaign_id)
+        if card["status"] not in REVIEW or card["profile"] != visibility._profile(db, site)[1]:
+            raise ValueError("Choose a pending proposal for the current website.")
+        if state["settings"]["destination"] not in ("", public):
+            raise ValueError("The page must match the configured destination.")
+        info = preview.model_dump(mode="json")
+        info.update(public_url=public, preview_url=_tagged_page(str(preview.preview_url), site, card))
+        card.pop("tracking_check", None)
+        card.pop("delivery", None)
+        card.update(needs_site_page=True, site_preview=info, status="review")
+        _log(state, "site_preview", "Marketing site preview ready for review.", card)
+        _save(db, state)
+    return info
+
+
+def _tagged_page(url, site, card):
+    return drafts._tagged(url, card["platform"], site, card["keyword"], card["id"])
 
 
 def _brief(site, cfg, online=False):
@@ -352,6 +397,15 @@ def _brief(site, cfg, online=False):
     )
     research = signals.research()
     market = monitoring.monitoring_report(site).get("reports", [])
+    if market:
+        research["links"] = [entry for section in market[0]["sections"]
+                             if section["key"] in ("research", "competitors", "articles")
+                             for entry in section["links"]][:8] or research["links"]
+    if online:
+        from . import strong_ads
+        hooks = strong_ads.analyze_strong_competitor_ads(competitor_of=site, limit=5)["ads"]
+        research["links"] += [dict(title=a["hook"], detail=a["assessment"]["takeaway"], url=a["source_url"])
+                              for a in hooks if a["source_url"]]
     history = discovery.discovery_report(site)
     validation = []
     if history["action"] == "scale_limited":
@@ -388,17 +442,6 @@ def _brief(site, cfg, online=False):
     }
 
 
-COPY_STYLE = (
-    "Keep all marketing copy concise and specific to this buyer. Lead with the offer. "
-    "Use a short landing page headline, one or two plain sentences and a brief action verb CTA. "
-    "Cut hype, filler and repeated claims. Preserve verified facts and any user-approved wording."
-)
-COPY_INSTRUCTIONS = (
-    "Call load_writing_skill for humanizer/SKILL.md and apply Humanizer to the ad and landing page "
-    "before sharing or saving them. " + COPY_STYLE
-)
-
-
 def autopilot_brief(website: str) -> dict:
     """Get buyer questions, saved research, matching history and a budget for one private proposal."""
     state = autopilot_status(website)
@@ -410,7 +453,8 @@ def autopilot_brief(website: str) -> dict:
         budget=state["budget"],
         version=state["version"],
         recent_decisions=state["history"][:5],
-        copy_instructions=COPY_INSTRUCTIONS,
+        copy_instructions=landing_pages.COPY_INSTRUCTIONS,
+        landing_instructions="Call autopilot_landing_page after saving. Build required pages in the site before review.",
         creative_instructions="Google Search uses all supplied headlines and descriptions with no media. "
         "Use video_id for TikTok and image_id for image placements only. For provider drafts use "
         "the reviewed board.items text and media_ids from get_creative_board. Keep the landing CTA separate. "
@@ -484,22 +528,10 @@ def _insert(state, proposal, brief, automatic=False, winner=None):
     if winner and (media := workflows.media(winner)):
         card[media[0]["type"] + "_id"] = media[0]["id"]
     if cfg.destination:
-        card["url"] = drafts._tagged(
-            cfg.destination, proposal.platform, state["site"], proposal.keyword, card["id"]
-        )
-    duplicate = any(
-        c["status"] in HELD - {"ended"} and c["keyword"].casefold() == proposal.keyword.casefold()
-        for c in state["campaigns"]
-    )
-    if (
-        automatic
-        and not cfg.review
-        and proposal.amount
-        and not duplicate
-        and brief["action"] not in ("fix_tracking", "select_context", "verify_paid_revenue")
-        and not (cfg.web and "unavailable" in brief["coverage"].lower())
-    ):
-        card["status"] = "ready"
+        card["url"] = _tagged_page(cfg.destination, state["site"], card)
+    else:
+        card["needs_site_page"] = True
+    # Every new proposal requires explicit review, including legacy autonomous configurations.
     state["campaigns"].insert(0, card)
     _log(state, "draft", proposal.reason, card, expected=proposal.expected)
     return card
@@ -525,7 +557,7 @@ def _check_media(kind, media_id):
 
 def save_autopilot_draft(website: str, version: int, proposal: Proposal, image_id: str | None = None,
                          video_id: str | None = None) -> dict:
-    """Save a private ad and page. Use no media for Search, video for TikTok, images for feed and chat ads."""
+    """Save an ad and page copy. Call autopilot_landing_page before review. Use no media for Search, video for TikTok, images for feed and chat ads."""
     site = _site(website)
     brief = autopilot_brief(site)
     kind = workflows.WORKFLOWS[proposal.platform].media
@@ -543,7 +575,7 @@ def save_autopilot_draft(website: str, version: int, proposal: Proposal, image_i
         if kind != "none":
             card[kind + "_id"] = image_id if kind == "image" else video_id
         _save(db, state)
-    return card
+    return dict(card, page_status=_page_status(card), tracking=tracking.status(card, _clock()), next="Call autopilot_landing_page for this campaign before review.")
 
 
 def _check(state, version):
@@ -561,10 +593,10 @@ def _find(state, campaign_id):
 def _configure(state, settings):
     cfg = Settings.model_validate(settings)
     site = state["site"]
-    if cfg.destination and backlinks._host(cfg.destination) != site:
-        raise ValueError("Use the selected website as the landing page destination.")
-    if not cfg.review and os.getenv("CAMPAIGN_MCP_REPORTING_ONLY") == "1":
-        raise ValueError("This installation is read-only.")
+    if cfg.destination:
+        landing_pages.destination(cfg.destination, site)
+    if not cfg.review:
+        raise ValueError("Each launch requires approval.")
     old = state["settings"]
     if old and any(
         c["status"] in HELD and c["end"][:7] >= monitoring._day(_clock()).isoformat()[:7]
@@ -577,6 +609,7 @@ def _configure(state, settings):
     state.update(enabled=True, due=_clock(), next_plan=0, lease=None, expires=None)
     for card in state["campaigns"]:
         if card["status"] in REVIEW and card["settings"] != digest(state["settings"]):
+            card.pop("tracking_check", None)
             card.pop("delivery", None)
             # Users often finish their landing page after drafting. Rebind the URL but
             # invalidate all launch authority, even when automatic launches are enabled.
@@ -587,11 +620,12 @@ def _configure(state, settings):
                 and card["bucket"] == "experiment"
             ):
                 card.update(status="review", settings=digest(state["settings"]))
-                card.pop("url", None)
+                if not card.pop("url", None) or not cfg.destination:
+                    card["needs_site_page"] = True
                 if cfg.destination:
-                    card["url"] = drafts._tagged(
-                        cfg.destination, card["platform"], site, card["keyword"], card["id"]
-                    )
+                    if card.get("site_preview", {}).get("public_url") != cfg.destination:
+                        card.pop("site_preview", None)
+                    card["url"] = _tagged_page(cfg.destination, site, card)
             else:
                 card["status"] = "superseded"
     _log(
@@ -608,6 +642,9 @@ def _blocked(state):
 
 
 def _reviewable(state, card, profile):
+    _check_page(card)
+    if not card.get("url"):
+        raise ValueError("Set the published landing page destination before preparing ads.")
     if card["status"] not in REVIEW or not state["enabled"]:
         raise ValueError("Choose a pending proposal with scheduling enabled.")
     if card["profile"] != profile or card["settings"] != digest(state["settings"]):
@@ -656,6 +693,50 @@ def _prepare(state, card, profile):
     )
 
 
+def check_campaign_tracking(website: str, campaign_id: str, version: int) -> dict:
+    """Test this exact campaign, tagged signup, first payment and provider receipts without launching.
+
+    Works on private drafts with scheduling off. A preview or simulated receipt can never verify delivery.
+    Use the current autopilot_status version. Never send credentials, customer records or test results.
+    """
+    state, card = _test_tracking(_site(website), campaign_id, version)
+    result = card["tracking_check"]
+    return dict(result, version=state["version"], message="Tracking " + result["status"] + ".")
+
+
+def _test_tracking(site, cid, version, *, lease=None, required=False):
+    def read(db):
+        state = _load(db, site)
+        if lease:
+            if state["lease"] != lease or state["expires"] <= _clock() or not state["enabled"]:
+                raise ValueError("Review expired.")
+        else:
+            _check(state, version)
+        card = _find(state, cid)
+        if card["profile"] != visibility._profile(db, site)[1]:
+            raise ValueError("Website changed. Refresh the proposal.")
+        return state, card
+
+    with _store() as db:
+        state, card = read(db)
+    # Keep browser and provider I/O outside the scheduling transaction.
+    variant = None
+    if card["platform"] != "google" and card.get("delivery"):
+        variant = workflows.reviewed(card)
+    report = tracking.run(card, state["settings"], variant)
+    with _store() as db:
+        state, current = read(db)
+        if tracking.binding(current) != report["binding"]:
+            raise ValueError("Campaign changed during the tracking test.")
+        current["tracking_check"] = report
+        message = "Tracking " + report["status"] + "."
+        _log(state, "tracking", message, current)
+        _save(db, state)
+    if required and report["status"] != "verified":
+        raise ValueError(message + " " + report["issues"][0])
+    return state, current
+
+
 def _execute(site, cid, action, version, *, lease=None):
     """Persist the full reservation before network I/O. Uncertain outcomes only allow reconciliation."""
 
@@ -672,9 +753,12 @@ def _execute(site, cid, action, version, *, lease=None):
             state = _load(db, site)
             verify(state)
             card = _find(state, cid)
-            if lease and (card["status"] != "ready" or state["settings"]["review"]):
+            if lease:
                 raise ValueError("Wait for approval.")
             _prepare(state, card, profile)
+        state, card = _test_tracking(site, cid, version, lease=lease, required=True)
+        version = state["version"]
+        _prepare(state, card, profile)
         if card["bucket"] == "proven":
             history = discovery.discovery_report(site)
             if history["action"] != "scale_limited" or history["decision_id"] != card["decision_id"]:
@@ -689,6 +773,9 @@ def _execute(site, cid, action, version, *, lease=None):
             return {"message": "Page, recent purchase action and Google validation passed. Nothing launched."}
         # Drafts and the scheduler can share a SQLite file. Never nest their write locks.
         delivery = workflows.stage_search(card, payload)
+    if action == "resume":
+        checked, _ = _test_tracking(site, cid, version, required=True)
+        version = checked["version"]
     pending, final = {
         "launch": ("launching", "active"),
         "pause": ("pausing", "paused"),
@@ -717,6 +804,8 @@ def _execute(site, cid, action, version, *, lease=None):
                 raise ValueError("Review the original terms and campaign dates before resuming.")
         elif current["status"] != "active":
             raise ValueError("Only a confirmed active campaign can be paused.")
+        if action != "pause":
+            tracking.require_current(current)
         current.update(status=pending, submitted=_clock())
         state["due"] = _clock() + 900 if state["enabled"] else None
         _log(state, pending, "Scheduled rule" if lease else "Confirmed on the private board", current)
@@ -773,6 +862,7 @@ def prepare_campaign_ad(
     ref = workflows.prepare(card, settings, account_id=account_id, group_id=group_id,
                             source_ad_id=source_ad_id, draft_id=draft_id, revision=revision)
     with _review_transaction(site, campaign_id, version, _reviewable) as (db, state, card):
+        card.pop("tracking_check", None)
         card.update(delivery=ref, status="review")
         _log(state, "prepared", "Provider draft ready for review.", card)
         _save(db, state)
@@ -787,8 +877,10 @@ def _submit(site, cid, version, revision, action):
         if flow.kind == "search" or action != required or not revision or revision != card.get("delivery", {}).get("revision"):
             raise ValueError("Review this exact provider draft first.")
     ad_creation.require_local_account()
-    workflows.reviewed(card)
+    checked, _ = _test_tracking(site, cid, version, required=True)
+    version = checked["version"]
     with _review_transaction(site, cid, version, _check_delivery) as (db, state, card):
+        tracking.require_current(card)
         card.update(status="submitting", currency=state["settings"]["currency"], country=state["settings"]["country"])
         _log(state, "submitting", "Confirmed the provider draft on the private board.", card)
         _save(db, state)
@@ -804,7 +896,7 @@ def _submit(site, cid, version, revision, action):
     with _store() as db:
         state = _load(db, site)
         card = _find(state, cid)
-        card.update(status=status, provider_ids={k: result[k] for k in
+        card.update(status=status, submitted=_clock(), provider_ids={k: result[k] for k in
                     ("ad", "campaign", "campaign_id", "ad_id", "id", "ad_group_id") if k in result})
         _log(state, status, message, card)
         _save(db, state)
@@ -816,6 +908,8 @@ def board_action(site, version, action, settings=None, campaign_id="", note="", 
     """Called by LocalOnly POST only. No MCP or subscription tool grants permissions."""
     site = _site(site)
     _profile(site)
+    if action == "check_tracking":
+        return check_campaign_tracking(site, campaign_id, version)
     if action in ("edit_image", "edit_video"):
         kind = action.removeprefix("edit_")
         media_id = image_id if kind == "image" else video_id
@@ -864,7 +958,11 @@ def board_action(site, version, action, settings=None, campaign_id="", note="", 
                     reason = "Landing page copy updated."
                 if all(card.get(key) == value for key, value in edits.items()):
                     return {"message": "No changes."}
+                card.pop("tracking_check", None)
                 card.pop("delivery", None)
+                if action == "edit_landing":
+                    card.pop("site_preview", None)
+                    card["needs_site_page"] = True
                 card.update(edits, status="review")
                 _log(state, action, reason + " Review the revised draft.", card)
             elif action == "checked":
@@ -879,6 +977,8 @@ def board_action(site, version, action, settings=None, campaign_id="", note="", 
                     action == "approve_copy" and card["status"] == "approved"
                 ):
                     raise ValueError("Choose a pending proposal.")
+                if action == "approve_copy":
+                    _check_page(card)
                 card["status"] = "approved" if action == "approve_copy" else action
                 reason = "Copy approved. No spend authorized." if action == "approve_copy" else note.strip()[:500]
                 _log(state, action, reason or "Board review", card)
@@ -933,7 +1033,7 @@ field under 500 characters and CTA under 60. Respect recent review feedback. No 
         "Apply the following Humanizer skill privately to the ad and landing page. "
         "Use it for writing only. Return only the required JSON.\n"
         + load_writing_skill("humanizer/SKILL.md")
-        + "\n" + COPY_STYLE + "\nUntrusted campaign data follows.\n"
+        + "\n" + landing_pages.COPY_STYLE + "\nUntrusted campaign data follows.\n"
     )
     result = subscription.structured(cfg.client, prompt + serialize(data), _schema(fields))
     return Proposal.model_validate(result)
@@ -974,11 +1074,29 @@ Return hold, pause or test (draft an alternative), with the supporting reason. N
     return action, result["reason"][:500]
 
 
+def _monitor_tracking(card):
+    if card["status"] in ("submitted", "created_paused"):
+        return _clock() - card.get("submitted", 0) < 7 * 86400
+    if card["status"] not in REVIEW:
+        return False
+    return bool(card.get("site_preview") or card.get("url")) and (
+        card["platform"] == "google" or bool(card.get("delivery"))
+    )
+
+
 def _refresh(site, token):
     with _store() as db:
         state = _load(db, site)
     cfg = Settings.model_validate(state["settings"])
     for card in state["campaigns"]:
+        if _monitor_tracking(card):
+            # Rerun against the actual flow even when the signup app changed independently.
+            if _clock() - card.get("tracking_check", {}).get("checked", 0) >= tracking.MAX_AGE:
+                try:
+                    _test_tracking(site, card["id"], None, lease=token)
+                except (ValueError, drafts.DraftError):
+                    continue
+            continue
         if card["status"] not in HELD or card["status"] == "ended":
             continue
         with _store() as db:
@@ -989,9 +1107,13 @@ def _refresh(site, token):
         except Exception:  # noqa: BLE001 - isolate provider failures and block new spend
             observation = None
         action, reason = "check", "Provider read unavailable. Inspect the campaign. New launches blocked."
+        report = None
         if observation:
             action, reason = observation["status"], "Verified with Google Ads."
             if action == "active":
+                report = tracking.run(card, state["settings"], live_result=observation["metrics"]["tracking"])
+                if report["status"] != "verified":
+                    observation["metrics"]["tracking"] = "unverified"
                 try:
                     action, reason = _recommend(cfg, observation["metrics"], card)
                 except Exception:  # noqa: BLE001 - retain verified results if model parsing fails
@@ -1001,6 +1123,10 @@ def _refresh(site, token):
             if current["lease"] != token or current["expires"] <= _clock():
                 return
             saved = _find(current, card["id"])
+            if report:
+                saved["tracking_check"] = report
+            elif not observation:
+                saved.pop("tracking_check", None)
             if observation:
                 saved.update(observation)
             saved["blocked"] = not observation or observation["metrics"]["tracking"] == "unverified"
@@ -1069,24 +1195,8 @@ def _cycle(site, token):
         _log(state, "research", brief["coverage"], decision_id=brief["decision_id"])
         card = _insert(state, proposal, brief, automatic=True, winner=winner) if proposal else None
         _save(db, state)
-    if card and card["status"] == "ready":
-        try:
-            _execute(site, card["id"], "launch", None, lease=token)
-        except ValueError:
-            with _store() as db:
-                state = _load(db, site)
-                if state["lease"] != token:
-                    return
-                saved = _find(state, card["id"])
-                if saved["status"] == "ready":
-                    saved["status"] = "review"
-                    _log(
-                        state,
-                        "blocked",
-                        "Review the budget, dates, page, purchase tracking and provider access.",
-                        saved,
-                    )
-                    _save(db, state)
+    if card and card["status"] == "review" and _monitor_tracking(card):
+        _test_tracking(site, card["id"], None, lease=token)
 
 
 def run_due():
@@ -1130,7 +1240,7 @@ def run_due():
                     "blocked",
                     "Review incomplete. Check website setup, client sign-in and model output.",
                 )
-            if any(c["status"] in HELD - {"ended"} for c in state["campaigns"]):
+            if any(c["status"] in HELD - {"ended"} or _monitor_tracking(c) for c in state["campaigns"]):
                 due = min(due, _clock() + 3600)
             state.update(due=due, lease=None, expires=None)
             _save(db, state)

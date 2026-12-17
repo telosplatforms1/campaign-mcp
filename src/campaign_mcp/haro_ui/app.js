@@ -1,11 +1,20 @@
 import { sidebar } from "/assets/sidebar.js";
-const $ = id => document.getElementById(id);
-const inBoard = location.pathname === "/haro/";
-const { shell } = sidebar($("app"), {
-  folders: $("tabs"), tools: document.querySelector(".tools"),
-  site: $("site"), footer: document.querySelector(".df-foot"), standalone: !inBoard,
-});
-$("navigation").replaceWith(shell);
+if (document.getElementById("app")) mountInbox(document);
+
+export function mountInbox(root) {
+const $ = id => root.getElementById(id);
+const inBoard = root !== document;
+if (inBoard) {
+  const desk = root.querySelector(".desk");
+  desk.querySelector("header").after($("navigation"));
+  root.querySelector(".df-foot").remove();
+} else {
+  const { shell } = sidebar($("app"), {
+    folders: $("tabs"), tools: root.querySelector(".tools"),
+    site: $("site"), footer: root.querySelector(".df-foot"), standalone: true,
+  });
+  $("navigation").replaceWith(shell);
+}
 const token = inBoard ? "" : location.hash.slice(1);
 if (!inBoard) history.replaceState(null, "", location.pathname);
 let cfg, selected, timer, toastTimer, mode, busy = false, generation = 0;
@@ -19,7 +28,7 @@ const node = (tag, text, cls="") => {
   return el;
 };
 async function request(path, data="") {
-  const res = await fetch("./"+path, {method:"POST", headers:inBoard ? {} : {"X-Session":token}, body:data});
+  const res = await fetch((inBoard ? "/haro/" : "./")+path, {method:"POST", headers:inBoard ? {} : {"X-Session":token}, body:data});
   const info = await res.json();
   if (!res.ok) throw new Error(info.error || "Could not read the digest.");
   return info;
@@ -32,7 +41,7 @@ function notify(text) {
 }
 const expiry = q => q.due ? Date.parse(q.due) : Infinity;
 const expired = q => q.withdrawn || expiry(q) <= Date.now();
-const state = q => q.done ? "Done" : expired(q) ? "Expired" : q.draft.trim() ? "Drafts" : "Inbox";
+const state = q => q.done ? "Done" : expired(q) ? "Expired" : q.edited && q.draft.trim() ? "Drafts" : "Inbox";
 const matches = q => topicMatches(q, cfg.topics);
 function due(q) {
   if (q.withdrawn) return "No longer listed";
@@ -96,6 +105,7 @@ function render() {
   $("banner").textContent="Example requests";
   $("clear").title=sample?"Exit example":"Clear session";
   $("clear").querySelector("span").textContent=$("clear").title;
+  $("import").hidden=inBoard;
   $("import").disabled=sample;
   $("sync").disabled=busy||sample;
   tabs();
@@ -106,7 +116,7 @@ function render() {
   items.sort((a,b)=>($("sort").value==="fit" && matches(b).length-matches(a).length) || expiry(a)-expiry(b));
   if(!items.includes(selected)) selected=items[0];
   const list=$("list");
-  const focused=[...list.children].indexOf(document.activeElement);
+  const focused=[...list.children].indexOf(root.activeElement);
   const buttons=items.map(q=>{
     const button=node("button","",q===selected?"active":"");
     button.setAttribute("aria-current",q===selected?"true":"false");
@@ -177,6 +187,8 @@ function render() {
   $("address").hidden=!!q.url||sample;
   $("address").textContent=q.address || (sample?"Example · no recipient":"Check the reply address in the original digest");
   $("copyAddress").hidden=!q.address || expired(q);
+  if(q.human || expired(q)) { q.suggestion=""; if(!q.edited) q.draft=""; }
+  if(!q.edited && q.suggestion) q.draft=q.suggestion;
   if($("draft").value!==q.draft) $("draft").value=q.draft;
   $("draft").readOnly=expired(q);
   updateCount();
@@ -192,7 +204,7 @@ function updateCount(){
 $("draft").oninput=()=>{
   if (!selected) return;
   const old=tab;
-  selected.draft=$("draft").value;
+  selected.edited=true; selected.draft=$("draft").value;
   tab=state(selected);
   if(tab!==old) render(); else updateCount();
 };
@@ -209,10 +221,19 @@ async function copy(value) {
 }
 $("copy").onclick=()=>copy(selected.draft.trim());
 $("copyAddress").onclick=()=>copy(selected.address);
+function suggest(q){
+  const topic=matches(q)[0];
+  if(!topic || sample || q.human || expired(q) || q.draft || !cfg.site) return;
+  const answer=cfg.comments?.[cfg.site]?.[topic];
+  if(!answer || (q.words && answer.split(/\s+/).length>q.words)) return;
+  q.suggestion="Hello,\n\nRegarding “"+q.title.slice(0,120)+"” — "+answer+"\n\nhttps://"+cfg.site;
+}
 function add(items){
   let count=0;
   for(const item of items) if(!rows.has(item.id)){
-    rows.set(item.id,{...item,draft:"",done:false});count++;
+    const row={...item,draft:"",done:false};
+    rows.set(item.id,row);count++;
+    suggest(row);
   }
   return count;
 }
@@ -245,7 +266,7 @@ $("demo").onclick=async()=>{
 };
 function stop(){
   clearInterval(timer);timer=null;
-  mailButton("Check "+cfg.source);
+  mailButton("Connect "+cfg.source);
 }
 async function sync(){
   if(busy||sample) return;
@@ -266,7 +287,7 @@ async function sync(){
 }
 $("sync").onclick=()=>{
   if(timer){stop();$("demo").disabled=false;$("status").textContent="Automatic checks stopped.";render();return}
-  panel("sync","Check "+cfg.source,"Check inbox");
+  panel("sync","Connect "+cfg.source,"Connect");
 };
 $("confirm").onclick=async()=>{
   $("confirm").disabled=true;
@@ -282,7 +303,7 @@ $("confirm").onclick=async()=>{
       }
       cfg.topics=[...new Set($("terms").value.split(",").map(s=>s.trim()).filter(Boolean))];
     }else if(mode==="sync"){
-      if($("auto").checked){timer=setInterval(sync,900000);mailButton("Stop auto-check")}
+      if($("auto").checked){timer=setInterval(() => { if ($("app").isConnected) sync(); },900000);mailButton("Stop auto-check")}
       $("dialog").close();
       await sync();return;
     }else{
@@ -306,7 +327,7 @@ $("confirm").onclick=async()=>{
   }catch(e){$("notice").textContent=e.message}
   finally{$("confirm").disabled=false}
 };
-function unsaved(){return [...rows.values()].some(q=>q.draft.trim())}
+function unsaved(){return [...rows.values()].some(q=>q.edited && q.draft.trim())}
 $("clear").onclick=()=>{
   if(unsaved()&&!confirm("Remove all questions and unsaved drafts?"))return;
   if(feedState!=="off"||checking) disconnectFeed();
@@ -324,10 +345,10 @@ function feedControls(){
   const active=feedState==="connected", pending=feedState==="pending";
   const dock=!rows.size && !active ? $("startDock") : $("feedDock");
   if($("feed").parentElement!==dock)dock.prepend($("feed"));
-  $("feed").hidden=sample;
+  $("feed").hidden=sample||active;
   $("feed").classList.toggle("primary",!rows.size && !active);
   $("feed").disabled=sample||checking||pending;
-  $("feed").textContent=active?"Refresh questions":pending?"Waiting for sign-in":"Sign in with "+cfg.feed;
+  $("feed").textContent=pending?"Waiting for sign-in":"Sign in with "+cfg.feed;
   $("feedPanel").hidden=feedState==="off" && !$("feedInfo").textContent;
   $("feedName").textContent=cfg.feed;
   if(active && !checking && lastFeed){
@@ -336,18 +357,18 @@ function feedControls(){
     $("feedInfo").textContent=lastFeed.size+" HARO requests · "+fits+" topic matches · "+lastFeed.count+" new"+
       (lastFeed.skipped?" · "+lastFeed.skipped+" unreadable":"")+" · "+lastFeed.time;
   }
-  $("pollLabel").hidden=!active;
+  $("pollLabel").hidden=true;
   $("loginLink").hidden=!pending||!$("loginLink").hasAttribute("href");
   $("logout").hidden=feedState==="off";
   $("logout").textContent=pending?"Cancel":"Disconnect";
-  $("start").hidden=!active;
+  $("start").hidden=true;
   $("start").disabled=checking;
   $("demo").disabled=busy||!!timer||checking||active||pending;
-  $("explain").textContent=active?"No open HARO questions yet. Refresh later or import a digest.":
-    "Use your free "+cfg.feed+" account to find journalist requests that match your topics.";
+  $("explain").hidden = !active;
+  $("explain").textContent = active ? "No open requests." : "";
 }
 function pauseFeed(){
-  lastFeed=null;clearInterval(feedTimer);clearTimeout(authTimer);
+  lastFeed=null;clearInterval(feedTimer);feedTimer=null;clearTimeout(authTimer);
   $("poll").checked=false;
   $("loginLink").removeAttribute("href");
 }
@@ -370,6 +391,7 @@ async function disconnectFeed(){
 }
 async function refreshFeed(){
   if(checking||sample||feedState!=="connected")return;
+  if (!feedTimer) feedTimer=setInterval(()=>{if ($("app").isConnected) refreshFeed()},900000);
   const version=feedVersion;
   checking=true;
   $("feedInfo").textContent="Checking open HARO questions…";
@@ -435,10 +457,20 @@ $("feed").onclick=()=>{
 $("logout").onclick=disconnectFeed;
 $("poll").onchange=()=>{
   clearInterval(feedTimer);
-  if($("poll").checked)feedTimer=setInterval(refreshFeed,900000);
+  if($("poll").checked)feedTimer=setInterval(() => { if ($("app").isConnected) refreshFeed(); },900000);
 };
 request("config").then(info=>{
   cfg=info;
+  $("sort").value="fit";
+  $("auto").checked=true;
+  $("start").hidden=inBoard;
+  if(inBoard && cfg.sites?.length){
+    let site;
+    try{site=sessionStorage.getItem("distribution-factory.site")}catch{}
+    const selectedSite=cfg.sites.find(s=>s.site===site)||cfg.sites[0];
+    cfg.site=selectedSite.site;
+    cfg.topics=selectedSite.topics;
+  }
   feedState=cfg.feedState||"off";
   $("app").hidden=false;
   if(cfg.sites?.length>1){
@@ -448,11 +480,11 @@ request("config").then(info=>{
   }
   $("site").textContent=cfg.site;
   $("sync").hidden=!cfg.source;
-  mailButton("Check "+cfg.source);
+  mailButton("Connect "+cfg.source);
   $("permission").textContent=cfg.source==="Apple Mail"?"Allow access to Mail on this Mac when prompted. Only use this if your HARO subscription arrives in a configured inbox.":"This uses the IMAP account configured at launch in read-only mode.";
-  if(cfg.source) $("explain").textContent="Check "+cfg.source+" or import a HARO digest to find relevant requests.";
   render();
   if(feedState==="connected")refreshFeed();
   if(feedState==="pending")awaitConsent(feedVersion);
   setInterval(()=>{if(rows.size){if(selected&&expired(selected)&&tab!=="Done")tab="Expired";render()}},30000);
 }).catch(e=>{$("error").hidden=false;$("error").textContent=e.message+" If the server stopped, restart the app."});
+}

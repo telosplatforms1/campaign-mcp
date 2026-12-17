@@ -26,7 +26,7 @@ The first report gives you a baseline. Later reports show what's new, what carri
 
 **ChatGPT Search**
 
-Only answers you've observed count toward AI visibility. For automated checks, sign in to Telos in **Wallet** and authorize ChatGPT. Open **Monitoring → Edit checks → AEO/GEO → ChatGPT Search via Telos**. Review the recurring API cost before saving. Each batch checks up to three questions that are due. Each answer stays current for seven days.
+Only answers you've observed count toward AI visibility. For automated checks, sign in to Telos in **Wallet** and authorize GPT-5 Search. Open **Monitoring → Edit checks → AEO/GEO → GPT-5 Search via Telos**. Review the recurring API cost before saving. Each batch checks up to three questions that are due. Each answer stays current for seven days.
 
 Check **AEO/GEO → Engines** to see why a check paused. Open **History** for earlier answers. See [pricing and setup](../VISIBILITY.md#optional-chatgpt-search-through-telos).
 
@@ -36,7 +36,7 @@ For local HARO checks, leave the board running with your feed connected and self
 
 **Open source**
 
-You can check public pages and read saved evidence without keys. Leave the local board, MCP server or research worker running. An external scheduler can call `campaign-mcp research-due` with the same profile. If you miss several scheduled checks, the app catches up in one run. The app alone can check website reports. Standalone topic searches and daily discovery need the research worker.
+You can check public pages and read saved evidence without keys. Leave the local board, MCP server or research worker running. An external scheduler can call `campaign-mcp research-due` with the same profile. If you miss several scheduled checks, the app catches up in one run. The local app also runs scheduled topic and discovery searches assigned to Codex or Claude. API-based searches still require the research worker.
 
 Turn on live ad reports separately for each local platform. Reports include **all** connected accounts on that platform, grouped by currency. They don't assign account totals to a specific website.
 

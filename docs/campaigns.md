@@ -4,6 +4,14 @@
 
 [Plan a test](#find-and-test-wedges) · [Start a campaign](#start-a-campaign) · [Previews](#your-campaigns) · [Approvals](#prepare-a-shared-ad-preview) · [Google display ads](#create-a-paused-google-responsive-display-ad) · [Landing pages](#build-a-landing-page-from-a-reference-site)
 
+## Compare competitor ads
+
+Open **Competitor ads → All likely strong ads** to see current matches across the local profile. Filter by advertiser or platform and select a preview to inspect the assessment. The gallery excludes outdated ratings and mixes advertisers without ranking them.
+
+Ask your agent to “Compare the strongest Facebook ads across our competitors. Show the evidence for each pattern and suggest one test.” The read-only MCP tool `analyze_strong_competitor_ads` accepts `competitor_of` (your brand), `competitor`, `platform`, `limit` and `offset`. It reads saved observations. Counts include creative variants. Follow `next_offset` for more examples. Use `open_creative_board(board_id="likely-strong")` to open the full gallery.
+
+Look at confidence and dates before choosing a test. Public ad activity alone cannot establish sales or return on ad spend.
+
 ## Find and test wedges
 
 A wedge is the first group of buyers you want to reach, the problem they'll pay to solve and the offer you'll test. Say **“Help me find a wedge”** or run **Find a wedge**. Talk through what you know. The agent uses your audit and past results to ask one question at a time and flags the parts you're still guessing about.
@@ -146,7 +154,7 @@ Use the skill and the brand's `DESIGN.md` to build a page that delivers what the
 
 Check that visitors can read the text over the image. Test the CTA on desktop and mobile.
 
-Every page needs to track signups. The agent checks what your site already tracks and fills in the gaps. It carries the link tags and click ID to the signup form and saves them with the account. With the visitor's consent, your server reports signups and first payments through each platform's conversion API.
+Use [Check tracking](campaign-tracking.md) on the campaign to test attribution through signup and the first payment. The agent checks what your site already tracks and fills in the gaps. It carries the link tags and click ID to the signup form and saves them with the account. With the visitor's consent, your server reports signups and first payments through each platform's conversion API.
 
 The agent lists any access tokens you'll need to add to your server settings. If you can't change the server code, it uses link tags and the platform's browser tag. This can miss some signups.
 

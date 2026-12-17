@@ -64,10 +64,10 @@ def hosted(tmp_path, monkeypatch):
 
     @tools.tool()
     def get_campaign_wallet() -> dict:
-        return dict(balance_micros=14250000, status="active", auto_reload=True, low_balance=False,
-                    chatgpt_cost_micros=1500, sensitive="private-field",
+        return dict(wallet_ref="a" * 64, balance_micros=state.get("balance", 14250000), status="active", auto_reload=True, low_balance=False,
+                    chatgpt_cost_micros=20000, sensitive="private-field",
                     entries=[dict(entry_type="debit", feature="ai_visibility", created_at="2026-12-16T14:00:00Z",
-                                  amount_usd=-0.0015, usage_event_id="test-receipt"),
+                                  amount_usd=-0.02, usage_event_id="test-receipt"),
                              dict(entry_type="purchase", created_at="2026-12-15T10:00:00Z", amount_usd=15)])
 
     @tools.tool()
@@ -80,7 +80,7 @@ def hosted(tmp_path, monkeypatch):
 
     async def resource(request):
         return JSONResponse({"resource": f"{base}/mcp", "authorization_servers": [f"{base}/mcp"],
-                             "scopes_supported": (SCOPES + " campaign:wallet campaign:visibility").split()})
+                             "scopes_supported": (SCOPES + " campaign:wallet campaign:gpt5-search").split()})
 
     async def server(request):
         return JSONResponse({"issuer": f"{base}/mcp", "authorization_endpoint": f"{base}/authorize",
@@ -104,17 +104,22 @@ def hosted(tmp_path, monkeypatch):
         return JSONResponse({"access_token": state["token"], "token_type": "Bearer", "expires_in": 7776000,
                              "scope": state.get("returned_scope", state["scope"])})
 
+    async def checkout(request):
+        return JSONResponse({"hosted": True})
+
+    state["base"] = base
     inner = tools.streamable_http_app()
 
     async def guarded(scope, receive, send):
         if scope["type"] == "http" and scope["path"] == "/mcp":
             if dict(scope["headers"]).get(b"authorization") != f"Bearer {state['token']}".encode():
                 refusal = JSONResponse({"detail": "Missing bearer token"}, 401, {
-                    "WWW-Authenticate": f'Bearer resource_metadata="{base}/resource", scope="{SCOPES} campaign:wallet campaign:visibility"'})
+                    "WWW-Authenticate": f'Bearer resource_metadata="{base}/resource", scope="{SCOPES} campaign:wallet campaign:gpt5-search"'})
                 return await refusal(scope, receive, send)
         await inner(scope, receive, send)
 
     app = Starlette(routes=[
+        Route("/distribution-factory/credits", checkout),
         Route("/resource", resource), Route("/.well-known/oauth-authorization-server/mcp", server),
         Route("/register", register, methods=["POST"]), Route("/authorize", authorize),
         Route("/token", token, methods=["POST"]), Mount("/", guarded),
@@ -351,14 +356,14 @@ def test_connectors_in_chrome(hosted, monkeypatch):
             browser_api.expect(guide.locator("code")).to_have_count(0)
             browser_api.expect(guide.locator('a[href*="/platform/ad-connections"]')).to_have_count(0)
             browser_api.expect(guide.locator("ol")).to_contain_text("Reporting only → Continue")
-            browser_api.expect(guide.locator("ol")).to_contain_text("Refresh")
+            browser_api.expect(guide.locator("ol")).not_to_contain_text("select Refresh")
             page.get_by_role("button", name="Close", exact=True).click()
             with page.expect_popup() as popup:
                 page.get_by_text("Sign in to Telos", exact=True).click()
             browser_api.expect(popup.value.locator("body")).to_contain_text("You are signed in to Telos")
             assert popup.value.evaluate("window.opener === null")
             popup.value.close()
-            page.get_by_text("Refresh", exact=True).click()
+            assert not page.get_by_text("Refresh", exact=True).count()
             browser_api.expect(row).to_contain_text("Connected")
             browser_api.expect(page.get_by_text("Manage in Telos", exact=True)).to_have_count(0)
             assert hosted["registered"] == 1 and "campaign:ads" not in hosted["scope"]
@@ -366,6 +371,15 @@ def test_connectors_in_chrome(hosted, monkeypatch):
     finally:
         board.server.should_exit = True
         thread.join(5)
+
+
+def test_signup_to_deposit(hosted):
+    result = approve(telos_sign_in.link(wallet=True, read_only=True, deposit=True))
+    assert result.headers["location"] == "https://telos.example/distribution-factory/credits?wallet=" + "a" * 64
+    assert result.headers["referrer-policy"] == "no-referrer"
+    assert hosted["scope"] == "campaign:wallet"
+    assert not hosted.get("queries")
+    assert telos_sign_in.deposit_page("https://wrong.example") == ""
 
 
 def test_wallet_and_local_schedule(hosted):
@@ -376,13 +390,14 @@ def test_wallet_and_local_schedule(hosted):
     assert hosted["scope"] == "campaign:wallet"
     assert not tv.available()
     assert approve(telos_sign_in.link(wallet=True)).status_code == 200
-    assert hosted["scope"] == "campaign:wallet campaign:visibility"
+    assert hosted["scope"] == "campaign:wallet campaign:gpt5-search"
     assert not telos_sign_in.grant()
     assert tv.available()
     with pytest.raises(ValueError):
         monitoring.configure_monitoring(site, True, ["visibility"], engines=[tv.ENGINE])
     config = monitoring.configure_monitoring(site, True, ["visibility"], engines=[tv.ENGINE],
-                                            visibility_max_cost_micros=1500, run_now=True)
+                                            visibility_max_cost_micros=20000, aeo_budget_micros=150000,
+                                    aeo_frequency="daily", run_now=True)
     assert "wallet_binding" not in config and not hosted.get("queries")
     monitoring.run_due()
     report = monitoring.monitoring_report(site)["reports"][0]
@@ -396,7 +411,8 @@ def test_wallet_and_local_schedule(hosted):
 
 
 @pytest.mark.skipif(not os.getenv("DF_TEST_CHROMIUM"), reason="Set DF_TEST_CHROMIUM to test the wallet")
-def test_wallet_browser(hosted):
+def test_wallet_browser(hosted, monkeypatch):
+    monkeypatch.setenv("CAMPAIGN_MCP_TELOS_URL", hosted["base"])
     from campaign_mcp import board_server
     pw = pytest.importorskip("playwright.sync_api")
     board = board_server.BoardServer()
@@ -410,18 +426,30 @@ def test_wallet_browser(hosted):
             page.goto(board.link().replace("/?key=", "/wallet?key="))
             page.get_by_text("Connect your wallet", exact=True).wait_for()
             price = page.locator(".wallet-price")
-            pw.expect(price.locator("div").first).to_have_text("AEO search")
-            pw.expect(price).to_contain_text("Up to $0.0045 per batch of 3")
-            for action in ("Sign in to Telos", "Authorize ChatGPT"):
-                with page.expect_popup() as popup:
-                    page.get_by_role("button", name=action).click()
-                popup.value.get_by_text("Telos connected.", exact=False).wait_for()
-                popup.value.close()
-                page.get_by_role("button", name="Refresh").click()
-                page.get_by_text("$14.25", exact=True).wait_for()
+            pw.expect(price.locator("div").first).to_have_text("GPT-5 Search")
+            pw.expect(price).to_contain_text("Up to $0.06 per batch of 3")
+            with page.expect_popup() as first:
+                page.get_by_role("button", name="Add credits").click()
+            first.value.wait_for_url(hosted["base"] + "/distribution-factory/credits?wallet=" + "a" * 64)
+            assert first.value.evaluate("window.opener === null")
+            assert hosted["scope"] == "campaign:wallet"
+            first.value.close()
+            page.get_by_text("$14.25", exact=True).wait_for()
+            with page.expect_popup() as popup:
+                page.get_by_role("button", name="Authorize GPT-5 Search").click()
+            popup.value.get_by_text("Telos connected.", exact=False).wait_for()
+            popup.value.close()
+            assert not page.get_by_role("button", name="Refresh").count()
+            page.get_by_text("$14.25", exact=True).wait_for()
             page.get_by_role("link", name="Monitoring", exact=True).last.wait_for()
-            page.get_by_text("-$0.0015", exact=True).wait_for()
-            assert page.get_by_role("link", name="Add credits").get_attribute("href") == "https://telos.example/platform/billing"
+            page.get_by_text("-$0.02", exact=True).wait_for()
+            with page.expect_popup() as deposit:
+                page.get_by_role("button", name="Add credits").click()
+            deposit.value.wait_for_url(hosted["base"] + "/distribution-factory/credits?wallet=" + "a" * 64)
+            hosted["balance"] = 24250000
+            deposit.value.close()
+            page.get_by_text("$24.25", exact=True).wait_for()
+            assert hosted["scope"] == "campaign:wallet campaign:gpt5-search"
             assert "private-field" not in page.request.get(page.url.replace("/wallet", "/api/workspace/wallet")).text()
             for width in (1280, 390):
                 page.set_viewport_size({"width": width, "height": 820})
@@ -434,7 +462,7 @@ def test_wallet_browser(hosted):
             page.set_viewport_size({"width": 1280, "height": 820})
             page.get_by_role("link", name="Monitoring", exact=True).last.click()
             page.get_by_role("button", name="Set up monitoring").click()
-            check = page.get_by_role("checkbox", name="ChatGPT Search via Telos", exact=False)
+            check = page.get_by_role("checkbox", name="GPT-5 Search via Telos", exact=False)
             assert not check.is_checked()
             assert next(e["limit"] for e in monitoring.monitoring_report(site)["engine_choices"] if e["engine"] == tv.ENGINE) == 3
             assert not page.get_by_role("checkbox", name="Gemini", exact=False).count()
@@ -442,8 +470,17 @@ def test_wallet_browser(hosted):
             page.get_by_role("button", name="Enable monitoring").click()
             page.get_by_role("button", name="Edit checks").wait_for()
             saved = monitoring.monitoring_report(site)
-            assert saved["engines"] == [tv.ENGINE] and saved["visibility_max_cost_micros"] == 1500
+            assert saved["engines"] == [tv.ENGINE] and saved["visibility_max_cost_micros"] == 20000
             assert not hosted.get("queries")
+            page.goto(board.link().replace("/?key=", "/aeo-geo?key="))
+            page.get_by_role("button", name="Edit budget and frequency").click()
+            page.get_by_label("Monthly budget (USD)").fill("0.12")
+            page.get_by_label("Monitoring frequency").select_option("weekly")
+            page.get_by_role("button", name="Approve budget and frequency").click()
+            page.get_by_text("Automatic AEO scheduled", exact=False).wait_for()
+            edited = monitoring.monitoring_report(site)
+            assert edited["aeo_budget_micros"] == 120000 and edited["aeo_frequency"] == "weekly"
+            assert edited["categories"] == saved["categories"] and not hosted.get("queries")
             page.get_by_role("link", name="Wallet", exact=True).first.click()
             page.get_by_role("button", name="Disconnect wallet").click()
             page.get_by_text("Connect your wallet", exact=True).wait_for()

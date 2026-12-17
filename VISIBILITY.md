@@ -4,12 +4,12 @@ The AEO audit checks how easily a reader can locate a direct answer on the suppl
 
 ## Buyer intent scoring
 
-In **AEO/GEO → Questions**, click **Copy scoring request**, paste it into
-the chat connected to Distribution Factory and refresh the board after the
-agent saves its judgments. Open **Buyer intent** to see a score and reason or
-edit supporting metrics.
+In **AEO/GEO → Set up automatic AEO**, approve a monthly USD budget and a daily or weekly batch.
+The board generates questions from the website profile and identifies buyer intent by question type.
+It shows saved model assessments where available. **Recommendations** lists suggested page improvements.
+The worker records mentions, citations and competitor gaps automatically. Publishing stays separate.
 
-The model in that chat evaluates each question in the context of your product.
+An optional model assessment adds more detail to a question.
 It considers fit, constraints, urgency and evidence that the buyer is deciding
 what to purchase. The score ranges from 0 to 100. A high score indicates
 stronger evidence of purchase readiness. A word like “cheapest” does not
@@ -63,32 +63,30 @@ Use one market and currency. Supply only first-party or independently licensed
 AEO data. Never transfer Google Ads API results into AEO. Leave unavailable
 measurements blank.
 
-Questions without a model assessment appear as **Unscored**, including older
-entries with only a category. They follow scored questions, including scores
-of zero. Monitoring checks neutral questions first and keeps score order
-within each group. Content briefs use the highest scored question for each
+The dashboard shows the buying stage when no individual score exists. Automated checks rotate
+through unseen questions first, then the oldest eligible observations. Content briefs use the highest scored question for each
 topic while observed competitor gaps take precedence. Saving scores preserves
 answer history and never starts collection.
 
-## Optional ChatGPT Search through Telos
+## Optional GPT-5 Search through Telos
 
-Automated ChatGPT AEO requires a paid integration to cover provider API costs. The local audit and saved reports are free.
+Automated GPT-5 Search requires a paid integration to cover provider API costs. The local audit and saved reports are free.
 
-1. In Distribution Factory, open **Wallet → Sign in to Telos**. Approve read access and select **Refresh**. Your Telos account holds the balance and recent transactions across all websites. Use **Add credits** to open the existing Telos billing page. Normal wallet top-up terms apply.
-2. Choose **Authorize ChatGPT** and approve access for paid checks, then refresh. This does not start searches. Wallet access is separate from ad account authorization. After a local sign-in change, reconfirm the schedule before spending.
-3. To start, open **Monitoring → Set up monitoring** (or **Edit checks**). Under **AEO/GEO**, select **ChatGPT Search via Telos | en-CA** and save to approve recurring checks. Deselect it to stop future paid checks. Paid checks start off. Disconnecting a local wallet stops future local checks. Pause hosted schedules separately.
+1. Open **Wallet → Add credits**. Sign in or choose **Create an account** and complete verification. Authorize wallet read access. No manual approval is required. Confirm the account, amount and total in the Telos window, then pay on Stripe. After confirmation the window closes and Wallet refreshes. The same Telos balance and transactions are available across websites. To view your balance without depositing, choose **Sign in to Telos**.
+2. Choose **Authorize GPT-5 Search** and approve access for paid checks, then refresh. This does not start searches. Wallet access is separate from ad account authorization. After a local sign-in change, reconfirm the schedule before spending.
+3. Open **AEO/GEO → Set up automatic AEO**. Approve the monthly site budget and frequency for GPT-5 Search via Telos. Use **Monitoring → Edit checks** to stop future paid checks. Paid checks start off. Disconnecting a local wallet stops future local checks. Pause hosted schedules separately.
 
-Telos sends public buyer questions to Bright Data for Canadian ChatGPT Search results. Keep private information out of these questions. The supplier runs the search. A result does not verify an incognito session. Reports keep the engine separate and mark the source list incomplete, so missing URLs do not lower the citation rate.
+Telos sends public buyer questions to OpenAI’s `gpt-5-search-api` with Canadian location context. These are API observations. The citations may be incomplete.
 
-The price is the configured supplier cost with no markup, capped at **US$0.0015** per completed answer ([published rate](https://brightdata.com/products/web-scraper/chatgpt)). A batch covers up to three due questions ($0.0045 maximum). Answers stay current for seven days. Twelve successful checks cost at most $0.018 across four batches.
+The Wallet reserves **US$0.02** per question. A cited completion costs $0.01 plus estimated token costs up to that limit, or at most $0.06 per batch of three. OpenAI does not offer a hard dollar cap on retrieved content for this model. If provider spend must also be capped, leave collection off. Budgets and cadence use Toronto calendar dates.
 
 The wallet follows [o11’s per-call model](https://docs.o11.ai/pricing/). Telos reserves credits first, releases them on provider failure and records a receipt on success. A duplicate request cannot debit twice. If delivery is uncertain, check Telos Usage before resuming. A charge can settle before the worker receives the answer. Users need only their Telos account and credits.
 
 ### Hosted setup
 
-1. Confirm supplier access and permission for the intended use. Configure the Telos API with `BRIGHT_DATA_API_KEY`, `TELOS_VISIBILITY_ENABLED=1` and enforced wallet billing for eligible owners. Set `TELOS_CHATGPT_COST_MICROS` to the contracted USD cost per delivered record in millionths of a dollar (0 through 1500). Set zero for fully credited usage. A missing or invalid rate disables collection. The returned snapshot does not include the final invoice price. Operators must update this rate for discounts and credits before enabling paid traffic and reconcile it against invoices. Optionally set `TELOS_VISIBILITY_MONTHLY_CAP_MICROS` per owner in millionths of a US dollar. Outstanding wallet reservations count against available funds.
+1. Keep `OPENAI_API_KEY` on the API server. Enable `TELOS_VISIBILITY_ENABLED=1` only after accepting variable provider costs. Enforce wallet billing for eligible owners. Optional `TELOS_VISIBILITY_MONTHLY_CAP_MICROS` limits Wallet spend per owner.
 2. Share a dedicated random `TELOS_VISIBILITY_SERVICE_TOKEN` of at least 32 characters between the API and trusted hosted worker. Configure the worker with `TELOS_VISIBILITY_ORIGIN` set to the HTTPS origin of the Telos API. Keep the supplier key on the API only. Use the bundled engine catalog and owner-scoped managed storage. A custom collectors file replaces the catalog.
-3. In an MCP client, read `monitoring_report` and show the selected engine's `billing` text. After explicit approval, call `configure_monitoring` with the site, monitoring enabled, the visibility category, the exact engine label and `visibility_max_cost_micros=1500`. Preserve other selected engines and categories when providing those lists. Never use a paid engine as an automatic fallback.
+3. In an MCP client, read `monitoring_report` and show the selected engine's `billing` text. After explicit approval, call `configure_monitoring` with `enabled=true`, `aeo_only=true`, `visibility_max_cost_micros=20000`, the approved `aeo_budget_micros` (USD millionths) and `aeo_frequency` (daily or weekly). Never use a paid engine as an automatic fallback.
 
 ## Start in an MCP client
 
@@ -220,7 +218,7 @@ The browser reads answers from live search pages. No subscription, API key, brow
 1. Save a public profile under **Website setup**. Open **Monitoring** and choose **Set up monitoring** or **Edit checks**.
 2. Keep **AEO/GEO** checked. Choose automatic and guided engines separately. The [packaged catalog](src/campaign_mcp/live-engines.json) works without a key or subscription. Each automatic question goes to the named service in a fresh signed-out context. The service can still see the network address and question.
 3. Enable monitoring. **Run now** requests a batch. Otherwise the first due daily check runs with the next scheduled report. A second report on the same day carries forward the result. Up to two due engines run per batch, with least recently run engines first. The packaged Gemini settings allow three questions per batch and skip completed questions for seven days.
-4. Open **AEO/GEO → Engines** to inspect progress and any stop. Choose **Record manually** to enter a real completed answer. After resolving an issue and confirming access, **Resume** allows the next scheduled batch. No automatic challenge retries.
+4. Open **AEO/GEO → Engines** to inspect progress and any stop. After resolving an issue and confirming access, **Resume** allows the next scheduled batch. No automatic challenge retries.
 5. Review **History** for older profiles and dates. Changing topics, competitors or brand starts a separate measurement series. Pausing monitoring, deselecting an engine and report rotation keep observations intact. Older series are scoped to this owner, domain and origin. History reads the same persistent database and does not scan or import other workspaces.
 
 For an agent, read `monitoring_report` for `engine_choices`. Pass only selected automatic or guided labels to `configure_monitoring` as `engines`, include `visibility` in the selected categories, and preserve all unrelated settings. Omit `engines` to keep a selection. Pass an empty list for saved evidence only. In `answer_visibility_report`, history is all-time per engine and profile. Use a history version as `series` in `answer_visibility_evidence` for paged evidence including observations older than 30 days. Without a series the usual date window applies.

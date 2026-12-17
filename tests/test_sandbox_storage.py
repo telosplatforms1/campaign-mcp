@@ -100,6 +100,16 @@ class SandboxStorageTests(unittest.TestCase):
         self.assertEqual(datetime.fromisoformat(research.get_campaign_research_topic()["next_run_at"]), next_morning)
         self.assertEqual(research.list_campaign_opportunities()["opportunities"][0]["title"], "New release")
 
+    def test_monitor_before_manual_queue(self):
+        self.file.parent.mkdir()
+        with sqlite3.connect(self.file) as db:
+            db.execute("CREATE TABLE monitor(singleton INTEGER PRIMARY KEY, topic TEXT, checkpoints TEXT, next_run REAL)")
+            db.execute("INSERT INTO monitor VALUES (1, 'Models', '{}', 2000000000)")
+        for _ in range(2):
+            with local_research._db() as db:
+                rows = db.execute("SELECT topic, checkpoints, next_run, manual_status FROM research_topics").fetchall()
+                self.assertEqual([tuple(row) for row in rows], [('Models', '{}', 2000000000, None)])
+
     def test_single_topic_storage_is_migrated_and_new_topics_keep_independent_state(self):
         morning = datetime(2026, 12, 7, 11, tzinfo=ZoneInfo("America/Toronto"))
         self.file.parent.mkdir()

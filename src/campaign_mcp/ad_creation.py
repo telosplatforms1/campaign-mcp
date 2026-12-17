@@ -1,8 +1,42 @@
 """Execute shared local and hosted ad workflows from an exact approved draft."""
 
+from contextlib import contextmanager
+from contextvars import ContextVar
+
 from . import ads_mcp, credential_context, drafts, google, linkedin_ads, openai_ads, reddit, telos_sign_in
 from .storage import managed_file
 from .shared_auth import Provider as AdProvider
+
+
+_verified = ContextVar("verified_campaign", default=None)
+
+
+@contextmanager
+def verified_campaign(card):
+    """Only the internal campaign executor can scope one exact, verified provider revision."""
+    from . import campaign_tracking
+
+    campaign_tracking.require_current(card)
+    ref = card["delivery"]
+    token = _verified.set((card["platform"], ref["draft_id"], ref["revision"]))
+    try:
+        yield
+    finally:
+        _verified.reset(token)
+
+
+def _delivery_guard(provider, draft_id, revision):
+    if _verified.get() == (provider, draft_id, revision):
+        return
+    action = drafts.variant_at(drafts.get_preview(draft_id), revision, provider, approved=True)
+    args = action.get("arguments", {})
+    # Keep standalone, explicitly paused drafts and emergency stops available.
+    name = action["tool"].lower()
+    if name.startswith(("pause_", "stop_", "disable_")):
+        return
+    if name in ("create_campaign", "create_ad", "create_ad_group", "create_ad_set") and args.get("status") == "PAUSED":
+        return
+    raise drafts.DraftError("Attach this action to a campaign and verify tracking before delivery.")
 
 
 def require_local_account():
@@ -14,9 +48,9 @@ def require_local_account():
 def create_approved_ad(draft_id: str, revision: str, provider: AdProvider) -> dict:
     """Create the exact approved ad on the selected provider.
 
-    Google, LinkedIn, Reddit and ChatGPT Ads ads are created with delivery
-    paused. An X, Meta or TikTok proposal is an account change the advertiser approved
-    as shown, and it runs exactly as saved.
+    Google, LinkedIn, Reddit and ChatGPT Ads start paused. For Meta, TikTok and X,
+    route delivery through a tracking-verified campaign. Standalone creation is
+    limited to explicitly paused drafts and stop actions.
 
     Call only when the advertiser separately requests creation after approving
     the draft in Telos. For LinkedIn, the preview must explicitly include
@@ -26,6 +60,7 @@ def create_approved_ad(draft_id: str, revision: str, provider: AdProvider) -> di
     """
     with drafts.change_hosted_draft():
         if provider in ads_mcp.PLATFORMS:
+            _delivery_guard(provider, draft_id, revision)
             return ads_mcp.PLATFORMS[provider].run_approved_action(draft_id, revision)
         draft = drafts.get_preview(draft_id)
         variant = drafts.variant_at(draft, revision, provider, approved=True)

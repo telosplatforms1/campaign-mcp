@@ -1,20 +1,22 @@
-import { automation, statusLabel } from './autopilot.js';
-import { sidebar } from './sidebar.js';
+import { automation, reviewStatus, statusLabel, trackingLabel } from './autopilot.js';
 import { h, icon, progress } from './dom.js';
 
 const day = (value) => value && new Date(value).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 
 /** The lists a campaign can be in, by the address that opens each one. */
 const views = {
-  '': { label: 'Campaigns', empty: 'Ask your assistant to start a campaign. It names it and adds it here, and the previews open when you click it.' },
-  '#past': { label: 'Past ads' },
-  '#competitors': { label: 'Competitor ads' },
+  '': { label: 'Campaigns', empty: 'No campaigns yet.' },
+  '#past': { label: 'Past ads', empty: 'No past ads yet.' },
+  '#competitors': { label: 'Competitor ads', empty: 'No competitor ads saved yet.' },
 };
 const viewOf = ({ competitor_of, items, ran }) => competitor_of ? '#competitors' : items && ran === items ? '#past' : '';
 
 /** Where a campaign stands, as its icon and the words beside it. */
-function standing({ kind, status, items, ran, proposed, changes_requested, approved, with_signals }) {
-  if (kind === 'proposal') return [status === 'approved' ? 'copy-approved' : status, statusLabel(status)];
+function standing({ kind, status, page_status, items, ran, proposed, changes_requested, approved, with_signals }) {
+  if (kind === 'proposal') {
+    const state = reviewStatus(status, page_status);
+    return [state === 'approved' ? 'copy-approved' : state, statusLabel(state)];
+  }
   if (with_signals !== undefined) return ['past', with_signals + ' of ' + items + ' with signals'];
   if (!items) return ['draft', 'Draft'];
   if (ran === items) return ['past', `${ran} ${ran === 1 ? 'ad' : 'ads'}`];
@@ -53,15 +55,13 @@ export class CampaignList {
   constructor(page, request) {
     Object.assign(this, { page, request, view: location.hash in views ? location.hash : '', campaigns: [] });
     page.classList.add('listing');
-    this.nav = h('div');
-    const { shell, home } = sidebar(page, { extra: this.nav });
-    this.home = home;
     const site = new URLSearchParams(location.hash.slice(1)).get('automation');
     const settings = automation(request, async message => { await this.load(); this.notice.textContent = message; }, site);
     this.filter = h('select', { 'aria-label': 'Filter by status', onchange: () => this.render() });
     this.tools = h('div', { class: 'workspace campaign-tools' }, this.filter, settings.trigger, settings.dialog);
-    page.replaceChildren(shell,
-      h('main', { class: 'campaigns' }, h('div', { class: 'title' }, this.heading = h('h1'), this.notice = h('span', { class: 'notice', role: 'status' }), this.tools),
+    page.replaceChildren(
+      h('main', { class: 'campaigns' }, h('div', { class: 'title' }, this.heading = h('h1'), this.notice = h('span', { class: 'notice', role: 'status' }), this.tools,
+        this.view === '#competitors' && h('a', { class: 'strong-link', href: '/campaigns/likely-strong' }, 'All likely strong ads', icon('next'))),
         this.list = h('div', { onkeydown: (event) => this.move(event) })),
     );
     if (site) {
@@ -81,10 +81,8 @@ export class CampaignList {
   render() {
     const focused = this.list.getRootNode().activeElement?.closest('[data-campaign]')?.dataset.campaign;
     const inView = (key) => this.campaigns.filter((campaign) => viewOf(campaign) === key);
-    if (!inView(this.view).length) this.view = '';
     const all = inView(this.view);
-    const states = new Map(all.map(c => [standing(c)[0], c.kind === 'proposal' ? statusLabel(c.status)
-      : c.status === 'review' ? 'Awaiting review' : standing(c)[1]]));
+    const states = new Map(all.map(c => [standing(c)[0], c.kind !== 'proposal' && c.status === 'review' ? 'Awaiting review' : standing(c)[1]]));
     const selected = this.filter.value;
     this.filter.replaceChildren(h('option', { value: '' }, 'All statuses'),
       ...[...states].map(([key, label]) => h('option', { value: key }, label)));
@@ -94,15 +92,9 @@ export class CampaignList {
     // A competitor's board is named after it, so what tells those apart is whose competitor it is.
     this.ownerOf = (campaign) => campaign.competitor_of || campaign.brand;
     this.owners = new Set(shown.map(this.ownerOf)).size;
-    this.home.setAttribute('aria-current', this.view ? 'false' : 'page');
-    this.nav.replaceChildren(...Object.entries(views).filter(([key]) => key && inView(key).length).map(([key, { label }]) =>
-      h('button', { type: 'button', title: label, 'aria-label': label, 'aria-pressed': String(this.view === key), onclick: () => {
-        this.view = key;
-        history.replaceState(null, '', key);
-        this.render();
-      } }, icon(key === '#past' ? 'past' : 'compare'), h('span', {}, label))));
     this.tools.hidden = !!this.view;
-    this.heading.textContent = document.title = views[this.view].label;
+    this.heading.textContent = views[this.view].label;
+    if (this.page.isConnected) document.title = this.heading.textContent;
     this.list.replaceChildren(shown.length ? h('div', { class: 'rows', role: 'table', 'aria-label': this.heading.textContent }, this.headers(), shown.map((campaign) => this.row(campaign)))
       : h('p', { class: 'none' }, views[this.view].empty));
     if (focused) this.list.querySelector(`[data-campaign="${focused}"] a`)?.focus();
@@ -119,7 +111,8 @@ export class CampaignList {
     const activity = changes && [['kept', 'kept'], ['dropped', 'dropped'], ['resumed', 'resumed'], ['new_variations', 'added']]
       .filter(([key]) => changes[key]).map(([key, title]) => changes[key] + ' ' + title).join(' · ');
     const link = h('a', { href: `/campaigns/${campaign.board_id}` }, campaign.name);
-    const name = h('span', { class: 'name', role: 'cell' }, link, (this.owners > 1 || campaign.kind === 'proposal') && h('small', {}, this.ownerOf(campaign)));
+    const name = h('span', { class: 'name', role: 'cell' }, link, (this.owners > 1 || campaign.kind === 'proposal') && h('small', {}, this.ownerOf(campaign)),
+      campaign.tracking && h('small', { class: 'tracking-state ' + campaign.tracking }, 'Tracking · ' + trackingLabel(campaign.tracking)));
     const edit = h('button', { type: 'button', class: 'tool', 'aria-label': `Rename ${campaign.name}`, title: 'Rename', onclick: () => {
       this.renaming = true;
       const field = nameField(campaign.name, (next) => this.rename(campaign, next));

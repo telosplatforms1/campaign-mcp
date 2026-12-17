@@ -81,6 +81,25 @@ class SignalTests(unittest.TestCase):
         self.assertFalse(changed["performance"][self.item]["history"])
         self.assertRaises(boards.BoardChanged, self.add, 300)
 
+    def test_weekly_toronto_window_and_manual_refresh(self):
+        self.make()
+        start = tracking._window(self.day, 11)
+        with boards._database() as db:
+            db.execute("CREATE TABLE competitor_schedule(site TEXT PRIMARY KEY, hour INTEGER)")
+            db.execute("INSERT INTO competitor_schedule VALUES ('Client', 11)")
+        state = {"manual": False, "done": set()}
+        with patch.object(tracking.time, "time", return_value=start-1):
+            self.assertIsNone(tracking._claim(self.board, state))
+        with patch.object(tracking.time, "time", return_value=start):
+            self.assertIsNotNone(tracking._claim(self.board, state))
+            self.assertIsNone(tracking._claim(self.board, state))
+        with boards._database() as db:
+            db.execute("UPDATE competitor_checks SET lease=?", (start,))
+        with patch.object(tracking.time, "time", return_value=start-180):
+            state["manual"] = True
+            self.assertIsNotNone(tracking._claim(self.board, state))
+            self.assertIsNone(tracking._claim(self.board, state))
+
     def test_lease_prevents_overlap_and_recovers_on_expiry(self):
         self.make()
         state = {"done": set(), "manual": False}

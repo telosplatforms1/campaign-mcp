@@ -66,14 +66,21 @@ def _db():
             CREATE INDEX IF NOT EXISTS opportunities_recent ON opportunities (topic, detected_at DESC);
         """)
         if connection.execute("SELECT 1 FROM sqlite_master WHERE name = 'monitor'").fetchone():
-            connection.execute("""
-                INSERT INTO research_topics
-                    (topic, checkpoints, next_run, manual_status, manual_requested_at, manual_result)
-                SELECT topic, checkpoints, next_run,
-                       CASE status WHEN 'running' THEN 'queued' ELSE status END, requested_at, result
-                FROM monitor LEFT JOIN manual_research USING (singleton)
-            """)
-            connection.execute("DROP TABLE manual_research")
+            if connection.execute("SELECT 1 FROM sqlite_master WHERE name = 'manual_research'").fetchone():
+                connection.execute("""
+                    INSERT INTO research_topics
+                        (topic, checkpoints, next_run, manual_status, manual_requested_at, manual_result)
+                    SELECT topic, checkpoints, next_run,
+                           CASE status WHEN 'running' THEN 'queued' ELSE status END, requested_at, result
+                    FROM monitor LEFT JOIN manual_research USING (singleton)
+                """)
+                connection.execute("DROP TABLE manual_research")
+            else:
+                # Early single-topic profiles predate the manual request queue.
+                connection.execute("""
+                    INSERT INTO research_topics (topic, checkpoints, next_run)
+                    SELECT topic, checkpoints, next_run FROM monitor
+                """)
             connection.execute("DROP TABLE monitor")
         connection.commit()
         yield connection
@@ -244,6 +251,19 @@ def _finish_run(db, topic, lease, now, manual, result):
                    (status, json.dumps(result) if result is not None else None, topic))
 
 
+def run_local_clients():
+    """Only opted-in subscription jobs. Never initiate provider billing from the board."""
+    if managed_file() or not _path().exists():
+        return
+    from . import distribution
+    distribution.run_due(clients_only=True)
+    with _db() as db:
+        topics = [r["topic"] for r in _topics(db) if "client" in r.keys() and r["client"] in ("codex", "claude")
+                  and (r["next_run"] <= _now().timestamp() or r["manual_status"] in ("queued", "running"))]
+    for topic in topics:
+        _run_topic(topic, True, collect_and_analyze, clients_only=True)
+
+
 def run_search(*, due_only=False, fetch=collect_and_analyze, topic=None, monitoring_only=False):
     from . import monitoring, autopilot
     if monitoring_only:
@@ -289,12 +309,14 @@ def _search_topics(due_only, fetch, topic):
     }
 
 
-def _run_topic(topic, due_only, fetch):
+def _run_topic(topic, due_only, fetch, *, clients_only=False):
     now = _now()
     lease = uuid4().hex
     with _db() as db:
         db.execute("BEGIN IMMEDIATE")
         row = db.execute("SELECT * FROM research_topics WHERE topic = ?", (topic,)).fetchone()
+        if clients_only and (not row or row["client"] not in ("codex", "claude")):
+            return None
         manual = row["manual_status"] in {"queued", "running"}
         if (due_only and not manual and row["next_run"] > now.timestamp()) or (row["lease_until"] or 0) > now.timestamp():
             return None

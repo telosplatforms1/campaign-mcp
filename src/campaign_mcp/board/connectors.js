@@ -1,5 +1,4 @@
 import { h } from './dom.js';
-import { sidebar } from './sidebar.js';
 
 const methods = { reddit: 'Developer app', linkedin: 'Native OAuth', google: 'Google Cloud', x: 'Developer app',
   meta: 'Developer app', openai: 'Advertiser API key', tiktok: 'Browser sign-in' };
@@ -16,21 +15,24 @@ const external = (href, label) => h('a', { href, class: 'cx-link', target: '_bla
 
 export async function connectors(page, request) {
   document.title = 'Connectors · Distribution Factory';
-  const { shell } = sidebar(page, { section: 'connectors' });
   const content = h('div', { class: 'ws-content' });
   const notice = h('p', { class: 'cx-notice', role: 'status' });
   const dialog = h('dialog', { 'aria-labelledby': 'cx-heading' });
   // A closed dialog must not retain a copy of a user-entered credential.
   dialog.addEventListener('close', () => { if (!dialog.open) dialog.replaceChildren(); });
-  const refresh = button('Refresh', () => run(() => load(hosted)));
+  const onReturn = () => {
+    if (!main.isConnected) window.removeEventListener('focus', onReturn);
+    else if (!dialog.open && !busy) run(() => load(hosted));
+  };
+  window.addEventListener('focus', onReturn);
   const browse = button('Setup guides', () => guideDialog());
   const localTab = button('Open source', () => select(false));
   const telosTab = button('Telos', () => select(true));
   const panel = h('div');
   const main = h('main', { class: 'workspace connectors' },
-    h('div', { class: 'ws-top' }, h('h1', {}, 'Connectors'), h('div', { class: 'cx-actions' }, browse, refresh)), content, dialog);
+    h('div', { class: 'ws-top' }, h('h1', {}, 'Connectors'), h('div', { class: 'cx-actions' }, browse)), content, dialog);
   page.classList.add('listing');
-  page.replaceChildren(shell, main);
+  page.replaceChildren(main);
   content.append(h('div', { class: 'ws-tabs', role: 'group', 'aria-label': 'Ad account setup' }, localTab, telosTab), notice, panel);
 
   let names, data, hosted, remote, busy = false;
@@ -44,7 +46,7 @@ export async function connectors(page, request) {
     if (busy) return;
     busy = true;
     panel.inert = true;
-    browse.disabled = refresh.disabled = localTab.disabled = telosTab.disabled = true;
+    browse.disabled = localTab.disabled = telosTab.disabled = true;
     notice.textContent = message;
     try {
       const result = await task();
@@ -54,7 +56,7 @@ export async function connectors(page, request) {
     } finally {
       busy = false;
       panel.inert = false;
-      browse.disabled = refresh.disabled = localTab.disabled = telosTab.disabled = false;
+      browse.disabled = localTab.disabled = telosTab.disabled = false;
     }
   }
 
@@ -176,12 +178,19 @@ export async function connectors(page, request) {
         }
         if (tab && !tab.closed) {
           tab.location.replace(url);
+        if (tab) {
+          const deadline = Date.now() + 300000;
+          const poll = setInterval(() => {
+            if (!main.isConnected || Date.now() > deadline) return clearInterval(poll);
+            if (tab.closed) { clearInterval(poll); onReturn(); }
+          }, 750);
+        }
         } else {
           const link = external(url, 'Continue in Telos');
           link.onclick = () => dialog.close();
           show('Continue in your browser', [note('Your browser blocked the new tab.')], link);
         }
-        return 'After approving access, return here and select Refresh.';
+        return 'After approving access, return here.';
       } catch (error) {
         tab?.close();
         throw error;
@@ -198,7 +207,7 @@ export async function connectors(page, request) {
     const level = levelSelect(!hosted || data.telos.can_write);
     const apiKey = hosted && platform === 'openai';
     show('Connect ' + names[platform], [note(hosted
-      ? apiKey ? 'Enter your advertiser API key on the Telos page.' : 'Approve this platform in Telos, then return here and select Refresh.'
+      ? apiKey ? 'Enter your advertiser API key on the Telos page.' : 'Approve this platform in Telos, then return here.'
       : 'Approve access in your browser. The sign-in is saved in this local profile.'),
     !apiKey && h('label', {}, 'Access', level), note('Creating ads still requires separate approval.')],
     button('Continue', () => {
@@ -318,8 +327,6 @@ export async function connectors(page, request) {
         actions.push(button('Change access', () => login(p)));
       }
     } else {
-      if (saved || row.external && row.status !== 'not_connected')
-        actions.push(button('Verify', () => check(p)));
       if (row.ready) actions.push(button(saved ? 'Reconnect' : 'Connect', () => login(p)));
       if (row.saved.length || row.environment.length < Object.keys(data.guides.open_source[p].fields).length)
         actions.push(button(row.saved.length ? 'Manage' : 'Setup', () => setup(row)));
@@ -337,30 +344,26 @@ export async function connectors(page, request) {
 
   function sources() {
     const { research, telos } = data;
-    const details = (key, description, action, title) => h('div', { class: 'ws-row' },
-      h('div', {}, guideButton(key, title), note(description)), action);
+    const details = (key, action, title, state) => h('div', { class: 'ws-row' },
+      h('div', {}, guideButton(key, title)), state && h('span', {}, state), action);
     const open = (href, text) => h('a', { href }, text);
     const keyRow = platform => {
       const row = { ...research.keys[platform], platform };
-      const description = row.environment.length ? 'Managed by environment' :
-        row.saved.length ? 'Key saved in ' + data.store : platform === 'xai' ? 'Search X for research signals.' : 'Search news and Reddit.';
-      return details(platform, description, (!row.environment.length || row.saved.length) &&
-        button(row.saved.length ? 'Manage' : 'Setup', () => setup(row)));
+      const state = row.environment.length ? 'Managed by environment' : row.saved.length ? 'Key saved' : '';
+      return details(platform, (!row.environment.length || row.saved.length) &&
+        button(row.saved.length ? 'Manage' : 'Setup', () => setup(row)), undefined, state);
     };
     const setup = (key) => telos.origin && external(data.guides.telos[key].links[0].url, 'Open in Telos');
     return h('section', { class: 'cx-sources', 'aria-label': 'Other connectors' },
-      h('div', { class: 'cx-intro' }, h('h2', {}, 'Other connectors'),
-        hosted && telos.origin && external(telos.origin + '/platform/connectors', 'All Telos connectors')),
-      hosted ? details('github', 'Choose repositories for landing pages and code review.', setup('github'))
-        : details('github', 'Use a local checkout for landing pages and sales tracking.', button('Setup', () => guideDialog('github')), 'Project files'),
-      hosted ? details('posthog', 'Connect product analytics to your Telos workspace.', setup('posthog'))
-        : details('posthog', 'Use reports from your own analytics or billing tools.', button('Setup', () => guideDialog('posthog')), 'Analytics & revenue'),
-      details('research', (research.hosted ? 'Telos' : 'Local') + ' backend. Saved research is available without new searches.',
-        open('/signals', 'View signals')),
+      hosted && telos.origin && external(telos.origin + '/platform/connectors', 'All Telos connectors'),
+      hosted ? details('github', setup('github'))
+        : details('github', button('Setup', () => guideDialog('github')), 'Project files'),
+      hosted ? details('posthog', setup('posthog'))
+        : details('posthog', button('Setup', () => guideDialog('posthog')), 'Analytics & revenue'),
+      details('research', open('/signals', 'View signals')),
       !hosted && [keyRow('xai'), keyRow('perplexity')],
-      details('ai_search', 'Automated ChatGPT AEO requires a paid integration to cover API costs. Connect your Telos wallet to get started.', open('/wallet', 'Wallet')),
-      details('haro', (data.connectively ? 'Connectively installed. ' : 'Import a digest or install the Connectively extension. ') +
-        'Use your own HARO account for email and replies.', open('/haro/', 'HARO inbox')));
+      details('ai_search', open('/wallet', 'Wallet')),
+      details('haro', open('/haro/', 'HARO inbox')));
   }
 
   function render() {
@@ -368,11 +371,6 @@ export async function connectors(page, request) {
     localTab.setAttribute('aria-pressed', String(!hosted));
     telosTab.setAttribute('aria-pressed', String(hosted));
     const title = hosted ? (signed_in ? 'Signed in to Telos' : 'Connect through Telos') : 'Ad accounts on this device';
-    const description = hosted ? signed_in
-      ? (can_write ? 'Reporting and ads.' : 'Reporting only.') + ' Select Refresh to check each platform and connect missing accounts here.'
-      : 'Use Telos to manage sign-ins without setting up developer apps. ChatGPT Ads requires your own API key.'
-      : signed_in ? 'Ad tools currently use Telos. Sign out on the Telos tab to use these local sign-ins.'
-        : 'Use your own platform credentials. No Telos account is required.';
     const level = levelSelect(true);
     const controls = hosted && h('div', { class: 'cx-actions' },
       signed_in && button('Sign out', () => forget()),
@@ -381,12 +379,14 @@ export async function connectors(page, request) {
       signed_in && can_write && !data.reporting_only && manage_url ? external(manage_url, 'Manage in Telos') : !signed_in && button('Sign in to Telos', () => telosLogin(level.value === 'read'), true));
     const headers = ['Platform', 'Status', 'Access', 'Sign-in', 'Actions'];
     const providers = hosted ? remote || [...data.local, { platform: 'microsoft' }] : data.local;
-    panel.replaceChildren(h('div', { class: 'cx-intro' }, h('div', {}, h('h2', {}, title), note(description)), controls),
+    panel.replaceChildren(...[hosted && h('div', { class: 'cx-intro' },
+      signed_in && h('strong', {}, can_write ? 'Reporting and ads' : 'Reporting only'), controls),
+      !hosted && signed_in && h('p', { role: 'status' }, 'Telos is active. Sign out to use local credentials.'),
       hosted && !signed_in
         ? h('ul', { class: 'cx-providers' }, providers.map(({ platform }) => h('li', {}, guideButton(platform))))
         : h('table', { 'aria-label': title }, h('thead', {}, h('tr', {}, headers.map(label => h('th', { scope: 'col' }, label)))),
           h('tbody', {}, providers.map(platformRow))),
-      sources());
+      sources()].filter(Boolean));
   }
-  await run(() => load());
+  await run(() => load(true));
 }

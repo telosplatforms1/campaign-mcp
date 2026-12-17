@@ -9,7 +9,8 @@ import sys
 import threading
 import time
 from contextlib import AsyncExitStack
-from datetime import timedelta
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import httpx
 from playwright.async_api import Error as BrowserError
@@ -69,6 +70,20 @@ def record_competitor_signals(
         return signals.report(db, board_id, board)[item_id]
 
 
+def _scheduled_hour(db, board_id):
+    if db.execute("SELECT 1 FROM sqlite_master WHERE name='competitor_schedule'").fetchone():
+        row = db.execute("""SELECT hour FROM competitor_schedule JOIN boards
+                            ON site=json_extract(board,'$.competitor_of') WHERE id=?""", (board_id,)).fetchone()
+        if row:
+            return row[0]
+    return None
+
+
+def _window(day, hour):
+    local = datetime.fromisoformat(str(day)).replace(hour=hour, tzinfo=ZoneInfo("America/Toronto"))
+    return int(local.timestamp())
+
+
 def _claim(board_id, force):
     """One lease at a time. No SQLite write lock during provider work."""
     now = int(time.time())
@@ -81,6 +96,9 @@ def _claim(board_id, force):
         board = json.loads(current[0])
         if not board.get("competitor_of"):
             raise DraftError("Choose a competitor board.")
+        hour = _scheduled_hour(db, board_id)
+        if hour is not None:
+            day = str(datetime.fromtimestamp(now, ZoneInfo("America/Toronto")).date())
         for item in board["items"]:
             identity, provider, key = signals.identify(board, item)
             if identity in force["done"] or item.get("status") == "skipped":
@@ -89,22 +107,41 @@ def _claim(board_id, force):
                 "INSERT OR IGNORE INTO competitor_checks(board,identity,due) VALUES (?,?,?)",
                 (board_id, identity, day),
             )
+            expires = now + 180
+            if hour is not None:
+                scheduled, lease = db.execute(
+                    "SELECT due,lease FROM competitor_checks WHERE board=? AND identity=?",
+                    (board_id, identity)).fetchone()
+                start = _window(scheduled, hour)
+                if expires == start:
+                    expires += 1
+                if not force["manual"] and now < start:
+                    continue
+                # Explicit refresh can bypass the scheduled hold, never a running claim.
+                if force["manual"] and lease == start and lease > now:
+                    db.execute("UPDATE competitor_checks SET lease=0 WHERE board=? AND identity=?",
+                               (board_id, identity))
             if db.execute(
                 """UPDATE competitor_checks SET lease=?
                     WHERE board=? AND identity=? AND lease<=? AND (due<=? OR ?)""",
-                (now + 180, board_id, identity, now, day, force["manual"]),
+                (expires, board_id, identity, now, day, force["manual"]),
             ).rowcount:
-                return board, item, identity, provider, key, now + 180
+                return board, item, identity, provider, key, expires
 
 
 def _finish(board_id, identity, provider, lease, entries, note):
     day = signals.today()
     with boards._database() as db:
         db.execute("BEGIN IMMEDIATE")
+        hour = _scheduled_hour(db, board_id)
+        local_day = datetime.now(ZoneInfo("America/Toronto")).date() if hour is not None else day
+        next_day = local_day + timedelta(days=7)
+        # Older embedded workers only understand the lease timestamp. Hold until the weekly slot.
+        hold = _window(next_day, hour) if hour is not None else 0
         if not db.execute(
-            """UPDATE competitor_checks SET lease=0, checked=?, due=?, note=?
+            """UPDATE competitor_checks SET lease=?, checked=?, due=?, note=?
                 WHERE board=? AND identity=? AND lease=?""",
-            (str(day), str(day + timedelta(days=7)), note, board_id, identity, lease),
+            (hold, str(day), str(next_day), note, board_id, identity, lease),
         ).rowcount:
             return
         db.execute(
@@ -241,7 +278,8 @@ def worker():
             asyncio.run(due())
         except (OSError, sqlite3.Error, ValueError, RuntimeError, BrowserError):
             print("Could not run competitor tracking. Will check again in one hour.", file=sys.stderr)
-        time.sleep(3600)
+        # Wake on the hour even when the process started mid-hour.
+        time.sleep(3600 - time.time() % 3600)
 
 
 _worker_thread: threading.Thread | None = None

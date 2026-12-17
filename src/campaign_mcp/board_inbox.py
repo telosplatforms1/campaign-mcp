@@ -101,6 +101,10 @@ def routes(default_topics=()):
                 sites = profiles()
             except (OSError, sqlite3.Error, ValueError):
                 sites = []  # An unavailable research database must not block digest import.
+            from .automation import comments
+            suggestions = {s["site"]: comments(s["site"]) for s in sites if s["topics"]}
+            if any(suggestions.values()):
+                result["comments"] = suggestions
             current = sites[0] if len(sites) == 1 else {}
             result.update(sites=sites, site=current.get("site", ""),
                           topics=current.get("topics") or list(default_topics))
@@ -116,7 +120,7 @@ def routes(default_topics=()):
         return await run_in_threadpool(post, "/" + request.path_params["name"], bytes(raw), redirect)
 
     return Mount("/haro", routes=[
-        Route("/", asset),
+        Route("/reader.html", asset),
         Route("/oauth/callback", callback, name="haro_callback"),
         Route("/{name:path}", action, methods=["POST"]),
         Route("/{name:path}", asset, methods=["GET"]),

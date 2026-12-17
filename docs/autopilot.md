@@ -18,16 +18,19 @@ The scheduled client uses your plan. It receives your public profile, research e
 
 ## Review a campaign
 
-Open **Campaigns** and click a campaign marked **Awaiting review**. Review the budget, platform, ad preview and landing page together. Open **Automation settings** from the campaign list to see the activity history.
+Open **Campaigns**. For **Needs site preview**, build the page as described below. Click **Awaiting review** to inspect the campaign. Review the budget, platform, ad preview and landing page together. Open **Automation settings** from the campaign list to see the activity history.
 
 - Google Search uses the same text assets as the launch request. Choose **Show another combination** to see a different order. Google selects which assets appear each time.
 - Switch between Facebook and Instagram for Meta. Attach an image for a feed post or chat card, or a video for TikTok.
+- For a new page, open the marketing project and ask the agent to build the campaign page. Autopilot uses the [existing site workflow](campaigns.md#add-the-page-to-an-existing-marketing-site). The agent calls `autopilot_landing_page`, builds the route, checks the shared layout, CTA and attribution on desktop and mobile, then records those checks and the preview with `save_autopilot_preview`. The board links to the preview. Publication needs separate approval.
+- A destination already configured when the draft was created can be reused. New pages and edited copy need a current preview before approval or ad preparation. Enter the matching live URL in settings after publication. The preview never becomes the ad destination.
 - **Approve copy** saves your review without publishing the page, launching the ad or committing a budget. The campaign shows **Copy approved**.
-
 - **Request changes** leaves feedback for the next draft. **Reject** closes the proposal.
-- Click the landing page headline, body or button text to edit it. **Save changes** returns the draft to review. Your edits stay private until you [build the page in your site](campaigns.md#build-a-landing-page-from-a-reference-site) and approve publication.
+- Click the landing page headline, body or button text to edit it. **Save changes** returns the draft to review. Ask the agent to update the site preview after a copy edit.
 - New ads and landing pages use the bundled Humanizer skill to keep the copy concise. You can edit the result without an automatic rewrite.
 - **Check without launching** checks the public page, purchase event and Google Ads validation. It creates no ad. **Approve and launch** submits a live campaign. **Pause ad** stops delivery. Resuming requires confirmation.
+
+Choose **[Check tracking](campaign-tracking.md)** to see where attribution stops. You can review copy while tracking is unresolved. A live destination and verified test receipts are required for Autopilot to submit an ad.
 
 ### Submit through a connected ad account
 
@@ -69,7 +72,7 @@ Autopilot reserves the entire campaign total before submission, against both the
 
 Use a [local Google Ads connection](ad-accounts.md#connect-google-ads) with write access. Hosted grants and reporting-only sessions cannot launch here. Configure the developer token in the server environment if your connection needs one. Use the advertiser account ID, its currency, a two-letter country code, a primary purchase action ID and the published HTTPS URL on the same site.
 
-Test signup and purchase tracking yourself, including the actual revenue value. Confirm the page and the nonpolitical use of the ads on the board. The automated check looks for an accessible page with a link, button or form and a recent primary purchase event on the account. It cannot prove an end-to-end purchase on that page by itself.
+Use [Check tracking](campaign-tracking.md) to verify signup, the first payment and the selected Google purchase action. Confirm the page and the nonpolitical use of the ads on the board.
 
 The adapter uses one exact-match keyword, one responsive Search ad, country presence targeting and a [fixed campaign total](https://developers.google.com/google-ads/api/docs/campaigns/budgets/create-budgets) with start and end dates. A rejected validation blocks launch. There is no fallback to an average daily budget.
 

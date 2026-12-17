@@ -269,7 +269,7 @@ def test_packaged_engines_are_per_owner_opt_in(clock, monkeypatch, tmp_path):
     assert len(guided) == 11 and "ChatGPT Search | en-CA" in guided
     for approach in ("telos", "open_source"):
         welcome = catalog.get_started(SITE, approach)
-        assert "ChatGPT AEO" in welcome and "API costs" in welcome and "Wallet" in welcome
+        assert "GPT-5 Search" in welcome and "API costs" in welcome and "Wallet" in welcome
         assert not any(name in welcome for name in guided + labels)
     assert not any("MiniSearch" in e["engine"] for e in choices)
     with pytest.raises(ValueError):

@@ -3,11 +3,12 @@ from collections import Counter
 from datetime import datetime, timezone
 from functools import cached_property
 from hashlib import sha256
+import logging
 import os
 import re
 from urllib.parse import urlsplit
 
-from . import (ad_results, backlinks, boards, collectors, editorial, editorial_pages,
+from . import (ad_results, article_analysis, backlinks, boards, collectors, comparison, editorial, editorial_pages,
                editorial_scan, local_research, research_sources, subscription, visibility as vis)
 from .storage import managed_file
 
@@ -51,6 +52,9 @@ class Checks:
         self.now = datetime.fromtimestamp(now, timezone.utc)
         self.due = due
         self.web_errors = {}
+        self.domains = {}
+        self.automatic = config.get("automatic", False) and not managed_file()
+        self.client = config["source"] if self.automatic and config["source"] in ("codex", "claude") else None
         self.can_read = not managed_file() or os.getenv("CAMPAIGN_MCP_MANAGED_PUBLIC_READS") == "1"
 
     @cached_property
@@ -116,18 +120,50 @@ class Checks:
     def read(self, urls):
         return editorial_scan.collect(list(dict.fromkeys(filter(_public, urls))), policies=False) if self.can_read else []
 
+    def audit(self, page, owner=None):
+        if not self.automatic or not 240 <= len(page["html"]) <= 1_000_000:
+            return
+        try:
+            vis.audit_answer_pages(self.site, [dict(url=page["source"], content=page["html"],
+                                                    format="html", competitor=owner)])
+        except ValueError:
+            logging.getLogger(__name__).warning("Skipping invalid page audit")
+
     def competitors(self):
         urls = [p["url"] for p in self.saved_pages if p["competitor"]]
         for name in self.profile["competitors"]:
             if "." in name and "/" not in name and " " not in name:
                 urls.append("https://" + name)
         fresh = self.matches("competitors")
+        owners = {p["url"]: p["competitor"] for p in self.saved_pages if p["competitor"]}
+        for name in self.profile["competitors"]:
+            if "." in name and "/" not in name and " " not in name:
+                owners["https://" + name] = name
+        if self.automatic:
+            for lead in fresh:
+                host = urlsplit(lead["url"]).hostname or ""
+                for name in self.profile["competitors"]:
+                    if name.lower().replace(" ", "") == host.removeprefix("www.").split(".")[0]:
+                        owners[lead["url"]] = name
+                        urls.append(lead["url"])
         pages = {}
+        evidence = {}
+        urls = list(dict.fromkeys(urls))
         for row in self.read(urls[:6]):
             if row["html"]:
+                owner = owners.get(row["source"])
+                if owner:
+                    self.domains[owner] = backlinks._host(row["source"])
+                    self.audit(row, owner)
                 doc = editorial_pages.parse(row["source"], row["html"])
                 pages[row["source"]] = sha256(doc["text"].encode()).hexdigest()
+                if owner and doc["text"]:
+                    evidence[row["source"]] = dict(owner=owner, text=doc["text"], title=doc["title"],
+                                                   digest=pages[row["source"]])
                 fresh.append(link(row["source"], doc["title"] or row["source"]))
+        if self.automatic:
+            from .competitor_intelligence import observe
+            observe(self.site, self.profile, self.client, evidence, self.now.isoformat())
         error = self.web_errors.get("competitors")
         return result(f"Competitor pages read · {len(pages)}. Web leads · {len(fresh)-len(pages)}. " +
                       (error or "Review page edits before inferring a pricing change."),
@@ -135,11 +171,19 @@ class Checks:
                       fresh, snapshots=pages)
 
     def competitor_ads(self):
+        gap = ""
+        if self.automatic:
+            from .automation import competitor_reviews
+            try:
+                competitor_reviews(self.site, self.profile, self.client, self.domains)
+            except Exception as error:
+                logging.getLogger(__name__).warning("Competitor assessment unavailable (%s)", type(error).__name__)
+                gap = " Ad assessments incomplete."
         rows = [b for b in boards.list_campaigns() if b["competitor_of"].lower() == self.site]
         count = sum(b["items"] for b in rows)
         latest = max((b["latest_signal"] for b in rows), default="")
         return result(f"{count} saved ads across {len(rows)} competitors. " +
-                      (f"Latest public signal {latest}." if latest else "No public signals yet."),
+                      (f"Latest public signal {latest}." if latest else "No public signals yet.") + gap,
                       "saved" if count else "unavailable",
                       action="" if count else "Add verified competitor ads to start tracking.",
                       ads={b["name"]: b["items"] for b in rows}, latest=latest,
@@ -147,6 +191,16 @@ class Checks:
 
     def visibility(self):
         import asyncio
+        if self.client:
+            from .automation import score_questions, local_answer
+            try:
+                score_questions(self.site, self.profile, self.client)
+            except (ValueError, RuntimeError, OSError):
+                self.web_errors["intent"] = "Buyer scoring unavailable."
+            try:
+                local_answer(self.site, self.client)
+            except (ValueError, RuntimeError, OSError):
+                self.web_errors["local"] = "Local trial unavailable."
         captured = 0
         runs = []
         try:
@@ -177,7 +231,7 @@ class Checks:
                     except Exception:
                         message = "Collection failed. Check browser availability."
             remaining = status.get("due")
-            reason = message or status.get("stopped") or status.get("error")
+            reason = message or status.get("deferred") or status.get("stopped") or status.get("error")
             if not reason:
                 reason = {"review": "Guided review required", "running": "Already running",
                           "current": "Up to date"}.get(status.get("next"), "Batch completed")
@@ -211,11 +265,18 @@ class Checks:
         if charge:
             amount = f"{charge / 1_000_000:.6f}".rstrip("0")
             summary += f" Telos credits used: ${amount}."
+        if "local" in self.web_errors:
+            summary += " " + self.web_errors["local"]
+        if "intent" in self.web_errors:
+            summary += " " + self.web_errors["intent"]
         archived = sum(h["answers"] for h in report["history"] if not h["active"])
         if archived:
             summary += f" {archived} earlier-profile answers retained separately."
         if not runs:
-            summary += " ChatGPT AEO needs a paid integration for API costs. Connect Wallet, then opt in under Monitoring."
+            summary += " GPT-5 Search needs a paid integration for API costs. Connect Wallet, then opt in under Monitoring."
+        if self.client:
+            local = vis.answer_visibility_report(self.site, origin="local")["current"]["answers"]
+            summary += f" Local trials in 30 days: {local}."
         prompt = next((q["question"] for q in report["questions"]
                        if q["intent"] == "selection" and not q["engines"]), "")
         guided = ("Next buyer question · " + prompt) if prompt else "Review the next due buyer question."
@@ -242,18 +303,51 @@ class Checks:
 
     @cached_property
     def publisher_pages(self):
-        # Read without replacing editorial evidence or invalidating an owner's approvals.
+        # Automatic scans share inspected public pages with the editorial and backlink ledgers.
         ledger = backlinks.backlink_report(self.site, limit=100)
-        targets = [p["source"] for p in ledger["items"] if p["review"] != "dismissed" and _public(p["source"])]
+        dismissed = {p["source"] for p in ledger["items"] if p["review"] == "dismissed"}
+        candidates, previous = [], []
         if "articles" in self.due:
-            targets.extend(x["url"] for x in self.matches("articles")
-                           if _public(x["url"]) and not backlinks._belongs(backlinks._host(x["url"]), self.site))
-        targets = list(dict.fromkeys(targets))
-        if targets:
-            i = (self.now.date().toordinal() * 12) % len(targets)
-            targets = (targets[i:] + targets[:i])[:12]
+            candidates.extend(x["url"] for x in self.matches("articles"))
+            candidates.extend(x["url"] for x in self.comparison_report["citation_sources"][:4])
+            previous = comparison.snapshot(self.site).get("targets", [])
+
+        saved = [p["source"] for p in ledger["items"] if p["source"] not in dismissed and _public(p["source"])]
+        if saved:
+            i = (self.now.date().toordinal() * 12) % len(saved)
+            saved = saved[i:] + saved[:i]
+        targets = []
+        for url in dict.fromkeys(candidates[:8] + saved[:4] + previous + candidates[8:] + saved[4:]):
+            if url in dismissed or not _public(url):
+                continue
+            try:
+                if not backlinks._belongs(backlinks._host(url), self.site):
+                    targets.append(url)
+            except ValueError:
+                continue
+        targets = targets[:12]
+        self.comparison_pages = []
         checked = []
-        for page in self.read(targets):
+        publish_checks = self.automatic and self.can_read and "articles" in self.due
+        reading = editorial_scan.collect(targets, policies=True) if publish_checks else self.read(targets)
+        domains = {n: d for n, d in self.domains.items() if n in self.profile["competitors"]}
+        for p in self.saved_pages:
+            if p["competitor"] in self.profile["competitors"]:
+                domains.setdefault(p["competitor"], backlinks._host(p["url"]))
+        for page in reading:
+            if self.automatic:
+                try:
+                    if publish_checks:
+                        editorial.record_editorial_research(self.site, [page], settings=dict(domains=domains))
+                    else:
+                        doc = editorial_pages.parse(page["source"], page["html"])
+                        target = next((url for url, _ in doc["links"]
+                                       if backlinks._belongs(backlinks._host(url), self.site)), None)
+                        if target:
+                            backlinks.record_backlink_observations(self.site, [dict(source=page["source"],
+                                target=target, check="found", channel="mention", evidence="Direct public link.")])
+                except ValueError:
+                    logging.getLogger(__name__).warning("Skipped unavailable publisher")
             doc = editorial_pages.parse(page["source"], page["html"])
             if not page["html"] or len(doc["text"]) < 240:
                 continue
@@ -265,12 +359,18 @@ class Checks:
                         break
                 except ValueError:
                     continue
+            if "articles" in self.due:
+                gap = comparison.inspect_page(self.profile, self.site, page["source"], doc, found)
+                if gap:
+                    self.comparison_pages.append(gap)
             mention = re.search(r"(?<!\w)" + re.escape(self.profile["brand"]) + r"(?!\w)", doc["text"], re.I)
             detail = "Direct link observed" if found else (
                 "Brand text found without a direct link. Verify the match." if mention else
                 "No brand text or direct link seen in static HTML")
             checked.append((link(page["source"], doc["title"] or page["source"],
                                  detail), found))
+        if self.automatic and checked:
+            ledger = backlinks.backlink_report(self.site, limit=100)
         return ledger, targets, checked
 
     def backlinks(self):
@@ -288,8 +388,26 @@ class Checks:
                       "Review unverified pages before recording a missing link." if len(checked) < len(targets) else "",
                       live=data["live"], lost=data["lost"], observed=[l["url"] for l in seen])
 
+    @cached_property
+    def comparison_report(self):
+        return vis.answer_visibility_report(self.site, engines=self.config.get("engines"))
+
+    def comparison_scan(self):
+        _, targets, checked = self.publisher_pages
+        scan = dict(checked=self.now.isoformat(), targets=targets, readable=len(checked),
+                    pages=self.comparison_pages, error=self.web_errors.get("articles", ""),
+                    source=self.config["source"])
+        if self.can_read and (checked or not scan["error"]):
+            comparison.snapshot(self.site, scan, self.profile)
+            article_analysis.resume_reviews(self.site, new_scan=True)
+        return scan
+
     def articles(self):
         _, targets, checked = self.publisher_pages
+        scan = self.comparison_scan()
+        reviews = article_analysis.saved_reviews(self.site, scan["pages"])
+        fit = self.site == "telosplatforms.com" or any("fit_score" in r for r in reviews.values())
+        ranked = comparison.rank(self.profile["brand"], self.comparison_report, scan, reviews if fit else None)
         packets = editorial.editorial_report(self.site)
         leads = self.matches("articles")
         mentions = [l for l, found in checked if not found and l["detail"].startswith("Brand text")]
@@ -298,24 +416,45 @@ class Checks:
         links.extend(item for item in leads if item["url"] not in known)
         error = self.web_errors.get("articles", "")
         return result(f"Saved publishers · {packets['publishers']}. Web leads · {len(leads)}. "
-                      f"{len(checked)} of {len(targets)} pages inspected. Possible unlinked mentions · {len(mentions)}. " + error,
+                      f"{len(checked)} of {len(targets)} pages inspected. Possible unlinked mentions · {len(mentions)}. Comparison gaps · {len(ranked)}. " + error,
                       "checked" if checked and len(checked) == len(targets) and not error else "partial",
                       list({item["url"]: item for item in links}.values()),
+                      ranked[0]["title"] + " · " + ranked[0]["action"] if ranked else
                       "Verify the unlinked brand mention before proposing a link." if mentions else
                       "Check editorial fit and prepare a private pitch for one comparison." if links else "",
-                      publishers=packets["publishers"], stages=packets["stages"])
+                      publishers=packets["publishers"], stages=packets["stages"], opportunities=ranked[:5])
 
     @cached_property
     def pages(self):
         urls = ["https://" + self.site + "/"] + [p["url"] for p in self.saved_pages if not p["competitor"]]
-        return list(self.read(list(dict.fromkeys(urls))[:8]))
+        pages = list(self.read(list(dict.fromkeys(urls))[:8]))
+        if self.automatic and pages and len(pages) < 8:
+            seen = {p["source"].rstrip("/") for p in pages}
+            extra = []
+            for url, _ in editorial_pages.parse(pages[0]["source"], pages[0]["html"])["links"]:
+                if (url.rstrip("/") not in seen and _public(url)
+                        and backlinks._belongs(urlsplit(url).hostname, self.site)
+                        and re.search(r"/(products?|pricing|docs|features|blog|solutions|compare|guides)(/|$)", url, re.I)):
+                    extra.append(url)
+                    seen.add(url.rstrip("/"))
+            pages.extend(self.read(extra[:8-len(pages)]))
+        return pages
 
     def content(self):
-        pages = [vis.Page(url=p["source"], content=p["html"], format="html") for p in self.pages
-                 if 0 < len(p["html"]) <= 1_000_000]
-        audits = [vis.inspect(p, self.profile) for p in pages]
+        audits = []
+        for page in self.pages:
+            if not 0 < len(page["html"]) <= 1_000_000:
+                continue
+            try:
+                item = vis.Page(url=page["source"], content=page["html"], format="html")
+                if self.automatic:
+                    audits.extend(vis.audit_answer_pages(self.site, [item])["pages"])
+                else:
+                    audits.append(vis.inspect(item, self.profile))
+            except ValueError:
+                continue
         data = vis.answer_visibility_report(self.site, engines=self.config.get("engines"))
-        briefs = vis._briefs(self.profile, audits or self.saved_pages, data["recent_answers"])
+        briefs = vis._briefs(self.profile, audits or self.saved_pages, data["recent_answers"], data["questions"])
         links = [link(b["target"] or "", b["topic"], b["question"]) for b in briefs]
         questions = sum(len(p["unanswered_questions"]) for p in audits)
         coverage = (f"{len(audits)} live pages analyzed. {questions} question headings need review."
@@ -349,6 +488,12 @@ class Checks:
 
     def haro(self):
         from . import board_inbox
+        if self.client:
+            from .automation import prepare_comments
+            try:
+                prepare_comments(self.site, self.client)
+            except (ValueError, KeyError, RuntimeError, OSError):
+                logging.getLogger(__name__).warning("Response suggestions unavailable")
         with local_research._db() as db:
             mode = db.execute("SELECT haro FROM distribution_sites WHERE site=?", (self.site,)).fetchone()[0]
         if mode != "self_managed" or managed_file():
@@ -363,6 +508,10 @@ class Checks:
     def advertising(self):
         from . import summary, telos_sign_in
         platforms = self.config["platforms"]
+        if self.automatic and self.config.get("connected_reports") and not platforms:
+            from .connections import ad_connections
+            platforms = [c["platform"] for c in ad_connections()["connections"]
+                         if c["status"] == "connected" and c["platform"] in summary.default_platforms()]
         if platforms and not managed_file() and not telos_sign_in.grant():
             data = summary.ads_summary(days=1, platforms=platforms)
             totals = data["by_currency"]

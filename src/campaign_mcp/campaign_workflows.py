@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from decimal import Decimal, ROUND_DOWN
 from typing import Literal
 
-from . import ad_creation, boards, drafts, google_search, linkedin_ads
+from . import ad_creation, boards, campaign_tracking, drafts, google_search, linkedin_ads
 from . import oauth, openai_ads, reddit
 from .shared_auth import Provider
 
@@ -124,7 +124,7 @@ def reference(draft):
 
 def reviewed(card):
     ref = card["delivery"]
-    if WORKFLOWS[card["platform"]].kind == "action":
+    if WORKFLOWS[card["platform"]].kind == "action" and card["status"] != "submitted":
         drafts.check_pending_action(**ref)
     draft = drafts.get_preview(ref["draft_id"])
     return drafts.variant_at(draft, ref["revision"], card["platform"])
@@ -146,11 +146,13 @@ def execute(card):
     kind = WORKFLOWS[platform].kind
     if card["status"] != ("launching" if kind == "search" else "submitting"):
         raise ValueError("Confirm this submission before creating an ad.")
+    campaign_tracking.require_current(card)
     drafts.approve_ad(**ref, platforms=[platform], require_pending=kind == "action")
     if kind == "search":
         variant = drafts.use_approval(**ref, platform=platform)
         return live_provider(platform).launch(card, variant["operations"])
-    result = ad_creation.create_approved_ad(**ref, provider=platform)
+    with ad_creation.verified_campaign(card):
+        result = ad_creation.create_approved_ad(**ref, provider=platform)
     if result.get("isError"):
         raise ValueError("Check the account before taking another action.")
     return result

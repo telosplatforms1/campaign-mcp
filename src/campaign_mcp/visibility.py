@@ -28,7 +28,7 @@ GUIDE = (
     "Keep Google Ads API data out of AEO. "
     "Call answer_visibility_report even without pages. Show one content gap, a competing example "
     "when available and the next question to test. Distinguish page checks from measured mentions "
-    "and citations. Never estimate missing engine results. The page audit is free. Automated ChatGPT AEO requires a paid Telos integration because of API costs. Start in Wallet. "
+    "and citations. Never estimate missing engine results. The page audit is free. Automated GPT-5 Search requires a paid Telos integration because of API costs. Start in Wallet. "
     "Check visibility_collection_status and monitoring_report. Separate available automatic engines from guided-only queues. Name what is already "
     "selected, due counts and stop reasons. Ask before sending public buyer questions in clean browser sessions. "
     "For scheduled checks use configure_monitoring with the selected engines and include visibility. No user files or API keys. "
@@ -119,6 +119,9 @@ def prompts(profile, signals=None):
     for item in items:
         saved = dict((signals or {}).get(item["question"], {}))
         item["prompted"] = any(contains(item["question"], n) for n in [profile["brand"], *profile["competitors"]])
+        # Generated templates encode the decision stage. Preserve any individual model score.
+        item["intent_stage"] = {"explanation": "Researching criteria", "selection": "Shortlisting providers",
+                                "comparison": "Comparing alternatives"}[item["intent"]]
         item["buyer_intent"] = buyer_intent.result(saved.pop("assessment", None))
         item["buyer_signals"] = saved
     return sorted(items, key=lambda p: buyer_intent.order(p["buyer_intent"]))
@@ -379,7 +382,17 @@ def answer_visibility_report(website: str, days: int = 30, origin: Literal["obse
     gaps = []
     for competitor in profile["competitors"]:
         wins = [r for r in rows if not r["prompted"] and competitor in r["mentions"] and brand not in r["mentions"]]
-        gaps.append({"competitor": competitor, "exclusive_vs_brand": len(wins),
+        examples = []
+        for r in rows:
+            if r["prompted"] or competitor not in r["mentions"]:
+                continue
+            picks = r.get("recommended") or []
+            preferred = competitor in picks and brand not in picks
+            if preferred or brand not in r["mentions"]:
+                examples.append(dict(question=r["question"], engine=r["engine"], observed=r["observed"],
+                                     recommended=preferred, citations=r["citations"][:3]))
+        examples.sort(key=lambda item: not item["recommended"])
+        gaps.append({"competitor": competitor, "exclusive_vs_brand": len(wins), "examples": examples[:5],
                      "questions": list(dict.fromkeys(r["question"] for r in wins))[:5],
                      "sources": _sources(wins)[:5],
                      "pages": [p["url"] for p in pages if p["competitor"] == competitor]})
@@ -448,7 +461,7 @@ def answer_visibility_evidence(website: str, days: int = 30, origin: Literal["ob
 
 def command(args, stdin):
     """JSON and Markdown output for local use, including CI without MCP or provider keys."""
-    from .distribution import distribution_setup
+    from .automation import distribution_setup
 
     if args.action == "evidence":
         return json.dumps(answer_visibility_evidence(args.website, args.days, args.origin, args.engine,

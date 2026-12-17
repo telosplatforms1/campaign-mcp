@@ -104,7 +104,7 @@ def _available(site):
     filename = os.getenv("CAMPAIGN_MCP_COLLECTORS_FILE") or Path(__file__).with_name("live-engines.json")
     items = _definitions(site, filename)
     if not os.getenv("CAMPAIGN_MCP_COLLECTORS_FILE") and telos_visibility.available():
-        items.append(Engine(engine=telos_visibility.ENGINE, mode="telos", url="https://chatgpt.com/",
+        items.append(Engine(engine=telos_visibility.ENGINE, mode="telos", url="https://api.openai.com/v1/chat/completions",
                             limit=3, locale="en-CA", timeout_seconds=130))
     return items
 
@@ -156,6 +156,8 @@ def _load(website, filename=None, engine=None):
     if selected is not None:
         items = [item for item in items if item.engine in selected or item.mode == "local"]
     for item in items:
+        if item.mode == "telos" and config.get("aeo_frequency") == "daily":
+            item.days = 1
         if item.engine in config.get("guided_engines", []) and item.mode == "browser":
             item.mode, item.authorized = "manual", False
     return [item for item in items if engine is None or engine.casefold() == item.engine.casefold()]
@@ -187,7 +189,8 @@ def _state(site, item, *, claim=None, finish=None, reason=None, resume=False):
 
 def _status(site, item):
     _, busy, stopped, last = _state(site, item)
-    plan = browser.browser_visibility_plan(site, item.engine, item.days, item.limit, item.origin)
+    plan = (telos_visibility.plan(site, item.limit, item.days) if item.mode == "telos" else
+            browser.browser_visibility_plan(site, item.engine, item.days, item.limit, item.origin))
     manual = bool(stopped or item.mode == "manual")
     return {**{k: plan[k] for k in ("engine", "origin", "total", "due", "days", "questions")},
             "mode": item.mode, "adapter": item.adapter, "last_run": last, "stopped": stopped,
@@ -221,7 +224,7 @@ def _run(site, item, *, review=False, resume=False, executable=None):
             result = {key: run[key] for key in result}
             result["skipped"] = run["skipped"]
             if item.mode == "telos":
-                result.update(charged_micros=run["charged_micros"], receipts=run["receipts"])
+                result.update(deferred=run.get("deferred"), charged_micros=run["charged_micros"], receipts=run["receipts"])
             if review:
                 result["review_stopped"] = run["stopped"]
             else:
@@ -295,7 +298,7 @@ def resume_visibility_engine(website: str, engine: str) -> dict:
 
 async def collect_visibility_answers(website: str, engine: str) -> dict:
     """With consent, submit due public prompts to one operator-configured engine using clean sessions.
-    ChatGPT AEO requires a paid Telos integration for API costs. Check Wallet on failure. No automatic fallback."""
+    GPT-5 Search requires a paid Telos integration for API costs. Check Wallet on failure. No automatic fallback."""
     site = visibility._site(website)
     items = _load(site, engine=engine)
     if not items or items[0].mode == "manual" or not _enabled(items[0]):

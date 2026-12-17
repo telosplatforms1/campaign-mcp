@@ -16,7 +16,7 @@ from starlette.responses import FileResponse, JSONResponse, RedirectResponse, Re
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from . import board_connectors, board_inbox, board_research, boards, connector_guides
+from . import board_connectors, board_inbox, board_research, boards, connector_guides, strong_ads
 from .drafts import DraftError
 
 PAGE = Path(__file__).with_name("board")
@@ -112,6 +112,8 @@ async def _list_campaigns(request: Request) -> dict[str, Any]:
 
 
 async def _read_board(request: Request) -> dict[str, Any]:
+    if request.path_params["board_id"] == strong_ads.VIEW_ID:
+        return await run_in_threadpool(strong_ads.board_view)
     return await run_in_threadpool(boards.get_creative_board, request.path_params["board_id"])
 
 
@@ -163,6 +165,7 @@ def create_app(token: str, *, haro_topics=()) -> LocalOnly:
     return LocalOnly(Starlette(routes=[
         Route("/", _page),
         Route("/autopilot", lambda request: RedirectResponse("/", 303)),
+        Route("/haro/", _page),
         board_inbox.routes(haro_topics),
         *board_research.routes(_page),
         *board_connectors.routes(_page),
@@ -212,6 +215,7 @@ def open_creative_board(board_id: str | None = None,
     Only an explicit user action starts consent.
     Omit both arguments for Campaigns.
 
+    Use board_id="likely-strong" for the read-only gallery across all competitors.
     Give the user the link. Omit the ID for the list, where they can open or rename any
     campaign or choose HARO inbox to review journalist requests privately.
     A campaign's page shows each graphic as its platform would, including
@@ -223,7 +227,9 @@ def open_creative_board(board_id: str | None = None,
     global _running
     if board_id:
         approach = None
-    name = boards.get_creative_board(board_id)["board"]["name"] if board_id else "Campaigns"
+    name = "Campaigns"
+    if board_id:
+        name = "Likely strong ads" if board_id == strong_ads.VIEW_ID else boards.get_creative_board(board_id)["board"]["name"]
     if approach:
         name = "Connectors → " + ("Telos" if approach == "telos" else "Open source")
     with _starting:

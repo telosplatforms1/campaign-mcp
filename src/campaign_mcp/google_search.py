@@ -2,15 +2,13 @@
 
 import os
 import re
-from datetime import date, timedelta
+from datetime import timedelta
 from decimal import Decimal
-from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 import httpx
-from bs4 import BeautifulSoup
 
-from . import ad_creation, conversion_tracking, editorial_scan, google
+from . import ad_creation, campaign_tracking, conversion_tracking, google
 from . import local_research as jobs
 
 
@@ -44,21 +42,10 @@ def _account(client, card):
 
 
 def _tracking(card):
-    host = urlsplit(card["url"]).hostname
-    body, _ = editorial_scan.Reader(host).read(card["url"])
-    if not body or not BeautifulSoup(body, "html.parser").select_one("a[href],button,form"):
-        raise ValueError("Cannot verify a live landing page with a call to action.")
-    start = jobs._now().date() - timedelta(days=7)
-    result = conversion_tracking._google(card["account"], card["account"], start)
-    matches = [
-        e
-        for e in result["conversion_events"]
-        if e["id"] == card["purchase_action"]
-        and e["category"] == "PURCHASE"
-        and e["primary"]
-        and e["last_received_at"]
-    ]
-    if len(matches) != 1 or date.fromisoformat(matches[0]["last_received_at"][:10]) < start:
+    conversion_tracking.check_landing_page(card["url"])
+    today = jobs._now().date()
+    result = conversion_tracking._google(card["account"], card["account"], today - timedelta(days=7))
+    if not conversion_tracking.recent_purchase(result, card["purchase_action"], today):
         raise ValueError("Verify the primary purchase conversion and the latest test event.")
 
 
@@ -165,7 +152,7 @@ def _lookup(client, card):
 
 def validate(card):
     with _client() as client:
-        _tracking(card)
+        campaign_tracking.require_current(card)
         today = _account(client, card)
         if today.isoformat() != card["start"] or _lookup(client, card):
             raise ValueError("Recheck the account date and existing campaigns.")
@@ -176,6 +163,7 @@ def validate(card):
 
 
 def launch(card, payload):
+    campaign_tracking.require_current(card)
     with _client() as client:
         result = google.mutate(client, card["account"], payload, validate_only=False)
         resource = result["mutateOperationResponses"][1]["campaignResult"]["resourceName"]
@@ -189,7 +177,7 @@ def change(card, enable):
     status = "ENABLED" if enable else "PAUSED"
     with _client() as client:
         if enable:
-            _tracking(card)
+            campaign_tracking.require_current(card)
         today = _account(client, card)
         resource = _resource(card)
         if enable and (today.isoformat() > card["end"] or _lookup(client, card)["status"] != "PAUSED"):

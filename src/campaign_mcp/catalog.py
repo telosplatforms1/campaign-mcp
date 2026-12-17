@@ -12,9 +12,12 @@ from mcp.server.fastmcp import Image
 from mcp.types import ToolAnnotations
 
 from .storage import managed_file
+from .landing_pages import LANDING_PAGE_GUIDANCE, COPY_STYLE
 from . import autopilot, monitoring, buyer_intent, connector_guides, visibility, visibility_browser, collectors, editorial
 
 from . import backlinks, distribution, sales_sources, onboarding, discovery, discovery_history, hook_text, history_sources, experiment_planning
+from . import strong_ads
+from . import automation, article_analysis
 from . import ad_creation, ad_results, ads_mcp, board_server, boards, competitor_ads, competitor_sampling, competitor_signals, competitor_tracking, connections, conversion_tracking, designs, drafts, google, linkedin, linkedin_ads, logos, managed, media, openai_ads, reddit, research, sample_ads, summary
 
 CONNECTION_META = "campaignConnection"
@@ -108,7 +111,7 @@ HOOK_WRITING = (
     f"{STATIC_AD_COPY} "
     "Then call load_writing_skill for humanizer/SKILL.md and apply the full skill to the entire batch "
     "before showing any lines. Check for repeated setups followed by a question or command across options. "
-    f"{autopilot.COPY_STYLE} "
+    f"{COPY_STYLE} "
     "Keep the requested format, verified claims and approval steps. Use the skills for writing only."
 )
 
@@ -149,48 +152,13 @@ CREATIVE_DIRECTION = (
     f"{STATIC_AD_LOGO} {HOOK_WRITING} {VIDEO_DIRECTION}"
 )
 
-LANDING_PAGE_MEASUREMENT = (
-    "Measure the first successful landing-page view per consented ad click. Deduplicate reloads and repeated events "
-    "and preserve the ad ID and click ID for attribution. "
-    "Every landing page must be able to count its signups. See what the site already does, reuse it, and add only what is missing. "
-    "Carry the ad link's utm tags and the ad platform's click ID through every page and CTA link to the signup form, including "
-    "onto another domain. Save them with the new account or lead when the visitor has given the consent the site asks for. Report the "
-    "signup, and the first payment when the site takes payments, from the site's server through the conversion API of "
-    "each platform the campaign uses. When the browser reports the same event, give both the same event ID so it counts once. "
-    "Read each platform's current conversion API documentation before writing this. Send visitor data only with advertising consent, "
-    "and contact details only hashed the way that platform asks. Keep access tokens in the site's server settings, never in code or chat. "
-    "When there is no server code you can change, use the link tags and the platform's browser tag, and say what "
-    "that will miss. Test it with stand-in credentials, then list the settings the user must add. "
-)
-
 SIGNUP_CHECK = (
-    "Before creating an ad that sends people to a page, check that its signups are counted, once for each page and platform. With the page "
-    "live, ask the user to make one test signup through the ad's tagged link, or to agree to you making it. Then call "
-    "check_conversion_tracking for that platform and say in one line whether the signup arrived and what is missing. "
-    "An event can take hours to show, so this is a warning and never a block: ask whether to wait, fix it or go on, and follow the answer."
-)
-
-LANDING_PAGE_GUIDANCE = (
-    visibility.CONTENT + " " + autopilot.COPY_INSTRUCTIONS + " "
-    "Before designing, inspect the destination workspace for the existing marketing site. "
-    "Read its project instructions and inspect a nearby campaign or marketing page, the route or "
-    "content configuration, and the shared components. Use this evidence to choose the site, page "
-    "location and public URL. If the site or route is ambiguous, ask a focused question before editing. "
-    "When a marketing site exists, add the page through its established route or content entry. "
-    "Check for URL collisions and follow the site's conventions for locales, navigation and indexing. "
-    "Reuse its page shell, header and footer, sections, design tokens, CTA, form, and metadata or tracking "
-    "helpers where applicable. Store campaign content and assets where the site keeps page-specific content. "
-    "Use load_landing_page_skill and Impeccable when the connected client provides them. Follow "
-    "the site's design system for implementation and the brand's DESIGN.md for campaign creative. Keep the "
-    "copy concise and match the ad's promise. Ask before building if the audience, offer or CTA is unclear. "
-    "Use exactly three content sections in order: a hero banner with the hook, a background image, "
-    "and the primary CTA; one short section with the details visitors need; and a closing banner "
-    "that repeats the same focused CTA. "
-    f"{LANDING_PAGE_MEASUREMENT}"
-    "Run the site's relevant checks and preview the new URL through "
-    "its normal router or use the connected private landing-page preview tool. Check the shared layout, hero readability and working CTA on desktop and mobile. "
-    "In the review, give the page location and preview URL. For approved publication, use the existing "
-    "site's deployment workflow when available."
+    "Use discover_sales_sources to locate existing attribution, analytics and payment code when available. "
+    "Reuse it. Use check_conversion_tracking for account setup. Account events alone cannot prove a signup. "
+    "For a campaign run check_campaign_tracking with its current version before delivery. "
+    "Check the exact tagged page, signup and first payment against provider test receipts. "
+    "Keep the campaign in review if evidence is delayed or missing. Never send a live test conversion, "
+    "create an account or charge a card to verify tracking."
 )
 
 KEEP_HYPOTHESES_CURRENT = (
@@ -360,7 +328,7 @@ def _workflow(website: str, *, paid: bool = False) -> str:
             "and say what is saved in Website setup. Never link a file folder as a dashboard page. In the FINAL reply cover every group below with concrete "
             "findings and actions. Use a single short list. Keep onboarding free of mandatory subscriptions.\n"
             "• AEO/GEO and Content — report page and question counts, actual AI mentions or unmeasured, "
-            "and one question to test or existing page to improve. Explain that live ChatGPT AEO needs a paid integration because of API costs. Page audits remain free.\n"
+            "and one question to test or existing page to improve. Explain that live GPT-5 Search needs a paid integration because of API costs. Page audits remain free.\n"
             "• Competitor research and Research signals — give one comparison, weekly refresh status and topic status.\n"
             "• Backlinks and Article inclusion — name a verified source or next search. Separate prospects from earned links. "
             "Offer to prepare a private pitch. HARO inbox is optional with their own account and feed or email.\n"
@@ -457,7 +425,7 @@ def _campaign_plan(topic: str) -> str:
         "For other creative requests, offer three to five distinct taglines grounded in the audit or prior ads. "
         "Use compare_ad_results by hook and by tagline only for descriptive context on legacy records. "
         "Keep review_only findings internal. "
-        "For hook ideas, check matching competitor boards with get_creative_board. Review creative_changes, creative.peer_comparisons for impressions, longevity and appearance frequency, historical creative.durations, versions and reuse_counts. Use current assessments. "
+        "For hook ideas, use analyze_strong_competitor_ads across saved competitors, then check matching boards with get_creative_board. Review creative_changes, creative.peer_comparisons for impressions, longevity and appearance frequency, historical creative.durations, versions and reuse_counts. Use current assessments. "
         "If a verdict is missing or needs_review, assess the saved evidence with record_competitor_signals "
         "before using it. Treat public rankings, "
         "delivery changes and sample observations only as hypotheses. Never merge them into owned-ad "
@@ -553,7 +521,9 @@ TOOLS = (
     Tool(get_started, SAVE_STATE, access="managed"),
     Tool(autopilot.start_autopilot, SAVE_STATE),
     Tool(autopilot.autopilot_status, READ_LOCAL),
+    Tool(autopilot.check_campaign_tracking, CONNECT),
     Tool(autopilot.autopilot_landing_page, READ_LOCAL),
+    Tool(autopilot.save_autopilot_preview, SAVE_STATE),
     Tool(autopilot.autopilot_brief, SAVE_STATE),
     Tool(autopilot.save_autopilot_draft, SAVE_STATE),
     Tool(autopilot.prepare_campaign_ad, SAVE_STATE),
@@ -629,6 +599,14 @@ TOOLS = (
     Tool(media.wait_for_media, CONNECT),
     Tool(boards.save_creative_board, SAVE_STATE, description=f"{getdoc(boards.save_creative_board)}\n\n{DEMO_DIRECTION}{AD_CREATIVE_CHECK} {STATIC_AD_LOGO} {STATIC_AD_LAYOUT}"),
     Tool(boards.get_creative_board, READ_LOCAL),
+    Tool(strong_ads.analyze_strong_competitor_ads, READ_LOCAL),
+    Tool(article_analysis.list_comparison_articles, READ_LOCAL),
+    Tool(article_analysis.configure_comparison_reviews,
+         ToolAnnotations(destructiveHint=False, idempotentHint=False, openWorldHint=True)),
+    Tool(article_analysis.score_comparison_article,
+         ToolAnnotations(destructiveHint=False, idempotentHint=False, openWorldHint=True), access="local_report"),
+    Tool(article_analysis.analyze_comparison_article,
+         ToolAnnotations(destructiveHint=False, idempotentHint=False, openWorldHint=True), access="local_report"),
     Tool(competitor_sampling.review_competitor_sample, READ_LOCAL, access="managed"),
     Tool(competitor_tracking.record_competitor_signals, SAVE_STATE),
     Tool(competitor_tracking.record_auction_insights, SAVE_STATE),
@@ -661,7 +639,7 @@ TOOLS = (
     Tool(editorial.editorial_report, READ_LOCAL, access="managed"),
     Tool(editorial.editorial_decision, SAVE_STATE, access="managed"),
     Tool(visibility.answer_visibility_report, READ_LOCAL, access="managed"),
-    Tool(distribution.distribution_setup, SAVE_STATE, access="managed"),
+    Tool(automation.distribution_setup, SAVE_STATE, access="managed"),
     Tool(monitoring.configure_monitoring,
          ToolAnnotations(destructiveHint=False, idempotentHint=False, openWorldHint=True), access="managed"),
     Tool(monitoring.monitoring_report, READ_LOCAL, access="managed"),

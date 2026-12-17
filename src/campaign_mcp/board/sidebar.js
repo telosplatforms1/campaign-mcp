@@ -1,6 +1,8 @@
 import { h, icon } from './dom.js';
 
 export const sections = {
+  '#past': ['Past ads', 'past'],
+  '#competitors': ['Competitor ads', 'compare'],
   'ad-drafts': ['Ad drafts', 'draft'],
   performance: ['Ad performance', 'chart'],
   'aeo-geo': ['AEO/GEO', 'search'],
@@ -41,13 +43,13 @@ function group(key, label, ...items) {
 
 /** One Telos-style navigation panel shared by the board and the private reader.
  * Its links and controls stay mounted when switching between desktop and phone. */
-export function sidebar(page, { folders, tools, extra, footer, site, section, standalone = false, competitor = false } = {}) {
+export function sidebar(page, { folders, tools, footer, site, section, standalone = false } = {}) {
   const brand = () => h('strong', { class: 'df-name' }, 'Distribution Factory');
   const toggle = h('button', { type: 'button', class: 'df-toggle' });
   const heading = h('div', { class: 'df-heading' }, h('div', {}, brand(), site), toggle);
   const home = !standalone && h('a', {
     id: 'campaigns', href: '/', title: 'Campaigns', 'aria-label': 'Campaigns',
-    'aria-current': !section && !folders && !competitor ? 'page' : null,
+    'aria-current': !section && !folders ? 'page' : null,
   }, icon('campaign'), h('span', {}, 'Campaigns'));
   function link(key) {
     const [name, symbol] = sections[key];
@@ -57,7 +59,7 @@ export function sidebar(page, { folders, tools, extra, footer, site, section, st
   const label = 'HARO inbox';
   const inbox = h(folders ? 'button' : 'a', {
     title: label, 'aria-label': label, href: folders ? null : '/haro/',
-    'aria-current': folders ? 'page' : null,
+    'aria-current': folders || section === 'haro/' ? 'page' : null,
   }, icon('mail'), h('span', {}, label));
   if (folders) {
     const caret = icon('downSmall');
@@ -72,7 +74,7 @@ export function sidebar(page, { folders, tools, extra, footer, site, section, st
     folders.classList.add('df-folders');
   }
   const nav = h('nav', { class: 'df-nav', 'aria-label': 'Navigation' }, standalone ? [inbox, folders, tools] : [
-    group('advertising', 'Advertising', home, extra, link('ad-drafts'), link('performance')),
+    group('advertising', 'Advertising', home, link('#past'), link('#competitors'), link('ad-drafts'), link('performance')),
     group('research', 'Research', link('aeo-geo'), link('competitors'), link('signals'), link('monitoring')),
     group('content', 'Content & PR', link('content'), link('backlinks'), link('articles'), inbox, folders, tools),
     h('div', { class: 'df-setup' }, link('connectors'), link('wallet'), link('websites')),
@@ -119,5 +121,11 @@ export function sidebar(page, { folders, tools, extra, footer, site, section, st
     if (event.target === drawer || (action && action !== toggle && !action.hasAttribute('aria-expanded'))) drawer.close();
   }, true);
   update();
-  return { shell, home };
+  function highlight(key) {
+    const next = nav.querySelector('a[href="/' + CSS.escape(key) + '"]');
+    if (!next || next.getAttribute('aria-current') === 'page') return;
+    nav.querySelector('[aria-current="page"]')?.removeAttribute('aria-current');
+    next.setAttribute('aria-current', 'page');
+  }
+  return { shell, highlight };
 }

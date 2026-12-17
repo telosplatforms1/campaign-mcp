@@ -5,3 +5,26 @@ dist/
 .env
 .env.*
 .campaign-shared/
+
+# Local profiles, authorization grants, and private exports
+.DS_Store
+.config/
+.local/
+*.pem
+*.key
+*.p12
+*.pfx
+*.sqlite*
+*.db
+*.db-*
+*.log
+*.har
+*.whl
+*.zip
+account.json
+credentials*.json
+client_secret*.json
+grant-*.json
+telos-wallet.json
+telos.json
+storage-state*.json

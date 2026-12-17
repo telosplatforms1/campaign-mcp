@@ -9,7 +9,7 @@ from typing import Literal
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
-from pydantic import StrictBool, validate_call
+from pydantic import StrictBool, StrictInt, validate_call
 
 from . import telos_visibility, collectors, local_research as jobs, visibility
 from .storage import managed_file
@@ -29,13 +29,13 @@ SECTIONS = {
 }
 GUIDE = (
     "Include Monitoring in onboarding. Read monitoring_report for this site. Distinguish the latest saved report, "
-    "the next scheduled time and worker availability. Offer one optional Enable monitoring choice for 11 AM and "
+    "the next scheduled time and worker availability. Local website setup queues public checks at 11 AM and "
     "4 PM Toronto time, alongside the suggested next action. Summarize twice-daily topics, sentiment and HARO, "
     "daily competitor sites, AI visibility, links, articles and ad reports, weekly ads, content and site health. "
-    "Offer only ChatGPT Search via Telos for new AEO/GEO monitoring. Use the exact engine_choices label. Preserve earlier checks unless asked to change them. "
-    "Automated ChatGPT AEO requires a paid Telos integration because of API costs. Open Wallet to connect Telos, check the rate and add credits, then select ChatGPT in Monitoring. "
+    "Offer only GPT-5 Search via Telos for new AEO/GEO monitoring. Use the exact engine_choices label. Preserve earlier checks unless asked to change them. "
+    "Automated GPT-5 Search requires a paid Telos integration because of API costs. Open Wallet to connect Telos, check the rate and add credits, then approve the monthly USD budget and daily or weekly frequency in AEO/GEO. "
     "Keep paid engines off by default. Read billing from engine_choices and ask before recurring Telos credit charges. "
-    "Only send public buyer questions to Bright Data. Never substitute a manual queue for automated monitoring. "
+    "Only send public buyer questions to OpenAI. Never substitute a manual queue for automated monitoring. "
     "Use configure_monitoring only after explicit opt-in. Allow individual sections or pause. Explain public URL "
     "checks and that selecting codex or claude uses the local signed-in plan for public web research, subject to "
     "limits. Offer public mode without a subscription. For separate local Research signals, set the source on "
@@ -103,6 +103,7 @@ def monitoring_report(website: str, limit: int = 1) -> dict:
     site = visibility._site(website)
     with jobs._db() as db:
         row, reports = _read(db, site, limit)
+        budget = telos_visibility.budget_status(db, site, json.loads(row["config"])) if row else None
     active = row and (row["expires"] or 0) > jobs._now().timestamp()
     config = json.loads(row["config"]) if row else _config()
     choices = collectors.options(site)
@@ -113,7 +114,7 @@ def monitoring_report(website: str, limit: int = 1) -> dict:
         config["engines"] = ([e["engine"] for e in choices if e["available"]]
                              if os.getenv("CAMPAIGN_MCP_COLLECTORS_FILE") else [])
     config.pop("wallet_binding", None)
-    return dict(site=site, **config, engine_choices=choices,
+    return dict(site=site, **config, engine_choices=choices, aeo_usage=budget,
                 schedule=["11:00", "16:00"], timezone=jobs.EASTERN, worker=worker_status(),
                 public_reads=not managed_file() or os.getenv("CAMPAIGN_MCP_MANAGED_PUBLIC_READS") == "1",
                 sections={k: {"name": title, "days": days} for k, (title, days) in SECTIONS.items()},
@@ -127,13 +128,18 @@ def monitoring_report(website: str, limit: int = 1) -> dict:
 def configure_monitoring(website: str, enabled: StrictBool, categories: list[Section] | None = None,
                          source: Source | None = None, platforms: list[Platform] | None = None,
                          run_now: StrictBool = False, engines: list[str] | None = None,
-                         visibility_max_cost_micros: int | None = None) -> dict:
+                         visibility_max_cost_micros: int | None = None,
+                         aeo_budget_micros: StrictInt | None = None,
+                         aeo_frequency: Literal["daily", "weekly"] | None = None,
+                         aeo_only: StrictBool = False) -> dict:
     """Opt in, edit, or pause both scheduled reports after explicit user confirmation. Requires Website setup.
     Public uses public pages and saved evidence. Local codex/claude also share public site, topics and competitors
     with the signed-in client. Telos uses managed research. Live local ad reporting requires selected platforms.
     Choose exact engine names from monitoring_report. Guided queues send nothing. Automatic engines require consent.
     For a priced Telos engine disclose billing and obtain explicit recurring approval first.
-    Pass its exact unit_micros as visibility_max_cost_micros. Never default to paid collection.
+    Pass its exact unit_micros as visibility_max_cost_micros. Include the approved monthly USD cap in
+    aeo_budget_micros (1 USD = 1000000) and aeo_frequency. Use aeo_only for isolated AEO changes.
+    Never default to paid collection.
     Omit engines to preserve the selection. Pass [] to schedule no automatic runs or guided queues.
     run_now queues a report for the worker. This never grants account access, publishes or sends anything."""
     site = visibility._site(website)
@@ -144,21 +150,36 @@ def configure_monitoring(website: str, enabled: StrictBool, categories: list[Sec
         _tables(db)
         row, _ = _read(db, site, 0)
         config = json.loads(row["config"]) if row else _config()
+        if aeo_only:
+            if not enabled or source or platforms is not None or categories is not None or engines is not None:
+                raise ValueError("Supply only the AEO budget and frequency for this change.")
+            if not config["enabled"]:
+                config = _config()
+                config["categories"] = []
+            categories = [*config["categories"], "visibility"]
+            engines = [*config.get("engines", []), telos_visibility.ENGINE]
         for key, value in (("categories", categories), ("platforms", platforms)):
             if value is not None:
                 config[key] = list(dict.fromkeys(value))
+        if platforms is not None:
+            config["connected_reports"] = False
         if engines is not None:
             choices = collectors.options(site)
             allowed = {item["engine"] for item in choices if item["available"] or item["guided"]}
+            if aeo_only:
+                allowed.update(e for e in config.get("engines", []) if e != telos_visibility.ENGINE)
             if set(engines) - allowed:
                 raise ValueError("Select available browser engines for this site or use guided answers.")
             if telos_visibility.ENGINE in engines:
                 if visibility_max_cost_micros != telos_visibility.UNIT_MICROS:
                     raise ValueError("Confirm the per-answer Telos credit charge before enabling paid visibility.")
+                if aeo_budget_micros is None or not telos_visibility.UNIT_MICROS <= aeo_budget_micros <= 10**12 or not aeo_frequency:
+                    raise ValueError("Approve a monthly AEO budget of at least US$0.02 and a frequency.")
+                config.update(aeo_budget_micros=aeo_budget_micros, aeo_frequency=aeo_frequency)
                 if not managed_file():
                     grant = telos_visibility.local_grant()
                     if not grant:
-                        raise ValueError("Connect ChatGPT in Wallet first.")
+                        raise ValueError("Connect GPT-5 in Wallet first.")
                     config["wallet_binding"] = telos_visibility.binding(grant)
                 config["visibility_max_cost_micros"] = visibility_max_cost_micros
             else:
@@ -167,8 +188,9 @@ def configure_monitoring(website: str, enabled: StrictBool, categories: list[Sec
             config["engines"] = list(dict.fromkeys(engines))
             # A permission change on the host must never promote a user's guided queue.
             guided = set(config.get("guided_engines", []))
-            config["guided_engines"] = [e["engine"] for e in choices if e["engine"] in engines
-                                        and (e["guided"] or e["engine"] in guided)]
+            if not aeo_only:
+                config["guided_engines"] = [e["engine"] for e in choices if e["engine"] in engines
+                                            and (e["guided"] or e["engine"] in guided)]
         if source:
             config["source"] = source
         if enabled and managed_file() and (config["source"] in ("codex", "claude") or config["platforms"]):
@@ -319,8 +341,18 @@ def start():
         while True:
             try:
                 jobs.run_search(due_only=True, monitoring_only=True)
+                from . import article_analysis
+                if jobs._path().exists():
+                    with jobs._db() as db:
+                        sites = [r[0] for r in db.execute("SELECT site FROM sweep_settings WHERE due IS NOT NULL")] if _exists(db) else []
+                    for site in sites:
+                        article_analysis.resume_reviews(site)
             except Exception as error:
                 LOG.warning("Monitoring poll unavailable (%s)", type(error).__name__)
+            try:
+                jobs.run_local_clients()
+            except Exception as error:
+                LOG.warning("Local search poll unavailable (%s)", type(error).__name__)
             time.sleep(30)
 
     global _worker

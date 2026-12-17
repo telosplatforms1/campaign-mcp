@@ -4,10 +4,12 @@ from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
 from datetime import date, datetime, timedelta, timezone
 from typing import Annotated, Any
+from urllib.parse import urlsplit
 
+from bs4 import BeautifulSoup
 from pydantic import Field
 
-from . import google, linkedin_ads, openai_ads, reddit, summary
+from . import editorial_scan, google, linkedin_ads, openai_ads, reddit, summary
 
 STATUS_MESSAGES = {
     "receiving": "The platform received a conversion event in the period.",
@@ -40,6 +42,37 @@ def _reddit(_account_id, account, _start):
         tags.append({"id": pixel["id"], "name": pixel.get("name"), "last_received_at": _latest(visited, *fired.values())})
         events.extend({"name": name, "tag_id": pixel["id"], "last_received_at": at} for name, at in fired.items())
     return {"account_name": account.get("name"), "tags": tags, "conversion_events": events}
+
+
+# Only surface names, never values, IDs, scripts or the site's raw markup.
+_SCRIPT_HINTS = {
+    "Google tag": ("googletagmanager.com/", "gtag("),
+    "Meta Pixel": ("fbevents.js", "fbq("),
+    "LinkedIn Insight Tag": ("snap.licdn.com/", "lintrk("),
+    "Reddit Pixel": ("redditstatic.com/ads/pixel", "rdt("),
+    "TikTok Pixel": ("analytics.tiktok.com/", "ttq."),
+    "X Pixel": ("static.ads-twitter.com/", "twq("),
+    "PostHog": ("posthog.init(", "posthog.com/"),
+    "Mixpanel": ("mixpanel.init(", "cdn.mxpnl.com/"),
+}
+
+
+def check_landing_page(url):
+    body, response = editorial_scan.Reader(urlsplit(url).hostname).read(url)
+    if not body and not response.startswith("HTTP "):
+        raise OSError("Landing page check unavailable.")
+    page = BeautifulSoup(body, "html.parser")
+    if response != "HTTP 200" or not page.select_one("a[href],button,form"):
+        raise ValueError("Cannot verify a live landing page with a call to action.")
+    scripts = " ".join(str(node) for node in page.select("script")).lower()
+    return [label for label, patterns in _SCRIPT_HINTS.items() if any(p in scripts for p in patterns)]
+
+
+def recent_purchase(result, action, today):
+    matches = [e for e in result["conversion_events"]
+               if e["id"] == action and e["category"] == "PURCHASE" and e["primary"] and e["last_received_at"]]
+    return (len(matches) == 1
+            and today - timedelta(days=7) <= date.fromisoformat(matches[0]["last_received_at"][:10]) <= today)
 
 
 def _google(_account_id, account, _start):

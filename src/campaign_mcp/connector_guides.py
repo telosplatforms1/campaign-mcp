@@ -17,7 +17,7 @@ INSTRUCTIONS = (
     "Users enter credentials in the app and approve consent. Never give local developer instructions for Telos. "
     "For Telos ad sign-in use connect_ad_accounts for the requested platforms with read_only=true unless ad access "
     "was explicitly requested. Share the fresh sign-in link only. After Telos login, request the platform link "
-    "with the same scope or use Connectors → Telos → Refresh before selecting the provider. Include Refresh both "
+    "with the same scope or return to Connectors → Telos before selecting the provider. Accounts update automatically "
     "after Telos login and after provider consent. Never send reporting users to the hosted "
     "Ad Connections management page. Respect setup_required as unavailable. Verify only after the user finishes."
 )
@@ -35,7 +35,7 @@ FIELD_LABELS = {
 }
 AD_COST = "Connecting does not launch ads. Provider access terms and ad spend are separate."
 CONSENT = ("The Connect dialog opens automatically after saving. Only if it is closed, click Connect. "
-           "For reports choose Reporting only, then Continue. Approve access in the browser, then select Verify.")
+           "For reports choose Reporting only, then Continue. Approve access in the browser. Access is verified automatically.")
 KEY_COST = "Optional. Live API requests may use paid credits. Saved reports remain available without a key."
 ADS_KEY = ("Ads Manager", "https://ads.openai.com/")
 ADS_KEY_DOCS = ("Advertiser API", "https://developers.openai.com/ads/api-overview")
@@ -78,7 +78,7 @@ def _local():
             ["Select your Google Cloud project and enable the Google Ads API. Request production access for real accounts.",
              "Configure the consent screen and add test users if required. In Clients, create a Desktop app OAuth client.",
              "Enter its client ID and client secret. Select Continue to Google and approve the Ads scope.",
-             "Return to Connectors and select Verify with the intended Ads account."],
+             "Return to Connectors and confirm the intended Ads account."],
             "Google requests the full adwords scope. Ad changes still require separate approval. No developer token is required.",
             "Use the same Cloud project for API access and OAuth. Check production approval, test users and ad account roles."),
         "x": _entry(
@@ -104,7 +104,7 @@ def _local():
              ("TikTok Business MCP", "https://business-api.tiktok.com/portal/docs/discover-authorization-servers/v1.3")],
             ["Choose Connect on TikTok Ads. The app registers a public client automatically.",
              "Only if you already have a registered MCP client, use Setup to save its client ID with the callback below.",
-             "Sign in to TikTok for Business, select the advertiser and approve access. Return and select Verify."],
+             "Sign in to TikTok for Business, select the advertiser and approve access. Return to Connectors."],
             "TikTok uses one MCP scope. Choose Reporting only to restrict changes in Distribution Factory.",
             "Check advertiser membership and the registered callback. Retry Connect after an expired consent.",
             callback=f"http://127.0.0.1:{ads_mcp.CALLBACK_PORT}/tiktok/callback"),
@@ -112,7 +112,7 @@ def _local():
             [ADS_KEY, ADS_KEY_DOCS],
             ["Open Ads Manager and select the ad account you want to report on.",
              "In Settings, generate an Advertiser API key with the access you need. Copy it when shown.",
-             "Enter it in Advertiser API key, select Save credentials and then Verify."],
+             "Enter it in Advertiser API key, select Save credentials."],
             "Use an account-specific read-only advertiser key for reports. A model API key cannot access ads.",
             "If key creation is missing, check Ads Manager access with the account admin. Replace revoked keys in Manage."),
         "xai": _entry(
@@ -170,12 +170,12 @@ _HOSTED_ADS = {
 def _hosted(origin):
     directory = ("Telos connectors", origin + "/platform/connectors")
     start = ("In Distribution Factory choose Connectors → Telos. For reports keep Reporting only. "
-             "If signed out select Sign in to Telos, approve access and return. Refresh to load accounts.")
-    finish = "Return to Connectors, choose Refresh and confirm the platform and access level."
+             "If signed out select Sign in to Telos, approve access and return. Accounts load automatically. Refresh the page if the list is stale.")
+    finish = "Return to Connectors, confirm the platform and access level."
     guides = {}
     for key, (label, url, permission) in _HOSTED_ADS.items():
         guides[key] = _entry([(label, url)], [
-            start, f"After sign-in select Refresh in Connectors → Telos to load your accounts. For reports on the "
+            start, f"After sign-in return to Connectors → Telos to load your accounts. For reports on the "
                    f"{NAMES[key]} row choose Connect → Reporting only → Continue.",
             f"{permission} Review the provider’s permissions and approve in its sign-in window.", finish],
             "Choose reporting access for reports. Telos manages the developer app. Ad changes require separate approval.",
@@ -214,13 +214,13 @@ def _hosted(origin):
 def _common():
     return {
         "ai_search": _entry([("Telos billing", "https://app.telosplatforms.com/platform/billing"),
-                              ("Bright Data pricing", "https://brightdata.com/products/web-scraper/chatgpt")], [
-            "Open Wallet, sign in to Telos and select Refresh to see your existing credit balance.",
-            "Add credits in Telos if needed. Choose Authorize ChatGPT in Wallet, then refresh.",
-            "Open Monitoring, select AEO/GEO and ChatGPT Search via Telos. Review the recurring cost and save."],
-            "Automated ChatGPT AEO requires a paid integration because Bright Data charges for API calls. No personal API key is needed.",
+                              ("OpenAI pricing", "https://developers.openai.com/api/docs/pricing/")], [
+            "Open Wallet, sign in to Telos to see your existing credit balance.",
+            "Add credits in Telos if needed. Choose Authorize GPT-5 Search in Wallet, then refresh.",
+            "Open Monitoring, select AEO/GEO and GPT-5 Search via Telos. Review the recurring cost and save."],
+            "Automated GPT-5 Search requires a paid integration because OpenAI charges for API calls. No personal API key is needed.",
             "If collection stops, check Wallet and the last report before resuming. Saved results and page audits remain free.",
-            "API cost only, up to US$0.0015 per completed answer and $0.0045 per batch. No automatic paid fallback."),
+            "Wallet charges up to US$0.02 per completed answer and $0.06 per batch. No automatic paid fallback."),
         "haro": _entry([HARO, FEED], [
             "Register as a source using your own email, then confirm your subscription.",
             "Open HARO inbox and choose Topics. Connect Connectively for the feed or choose Import digest for email.",
@@ -231,7 +231,7 @@ def _common():
         "connectively": _entry([FEED, ("Connectively", "https://www.connectively.us/")], [
             "Open HARO inbox and choose Sign in with Connectively.",
             "Sign in with your own account and approve the request. Use Continue sign-in if the popup is blocked.",
-            "Choose Refresh questions and check the topic filters. Open the original to respond."],
+            "Questions update automatically. Check the topic filters. Open the original to respond."],
             "The optional feed uses browser consent. Your own account handles submissions.",
             "If the extension is missing, import a digest. Sign in again after restarting the inbox server.",
             "The free feed can be used without a paid subscription."),

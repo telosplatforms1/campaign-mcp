@@ -21,6 +21,8 @@ contact anyone, use local files or take actions. Find up to eight relevant, sour
 across the selected categories. research = recent news or public X and Reddit conversations
 about a supplied topic. competitors = pricing or product updates from official pages.
 articles = independent lists or comparisons relevant to this product, whether included or missing.
+backlinks = independent publisher pages relevant to the supplied query and channel, excluding the site itself.
+For sentiment, search the exact brand and domain separately on public forums. Do not confuse namesakes.
 sentiment = actual public commentary specifically about this brand, never competitor or first-party copy.
 Prefer the last 7 days for news. Use a concise title, one factual sentence of detail, exact source
 HTTPS url, visible publication date or empty string, and tone positive/negative/neutral for

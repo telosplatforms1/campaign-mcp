@@ -1,5 +1,5 @@
 @import "/assets/sidebar.css";
-:root {
+:root, :host {
   color-scheme: light dark;
   --shell:hsl(185 45% 10%); --raised:hsl(160 28% 16%); --shell-soft:hsl(148 20% 76%);
   --ground:light-dark(hsl(48 42% 95%),hsl(170 36% 8%));
@@ -156,4 +156,23 @@ input[type=file] {display:block;width:100%;font-size:13px;margin-top:9px}
 }
 @media(max-width:375px) {
   #feed {padding:7px 9px;font-size:13px}
+}
+
+/* In the board the global sidebar stays put. Inbox tools belong to the reader. */
+:host #app { grid-template: minmax(0,1fr) / minmax(0,1fr); }
+:host #navigation, :host #tabs, :host .tools { display:flex; align-items:center; flex-wrap:wrap; gap:6px }
+:host #navigation { padding:10px 24px; border-bottom:1px solid var(--line); justify-content:space-between }
+:host #site { display:none }
+:host #tabs button { border:0; background:transparent; padding:6px 9px; color:var(--soft) }
+:host #tabs [aria-pressed=true] { background:var(--tint); color:var(--accent) }
+:host #tabs .number { font-variant-numeric:tabular-nums }
+:host #draftNote { display:block; margin-bottom:14px }
+@media(max-width:1080px) {
+  :host #app { height:calc(100dvh - 54px) }
+}
+@media(max-width:760px) {
+  :host #app { height:auto; min-height:calc(100dvh - 54px) }
+  :host #navigation { padding:10px 16px }
+  :host #tabs svg { display:none }
+  :host #tabs button { padding:6px; gap:4px }
 }

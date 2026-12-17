@@ -22,7 +22,7 @@ from . import drafts, oauth, telos
 MCP_URL = "https://api.telosplatforms.com/v1/campaign/mcp"
 WRITE_SCOPE = "campaign:ads"
 WALLET_SCOPE = "campaign:wallet"
-VISIBILITY_SCOPE = "campaign:visibility"
+VISIBILITY_SCOPE = "campaign:gpt5-search"
 APPROVAL_SECONDS = 600
 
 
@@ -43,6 +43,15 @@ def platform_page(page: str) -> str:
                 or not (url.scheme == "https" or url.scheme == "http" and url.hostname in ("localhost", "127.0.0.1"))):
             return ""
     return base + "/platform/" + page
+
+
+def deposit_page(reference) -> str:
+    # The reference only detects a mismatched browser session. Checkout requires Telos login.
+    billing = platform_page("billing")
+    if (not billing or not isinstance(reference, str) or len(reference) != 64
+            or any(c not in "0123456789abcdef" for c in reference)):
+        return ""
+    return billing.removesuffix("/platform/billing") + "/distribution-factory/credits?wallet=" + reference
 
 
 def connections_page() -> str:
@@ -89,6 +98,7 @@ class _Flow:
 
     def __init__(self, page: "_SignInPage", read_only: bool, wallet=False):
         self.wallet = wallet
+        self.deposit = False
         self.page, self.read_only = page, read_only
         self.url, self.answer, self.saved = Future(), Future(), Future()
 
@@ -163,6 +173,7 @@ class _SignInPage:
             def _redirect(self, url):
                 self.send_response(302)
                 self.send_header("Location", url)
+                self.send_header("Referrer-Policy", "no-referrer")
                 self.send_header("Cache-Control", "no-store")
                 self.end_headers()
 
@@ -176,11 +187,12 @@ class _SignInPage:
             def do_GET(self):
                 request = urlsplit(self.path)
                 try:
-                    if request.path in {"/sign-in", "/read-only", "/wallet", "/wallet-aeo"}:
+                    if request.path in {"/sign-in", "/read-only", "/wallet", "/wallet-aeo", "/wallet-add"}:
                         if request.path in {"/sign-in", "/wallet-aeo"} and os.getenv("CAMPAIGN_MCP_REPORTING_ONLY") == "1":
                             self._say(403, "Only reporting access is available. Use the read-only link.")
                             return
-                        flow = _Flow(page, request.path in {"/read-only", "/wallet"}, request.path.startswith("/wallet"))
+                        flow = _Flow(page, request.path in {"/read-only", "/wallet", "/wallet-add"}, request.path.startswith("/wallet"))
+                        flow.deposit = request.path == "/wallet-add"
                         threading.Thread(target=flow.run, daemon=True).start()
                         self._redirect(flow.url.result(60))
                     elif request.path == "/callback":
@@ -209,8 +221,18 @@ class _SignInPage:
                     return
                 oauth.save_grant("telos-wallet" if flow.wallet else "telos", oauth.Grant(
                     tokens.access_token, time.time() + (tokens.expires_in or 3600), scopes))
-                if flow.wallet:
-                    self._say(200, "Telos connected. Return to Wallet in Distribution Factory and select Refresh.")
+                if flow.deposit:
+                    from .history_sources import payload
+                    grant = wallet_grant()
+                    if grant and grant.access_token == tokens.access_token:
+                        response = anyio.run(call_tool, grant, "get_campaign_wallet", {})
+                        target = deposit_page(payload(response).get("wallet_ref"))
+                        if target and not response.isError:
+                            self._redirect(target)
+                            return
+                    self._say(502, "Wallet connected. Return to Distribution Factory and choose Add credits again.")
+                elif flow.wallet:
+                    self._say(200, "Telos connected. Close this window to return to Distribution Factory.")
                 elif flow.read_only:
                     self._say(200, "You are signed in to Telos. Go back to your chat or select Refresh in Distribution Factory’s Connectors page.")
                 else:
@@ -225,11 +247,13 @@ class _SignInPage:
 _page: _SignInPage | None = None
 
 
-def link(read_only: bool = False, *, wallet: bool = False) -> str:
+def link(read_only: bool = False, *, wallet: bool = False, deposit: bool = False) -> str:
     """The one link to sign in to Telos. Nothing contacts Telos until the user opens it."""
     global _page
     if _page is None:
         _page = _SignInPage()
+    if wallet and read_only and deposit:
+        return _page.origin + "/wallet-add"
     if wallet:
         return _page.origin + ("/wallet" if read_only else "/wallet-aeo")
     return f"{_page.origin}/{'read-only' if read_only else 'sign-in'}"

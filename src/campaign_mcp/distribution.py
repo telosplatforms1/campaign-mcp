@@ -2,7 +2,8 @@
 
 import json
 import sqlite3
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
+from zoneinfo import ZoneInfo
 from typing import Literal
 from uuid import uuid4
 
@@ -11,7 +12,7 @@ from pydantic import HttpUrl, validate_call
 from . import backlinks, research_sources, visibility, editorial
 from .local_research import _path
 from .connector_guides import Approach
-from .storage import database
+from .storage import database, managed_file
 
 GUIDE = (
     "After the website audit, call distribution_setup with the website alone. For a new site, "
@@ -25,7 +26,7 @@ GUIDE = (
     "If web search is unavailable, show the search plan and explain the limitation. "
     "On first setup only, say that daily public searches and HARO are optional. To receive requests "
     "and submit answers, users sign up or use their own account at https://www.helpareporter.com/. "
-    "No shared accounts. Continue immediately. For daily searches explain the public terms go to "
+    "No shared accounts. Continue immediately. For daily searches identify the chosen local client or "
     "Perplexity and a configured research worker is required. Respect requests not to browse. "
     "Never wait for a signup, inbox or ad account. Respect saved preferences and resume existing work. "
     "Only change daily or haro on explicit request. Follow the returned HARO instructions."
@@ -82,7 +83,8 @@ def setup_approach(site: str, approach: Approach | None = None):
 def distribution_setup(website: str, brand: str | None = None, topics: list[str] | None = None,
                        competitors: list[str] | None = None,
                        haro: Literal["off", "signup", "self_managed"] | None = None,
-                       daily: bool | None = None, approach: Approach | None = None) -> dict:
+                       daily: bool | None = None, approach: Approach | None = None,
+                       daily_source: Literal["codex", "claude", "providers"] | None = None) -> dict:
     """Read or update one website's discovery setup. Start with website alone. Supply public brand,
     topics and competitors together after the audit. Daily public discovery and HARO are independent
     opt-ins. Use signup for the user's own HARO signup link, self_managed after their confirmation,
@@ -104,6 +106,14 @@ def distribution_setup(website: str, brand: str | None = None, topics: list[str]
         _prepare(db)
         db.execute("BEGIN IMMEDIATE")
         db.execute("INSERT OR IGNORE INTO distribution_sites(site) VALUES (?)", (site,))
+        if "daily_source" not in {r[1] for r in db.execute("PRAGMA table_info(distribution_sites)")}:
+            db.execute("ALTER TABLE distribution_sites ADD COLUMN daily_source TEXT DEFAULT 'providers'")
+        if daily_source is not None:
+            if managed_file() and daily_source != "providers":
+                raise ValueError("Local search clients require a local profile.")
+            db.execute("""UPDATE distribution_sites SET daily_source=?,lease=NULL,
+                due=CASE WHEN due IS NOT NULL THEN 0 END,last_run=NULL
+                WHERE site=? AND daily_source<>?""", (daily_source, site, daily_source))
         choice = _preference(db, site, approach)
         if profile:
             encoded = json.dumps(profile)
@@ -127,20 +137,26 @@ def distribution_setup(website: str, brand: str | None = None, topics: list[str]
             signals = visibility._signals(db, site, version)
     plan = backlinks.backlink_search_plan(website, **saved) if saved else None
     return {"site": site, "approach": choice, "profile": saved, "plan": plan, "daily": row["due"] is not None,
-            "last_run": row["last_run"], "haro": row["haro"], "haro_instructions": HARO[row["haro"]],
+            "daily_source": row["daily_source"], "last_run": row["last_run"], "haro": row["haro"], "haro_instructions": HARO[row["haro"]],
             "answer_questions": visibility.prompts(saved, signals) if saved else [],
             **(visibility.brand_context(site) if saved else {}),
             "next": visibility.GUIDE + " " + editorial.GUIDE if saved else GUIDE}
 
 
-def _discover(site, profile, rotation):
+def _discover(site, profile, rotation, source="providers"):
     queries = backlinks.backlink_search_plan("https://" + site, **profile)["queries"]
     channels = [key for key, values in queries.items() if values]
     channel = channels[rotation % len(channels)]
     options = queries[channel]
     query = options[(rotation // len(channels)) % len(options)]
-    result = research_sources._post("https://api.perplexity.ai/search", "PERPLEXITY_API_KEY",
-                                    {"query": query, "max_results": 5})
+    if source in ("codex", "claude"):
+        from . import subscription
+        rows = subscription.search(source, dict(site=site, categories=["backlinks"], query=query,
+                                                 channel=channel, **profile))
+        result = {"results": rows}
+    else:
+        result = research_sources._post("https://api.perplexity.ai/search", "PERPLEXITY_API_KEY",
+                                        {"query": query, "max_results": 5})
     if not isinstance(result.get("results"), list):
         raise ValueError("Invalid search response")
     for hit in result["results"][:5]:
@@ -155,7 +171,16 @@ def _discover(site, profile, rotation):
             continue
 
 
-def run_due():
+def _next_discovery(now, row):
+    # Preserve rolling intervals for sites without a chosen Toronto run hour.
+    hour = row["daily_hour"] if "daily_hour" in row.keys() else None
+    if hour is None:
+        return now + 86400
+    local = datetime.fromtimestamp(now, ZoneInfo("America/Toronto"))
+    return (local + timedelta(days=1)).replace(hour=hour, minute=0, second=0, microsecond=0).timestamp()
+
+
+def run_due(*, clients_only=False):
     """Claim one due site per worker tick. Never read mail or overwrite a reviewed page."""
     now = datetime.now(timezone.utc).timestamp()
     lease = uuid4().hex
@@ -163,7 +188,13 @@ def run_due():
         db.row_factory = sqlite3.Row
         if not db.execute("SELECT 1 FROM sqlite_master WHERE name='distribution_sites'").fetchone():
             return
-        row = db.execute("SELECT * FROM distribution_sites WHERE due<=? ORDER BY due,site LIMIT 1", (now,)).fetchone()
+        scope = ""
+        if clients_only:
+            if managed_file() or "daily_source" not in {r[1] for r in db.execute("PRAGMA table_info(distribution_sites)")}:
+                return
+            scope = " AND daily_source IN ('codex','claude')"
+        row = db.execute("SELECT * FROM distribution_sites WHERE due<=?" + scope +
+                         " ORDER BY due,site LIMIT 1", (now,)).fetchone()
         if not row:
             return
         site = row["site"]
@@ -171,17 +202,18 @@ def run_due():
                           (now + 600, lease, site, row["due"], row["lease"])).rowcount:
             return
     try:
-        results = list(_discover(site, json.loads(row["profile"]), row["rotation"]))
+        source = row["daily_source"] if "daily_source" in row.keys() else "providers"
+        results = list(_discover(site, json.loads(row["profile"]), row["rotation"], source))
     except (research_sources.CampaignResearchError, ValueError):
         with database(_path()) as db:
             db.execute("""UPDATE distribution_sites SET due=?, lease=NULL, last_run='search failed'
-                          WHERE site=? AND lease=?""", (now + 86400, site, lease))
+                          WHERE site=? AND lease=?""", (_next_discovery(now, row), site, lease))
         return
     with database(_path()) as db:
         backlinks._prepare(db)
         db.execute("BEGIN IMMEDIATE")
         if not db.execute("""UPDATE distribution_sites SET due=?, lease=NULL, rotation=rotation+1,
-                             last_run='completed' WHERE site=? AND lease=?""", (now + 86400, site, lease)).rowcount:
+                             last_run='completed' WHERE site=? AND lease=?""", (_next_discovery(now, row), site, lease)).rowcount:
             return
         for item in results:
             if not db.execute("SELECT 1 FROM backlink_pages WHERE site=? AND source=?",
