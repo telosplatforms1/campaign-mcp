@@ -245,15 +245,20 @@ def _finish_run(db, topic, lease, now, manual, result):
 
 
 def run_search(*, due_only=False, fetch=collect_and_analyze, topic=None, monitoring_only=False):
-    from . import monitoring
+    from . import monitoring, autopilot
     if monitoring_only:
-        return monitoring.run_due()
+        reports = monitoring.run_due()
+        if not managed_file():
+            autopilot.run_due()
+        return reports
     if not due_only or topic is not None:
         return _search_topics(due_only, fetch, topic)
     try:
         result = _search_topics(due_only, fetch, topic)
     finally:
         sweeps = monitoring.run_due()
+        if not managed_file():
+            autopilot.run_due()
     if sweeps:
         return {**(result or {"saved": 0, "source_errors": [], "successful_sources": []}), "reports": sweeps}
     return result

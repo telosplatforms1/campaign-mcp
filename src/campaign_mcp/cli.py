@@ -94,7 +94,9 @@ server = LocalServer(
         f"{visibility.CONTENT} For AEO/GEO call distribution_setup and answer_visibility_report. "
         "For backlinks and HARO use distribution_setup. The user receives and submits through their own "
         "HARO account. Never route HARO through ad sign-in. "
-        "Except for connector help, when the user starts or comes back to Distribution Factory, call get_started before asking them anything and follow it: "
+        "For Start Distribution Factory Autopilot, call start_autopilot first. Share its private board link. "
+        "Do not enable scheduling or spending yourself. For regular Autopilot reviews use autopilot_status. "
+        "Except for Autopilot and connector help, when the user starts or comes back to Distribution Factory, call get_started before asking them anything and follow it: "
         "it continues their saved work, or audits a new user's website. "
         f"{EXISTING_CONNECTORS} "
         "Use the same audit when the user asks to audit their website, product or competitors. "
@@ -108,7 +110,7 @@ server = LocalServer(
         "where permitted. A web search or page fetch cannot verify an ad. Report specific blockers and user_opens links. "
         "When the user wants to work out, change or review who to win first, or what is assumed, proven or disproven, call the find_wedge tool and follow it. "
         f"{KEEP_HYPOTHESES_CURRENT} "
-        "For marketing or campaign requests, first call get_started with any supplied website before asking questions. Use campaign after the audit only for requested paid campaigns. "
+        "For other marketing or campaign requests, first call get_started with any supplied website before asking questions. Use campaign after the audit only for requested paid campaigns. "
         f"{connector_guides.INSTRUCTIONS} "
         "For a requested Telos ad login, use connect_ad_accounts with read_only=true for reports. "
         "Show the links, let the user authorize each account, then call complete_ad_sign_in. "
@@ -157,7 +159,13 @@ server = LocalServer(
 )
 
 
+def autopilot_prompt(website: str = "") -> str:
+    """Set up or resume Autopilot on the private board."""
+    return "Start Distribution Factory Autopilot. Call start_autopilot with website=" + json.dumps(website)
+
+
 def register_interface(target):
+    target.prompt(name="autopilot", title="Start Distribution Factory Autopilot")(autopilot_prompt)
     target.prompt(title="Get started")(get_started)
     target.prompt(title="Find a wedge")(find_wedge)
     target.prompt(title="Start a campaign")(campaign)

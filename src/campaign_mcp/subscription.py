@@ -38,7 +38,7 @@ def _call(command, directory, env, prompt="", timeout=15, *, status=False):
         raise CampaignResearchError("Local AI client unavailable. Check sign-in, plan limits and web access.") from None
 
 
-def search(client, public):
+def structured(client, prompt, schema_spec, *, web=False):
     if managed_file() or client not in ("codex", "claude"):
         raise CampaignResearchError("Subscription research runs only on your own device.")
     path = shutil.which(client)
@@ -47,7 +47,6 @@ def search(client, public):
     allowed = ("HOME", "PATH", "USER", "LANG", "TMPDIR", "SystemRoot", "USERPROFILE", "APPDATA",
                "LOCALAPPDATA", "CODEX_HOME", "CLAUDE_CONFIG_DIR")
     env = {k: os.environ[k] for k in allowed if k in os.environ}
-    prompt = _PROMPT + json.dumps(public)
     with tempfile.TemporaryDirectory(prefix="df-search-") as folder:
         try:
             if client == "codex":
@@ -56,15 +55,15 @@ def search(client, public):
                 if "logged in using chatgpt" not in status.lower():
                     raise CampaignResearchError("Sign in to Codex with a ChatGPT plan.")
                 schema = Path(folder) / "schema.json"
-                schema.write_text(json.dumps(_SCHEMA))
+                schema.write_text(json.dumps(schema_spec))
                 output = Path(folder) / "answer.json"
                 args = [path, "exec", "--ephemeral", "--ignore-user-config", "--skip-git-repo-check",
-                        "--sandbox", "read-only", "-c", 'forced_login_method="chatgpt"', "-c", 'web_search="live"',
+                        "--sandbox", "read-only", "-c", 'forced_login_method="chatgpt"', "-c", 'web_search="live"' if web else 'web_search="disabled"',
                         "--output-schema", str(schema), "--output-last-message", str(output), "--json"]
                 for feature in ("apps", "plugins", "shell_tool", "multi_agent", "computer_use"):
                     args.extend(["--disable", feature])
                 trace = _call(args + ["-"], folder, env, prompt, 180)
-                if not any(json.loads(line).get("item", {}).get("type") == "web_search"
+                if web and not any(json.loads(line).get("item", {}).get("type") == "web_search"
                            for line in trace.splitlines() if line.startswith("{")):
                     raise CampaignResearchError("No web search was recorded by Codex.")
                 result = json.loads(output.read_text())
@@ -73,17 +72,22 @@ def search(client, public):
                 if not auth.get("loggedIn") or auth.get("authMethod") != "claude.ai":
                     raise CampaignResearchError("Sign in to Claude Code with your Claude subscription.")
                 args = [path, "-p", "--no-session-persistence", "--strict-mcp-config", "--disable-slash-commands",
-                        "--setting-sources", "", "--tools", "WebSearch", "--allowedTools", "WebSearch",
-                        "--permission-mode", "dontAsk", "--output-format", "json", "--json-schema", json.dumps(_SCHEMA)]
+                        "--setting-sources", "", "--tools", "WebSearch" if web else "", "--allowedTools", "WebSearch" if web else "",
+                        "--permission-mode", "dontAsk", "--output-format", "json", "--json-schema", json.dumps(schema_spec)]
                 answer = json.loads(_call(args, folder, env, prompt, 180))
-                if not answer.get("usage", {}).get("server_tool_use", {}).get("web_search_requests"):
+                if web and not answer.get("usage", {}).get("server_tool_use", {}).get("web_search_requests"):
                     raise CampaignResearchError("No web search was recorded by Claude Code.")
                 result = answer["structured_output"]
-            rows = result["findings"]
-            if not isinstance(rows, list):
-                raise ValueError
+            return result
         except (OSError, KeyError, ValueError, TypeError, AttributeError):
             raise CampaignResearchError("The client did not return a usable web report.") from None
+
+
+def search(client, public):
+    result = structured(client, _PROMPT + json.dumps(public), _SCHEMA, web=True)
+    if not isinstance(result, dict) or not isinstance(result.get("findings"), list):
+        raise CampaignResearchError("The client did not return a usable web report.")
+    rows = result["findings"]
     accepted = []
     for item in rows[:8]:
         if not isinstance(item, dict) or not all(isinstance(item.get(k), str) for k in _FIELDS):

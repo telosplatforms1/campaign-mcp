@@ -6,13 +6,14 @@ import sqlite3
 
 from pydantic import ValidationError
 from starlette.concurrency import run_in_threadpool
-from starlette.responses import JSONResponse
+from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
-from . import telos_sign_in, telos_visibility, history_sources
+from .storage import managed_file
+from . import autopilot, telos_sign_in, telos_visibility, history_sources
 from . import ad_results, backlinks, board_inbox, boards, collectors, distribution, drafts, editorial, local_research, monitoring, visibility
 
-PAGES = ("wallet", "aeo-geo", "backlinks", "content", "competitors", "articles", "signals", "monitoring",
+PAGES = ("autopilot", "wallet", "aeo-geo", "backlinks", "content", "competitors", "articles", "signals", "monitoring",
          "ad-drafts", "performance", "websites")
 LIMIT = 50
 
@@ -34,6 +35,10 @@ def _report(view, query):
     offset = int(query.get("offset", 0))
     if not 0 <= offset <= 10_000_000:
         raise ValueError("Choose a valid page.")
+    if view == "autopilot":
+        if managed_file():
+            return {"site": site, "unavailable": True}
+        return autopilot.autopilot_status(site)
     if view == "monitoring":
         return monitoring.monitoring_report(site, limit=8)
     if view == "performance":
@@ -79,6 +84,8 @@ def _save(action, data):
         return {"site": record["site"]}
     if not any(s["site"] == site and s["brand"] for s in board_inbox.site_profiles()):
         raise ValueError("Select a configured website first.")
+    if action == "autopilot":
+        return autopilot.board_action(**data)
     if action == "private-review":
         return collectors.private_review(site, data["engine"])
     if action == "resume-engine":
@@ -129,6 +136,11 @@ async def endpoint(request):
     """LocalOnly guards both the page and API, including the Origin on every write."""
     key = request.path_params["key"]
     try:
+        if key == "autopilot-page" and request.method == "GET":
+            page = await run_in_threadpool(autopilot.autopilot_landing_page, request.query_params["site"],
+                                           request.query_params["campaign"])
+            return Response(page["html"], media_type="text/html",
+                            headers={"Content-Disposition": 'attachment; filename="landing-page-draft.html"'})
         if key == "wallet":
             if request.method == "GET":
                 return JSONResponse(await _wallet(), headers={"Cache-Control": "no-store"})
@@ -140,7 +152,7 @@ async def endpoint(request):
                 return JSONResponse({"url": telos_sign_in.link(wallet=True, read_only=action == "read")})
             return JSONResponse({"error": "Invalid wallet action."}, 400)
         if request.method == "POST":
-            if key not in {"websites", "monitoring", "resume-engine", "private-review", "buyer-intent", "answer", "audit", "link", "article"}:
+            if key not in {"autopilot", "websites", "monitoring", "resume-engine", "private-review", "buyer-intent", "answer", "audit", "link", "article"}:
                 return JSONResponse({"error": "Unknown action."}, 404)
             raw = bytearray()
             async for chunk in request.stream():

@@ -47,6 +47,7 @@ Run `uv run campaign-mcp board` to review your work in a browser. You approve pu
 
 | Ask your agent | Guide |
 | --- | --- |
+| Start Distribution Factory Autopilot | [Autopilot and budgets](docs/autopilot.md) |
 | Which questions suggest someone is ready to buy? | [Buyer intent](docs/discovery.md#buyer-intent) |
 | Which ads are my competitors still running? | [Competitor research](docs/competitors.md) |
 | How will this ad look on a phone? | [Campaign previews](docs/campaigns.md#your-campaigns) |

@@ -12,7 +12,7 @@ from mcp.server.fastmcp import Image
 from mcp.types import ToolAnnotations
 
 from .storage import managed_file
-from . import monitoring, buyer_intent, connector_guides, visibility, visibility_browser, collectors, editorial
+from . import autopilot, monitoring, buyer_intent, connector_guides, visibility, visibility_browser, collectors, editorial
 
 from . import backlinks, distribution, sales_sources, onboarding, discovery, discovery_history, hook_text, history_sources, experiment_planning
 from . import ad_creation, ad_results, ads_mcp, board_server, boards, competitor_ads, competitor_sampling, competitor_signals, competitor_tracking, connections, conversion_tracking, designs, drafts, google, linkedin, linkedin_ads, logos, managed, media, openai_ads, reddit, research, sample_ads, summary
@@ -550,6 +550,11 @@ DISCONNECT = ToolAnnotations(destructiveHint=True, idempotentHint=True, openWorl
 
 TOOLS = (
     Tool(get_started, SAVE_STATE, access="managed"),
+    Tool(autopilot.start_autopilot, SAVE_STATE),
+    Tool(autopilot.autopilot_status, READ_LOCAL),
+    Tool(autopilot.autopilot_landing_page, READ_LOCAL),
+    Tool(autopilot.autopilot_brief, SAVE_STATE),
+    Tool(autopilot.save_autopilot_draft, SAVE_STATE),
     Tool(sales_sources.discover_sales_sources, READ_LOCAL),
     Tool(find_wedge, START_CAMPAIGN, access="managed"),
     Tool(campaign, START_CAMPAIGN, access="managed"),

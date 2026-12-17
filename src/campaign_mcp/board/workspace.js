@@ -1,3 +1,4 @@
+import { autopilot } from './autopilot.js';
 import { h, icon } from './dom.js';
 import { sidebar, sections } from './sidebar.js';
 
@@ -277,6 +278,7 @@ export async function workspace(page, key, request) {
     const local = origin === 'local';
     switch (key) {
       case 'wallet': return wallet(data);
+      case 'autopilot': return autopilot(data, { form, field, load, post, button, note, strong, bar, row, group, stats, copy, external, tabs });
       case 'monitoring': {
         const stamp = value => new Date(value).toLocaleString(undefined, { timeZone: data.timezone,
           month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
@@ -573,12 +575,14 @@ export async function workspace(page, key, request) {
         sites = result.sites;
         let recent;
         try { recent = sessionStorage.getItem('distribution-factory.site'); } catch { /* Private tab. */ }
+        if (key === 'autopilot' && location.hash && !profile) recent = location.hash.slice(1);
         profile = sites.find(s => s.site === (profile?.site || recent)) || sites.find(s => s.brand) || sites[0];
         domain.textContent = profile?.site || '';
         controls.replaceChildren();
         if (key !== 'websites') {
           const picker = select('Website', sites.map(s => [s.site, s.site]), profile?.site, value => {
             remember(value);
+            if (key === 'autopilot') history.replaceState(null, '', '#' + value);
             series = '';
             profile = sites.find(s => s.site === value);
             offset = 0;
@@ -598,7 +602,8 @@ export async function workspace(page, key, request) {
       const data = key === 'websites' ? {} : await request(key + '?' + query);
       if (generation !== id) return;
       const parts = report(data);
-      if (key === 'monitoring' && ['queued', 'running'].includes(data.status)) {
+      if ((key === 'monitoring' && ['queued', 'running'].includes(data.status)) ||
+          (key === 'autopilot' && (data.running || (data.next_run_at && Date.parse(data.next_run_at) <= Date.now())))) {
         const refresh = () => {
           if (generation !== id || !main.isConnected) return;
           if (dialog.open || document.hidden) setTimeout(refresh, 5000);

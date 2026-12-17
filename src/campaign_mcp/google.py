@@ -49,17 +49,18 @@ def authorize_desktop(values):
 
 
 def _headers() -> dict[str, str]:
+    headers = {}
+    if developer_token := os.environ.get("GOOGLE_ADS_DEVELOPER_TOKEN"):
+        headers["developer-token"] = developer_token
     provided = credential_context.request_grant("google")
     if provided is not None:
-        headers = {"Authorization": f"Bearer {provided.access_token}"}
-        if developer_token := os.environ.get("GOOGLE_ADS_DEVELOPER_TOKEN"):
-            headers["developer-token"] = developer_token
+        headers["Authorization"] = f"Bearer {provided.access_token}"
         return headers
     try:
         if values := connector_store.read("google"):
             grant = oauth.exchange_code(_TOKEN_URL, {**_client(values), "grant_type": "refresh_token",
                 "refresh_token": values["refresh_token"]}, platform="Google Ads")
-            return {"Authorization": f"Bearer {grant.access_token}"}
+            return {**headers, "Authorization": f"Bearer {grant.access_token}"}
     except (KeyError, connector_store.Unavailable, oauth.SignInError):
         raise GoogleAdsError("Check Google Ads access in Connectors.") from None
     try:
@@ -74,7 +75,6 @@ def _headers() -> dict[str, str]:
         credentials.refresh(Request())
     except GoogleAuthError:
         raise GoogleAdsError("Google Ads credentials are unavailable. Set up Application Default Credentials with the Google Ads scope.") from None
-    headers = {}
     credentials.apply(headers)
     return headers
 

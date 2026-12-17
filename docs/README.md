@@ -18,6 +18,7 @@
 
 ## Run a campaign
 
+- [Set up Autopilot](autopilot.md) to schedule research, review campaigns and control spending.
 - [Choose a buyer and an offer](campaigns.md#find-and-test-wedges), then [start a campaign](campaigns.md#start-a-campaign).
 - [Preview ads](campaigns.md#your-campaigns), [review approvals](campaigns.md#prepare-a-shared-ad-preview) and [build a landing page](campaigns.md#build-a-landing-page-from-a-reference-site).
 - [Check ad performance](reporting.md), [verify conversion tracking](reporting.md#check-conversion-tracking) and [compare hooks against sales](reporting.md#learn-from-past-ads).

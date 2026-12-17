@@ -1,0 +1,56 @@
+[Distribution Factory](../README.md) / [Guides](README.md)
+
+# Autopilot
+
+Autopilot uses your saved buyer questions, competitor research and campaign results to propose an ad and a matching landing page. It starts off. You can try it without connecting an ad account.
+
+## Start with a private draft
+
+1. [Install Distribution Factory](getting-started.md) and open a new chat in Codex or Claude Code.
+2. Send **Start Distribution Factory Autopilot**. Choose your website. If you're new, finish the website audit first.
+3. Follow the private link, or run `uv run campaign-mcp board` and open **Advertising → Autopilot**. Check the website in the picker.
+4. Choose **Set up Autopilot**. Pick your objective, channels, currency and target return on ad spend (ROAS). For a dry run, choose **Advisory**, enter zero for all three limits and leave launch details empty.
+5. Choose a model and enable Autopilot. With **Current chat only**, ask “Draft an Autopilot campaign for my site.” With **Codex** or **Claude Code**, the local worker requests a draft from that signed-in client.
+
+The worker runs while the local MCP server, board or `uv run campaign-mcp research-worker` is running. Your computer must be awake. It checks for due work every 30 seconds. It reviews research on setup and at 11 AM and 4 PM Toronto time, and checks open campaigns roughly hourly. **Run now** queues an extra pass. It leaves [website monitoring](monitoring.md) and paid AI visibility checks unchanged.
+
+The scheduled client uses your plan. It receives your public profile, research excerpts, campaign copy, feedback, goals and performance figures. Optional web research sends the public site, brand, topics and competitors to the selected client. The worker never switches clients on failure. Keep confidential details out of feedback.
+
+## Review a campaign
+
+**Campaigns** shows the proposed channel, buyer, keyword, copy, landing page, expected outcome, stopping rule and total cost. **Research** shows the evidence. **Decisions** records recommendations, actions and measured results. Unverified revenue stays unknown.
+
+- **Request changes** leaves feedback for the next draft. **Reject** closes the proposal.
+- **Download page draft** saves private, standalone HTML. It uses a readable brand color when available and links to your homepage. **Copy page request** gives your agent the instructions to [build the page in your site](campaigns.md#build-a-landing-page-from-a-reference-site). Connect the real signup path, carry click IDs and campaign tags through signup and test purchase attribution with consent. Approve publication separately.
+- **Continue in chat** closes the proposal for manual execution through existing campaign tools. This is how you use other ad networks. Their spend is outside Autopilot's limits.
+- **Check without launching** checks the public page, purchase event and Google Ads validation. It creates no ad. **Approve and launch** submits a live campaign. **Pause ad** stops delivery. Resuming requires confirmation.
+
+## Choose who decides
+
+| Mode | Launch authority |
+| --- | --- |
+| Advisory | Research and draft only |
+| Supervised | Review each launch on the private board |
+| Autonomous | Review stays on by default. Turning it off explicitly authorizes recurring Google Search launches for the selected account, country, tested destination and limits. |
+
+Drafts saved through chat always wait for review. A model can suggest a campaign but cannot grant itself spending authority. Stale board submissions are rejected. Only enable automatic launches if you're comfortable with new keywords and copy going live without review.
+
+**Stop scheduling** stops future work. It cannot cancel a submitted request or pause a running ad. Pause active campaigns individually or use Google Ads. If a write is uncertain, check Google Ads for the campaign named `Distribution Factory` followed by the proposal ID. Autopilot holds the reservation and reads the account again instead of resubmitting.
+
+## Set the budget
+
+Each site has one currency and its own monthly, daily and per-campaign limits. These cover only launches from that local profile. Separate devices, external changes and campaigns started elsewhere do not share this ledger.
+
+For example, with a CAD 1,000 monthly limit, 20% for experiments and 10% in reserve, CAD 200 is available for new tests and CAD 700 for validated repeats. With a CAD 50 campaign limit and CAD 75 daily limit, a CAD 50 test leaves at most CAD 25 for a second overlapping test.
+
+Autopilot reserves the entire campaign total before submission, against both the month and each overlapping day. Paused and uncertain launches keep their reservations. Closing a campaign doesn't free its monthly allocation. The seven-day run must fit in a single Toronto calendar month. Lowering limits restricts new launches and leaves existing commitments intact. Only the user can raise limits.
+
+## Connect Google Search
+
+Use a [local Google Ads connection](ad-accounts.md#connect-google-ads) with write access. Hosted grants and reporting-only sessions cannot launch here. Configure the developer token in the server environment if your connection needs one. Use the advertiser account ID, its currency, a two-letter country code, a primary purchase action ID and the published HTTPS URL on the same site.
+
+Test signup and purchase tracking yourself, including the actual revenue value. Confirm the page and the nonpolitical use of the ads on the board. The automated check looks for an accessible page with a link, button or form and a recent primary purchase event on the account. It cannot prove an end-to-end purchase on that page by itself.
+
+The adapter uses one exact-match keyword, one responsive Search ad, country presence targeting and a [fixed campaign total](https://developers.google.com/google-ads/api/docs/campaigns/budgets/create-budgets) with start and end dates. A rejected validation blocks launch. There is no fallback to an average daily budget.
+
+Automatic pauses are optional. They can stop an ad on a tracking failure, when its total is reached or when the selected client recommends pausing below target on verified paid returns. Clicks alone cannot justify scaling. Optional repeats use the [discovery report](discovery.md), a matching independently validated Google campaign ID, mature paid returns at or above target and available funds. They run at the same or lower total. They never increase a live budget.
