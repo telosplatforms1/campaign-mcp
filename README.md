@@ -3,8 +3,8 @@
 Use Codex or Claude Code to find out what buyers ask and which brands AI recommends. Draft ads and build landing pages that match your site.
 
 <picture>
-  <source media="(max-width: 640px)" srcset="docs/images/feature-map-mobile.svg">
-  <img src="docs/images/feature-map.svg" alt="Distribution Factory covers advertising, buyer and competitor research, content and PR, and landing pages. Build pages in your brand’s style, test them on phones and desktops, and track signups and first payments. All four areas share website setup, connectors and a wallet.">
+  <source media="(max-width: 640px)" srcset="docs/images/feature-map-mobile-v2.svg">
+  <img src="docs/images/feature-map-v2.svg" alt="Distribution Factory covers advertising, buyer and competitor research, content and PR, and landing pages. Build pages in your brand’s style, test them on phones and desktops, and track signups and first payments. All four areas share website setup, connectors and a wallet.">
 </picture>
 
 Distribution Factory is an open-source MCP server that runs on your computer. You can audit a website and draft a campaign without a Telos account or an ad account.
@@ -35,16 +35,11 @@ claude mcp add --scope user --transport stdio distribution-factory -- uv --direc
 
 ## Start Distribution Factory
 
-Open a new chat and paste this prompt with your website URL.
+Open a new chat and paste this prompt.
 
 ```text
-Start Distribution Factory for https://example.com.
-Audit my site and rank unanswered questions by buyer intent.
-Pick the top question and draft an ad and a matching landing page.
-Keep both as drafts for my review.
+Start Distribution Factory
 ```
-
-In Claude Code, you can also run `/mcp__distribution-factory__get_started` for guided setup.
 
 Run `uv run campaign-mcp board` to review your work in a browser. You approve publishing and ad spend separately.
 
