@@ -1,105 +1,60 @@
 # Distribution Factory
 
-An open-source (MIT) MCP server for campaign planning, ad previews, research,
-and ad-platform reporting. Codex and Claude Code launch it locally over stdio.
-It needs no Telos account: your brand files and drafts stay on your machine. You
-choose [how to sign in to ad accounts](#two-ways-to-connect-ad-accounts): locally with your
-own platform developer apps, or through Telos, which is free and needs
-no developer apps or keys of your own, except an API key for ChatGPT Ads.
+Use Distribution Factory with Codex or Claude Code to research competitors, plan campaigns and preview ads. Once a campaign runs, you can ask how it performed. You can also check which brands AI recommends when buyers compare products like yours.
+
+[Install the open-source MCP server](#install-locally) on your computer. Codex and Claude Code run it locally over stdio. Your brand files and drafts stay local. You don't need a Telos account.
+
+When you're ready to [connect ad accounts](#two-ways-to-connect-ad-accounts), use your own developer apps or sign in through Telos for free. Telos handles the developer apps and keys for you, except for ChatGPT Ads, which requires your own API key.
 
 ## Local app
 
-Run `uv run campaign-mcp board` and use **Website setup** to add the public
-brand, topics and competitors. The sidebar opens the same local reports used
-by the research tools. The site picker switches between saved websites.
-Changing a research profile starts a new visibility series.
+After installation, run `uv run campaign-mcp board`. In **Website setup**, enter your brand's public name, topics and competitors. Use the site picker to switch websites. If you change a research profile, the app starts a new series of visibility measurements so you can still review the earlier results separately.
 
-- **AEO/GEO** lists questions, engine coverage, recorded answers and citations.
-  Record a completed answer to add its external citations to **Backlinks**.
-  Local models stay separate. Schedule ChatGPT Search in **Monitoring**.
-- **Wallet** shows your shared Telos balance and recent transactions. Use **Add credits**
-  for the same checkout and auto-reload settings you use in Telos.
-- **Backlinks** tracks prospects and verified links. **Article inclusion**
-  shows publisher evidence and can analyze pasted public HTML.
-- **Content** generates briefs and accepts public page snapshots for offline
-  checks. **Competitor research** compares answer coverage, links to audited
-  pages and opens saved competitor ad boards.
-- **Ad drafts**, **Ad performance** and **Research signals** use saved records.
-  Drafts, past ad boards, competitor ad boards and signals span the local
-  profile. Saved ad results are matched by brand.
-- **HARO inbox** stays optional. Opening a report does not access a mailbox,
-  query an engine, publish, send outreach or enable a schedule.
+The sidebar opens the same local reports your agent uses.
+
+- **AEO/GEO** shows which questions you've checked, which engines answered and what they cited. When you record an answer, its external citations appear in **Backlinks**. Results from local models stay separate. Use **Monitoring** to schedule ChatGPT Search.
+- **Wallet** shows your Telos balance and recent transactions. **Add credits** opens the same checkout and auto-reload settings you use in Telos.
+- **Backlinks** separates potential links from verified ones. In **Article inclusion**, you can review publisher evidence or paste public HTML for analysis.
+- **Content** turns topics into briefs and checks saved copies of public pages offline. **Competitor research** lets you compare which answers mention each brand, revisit audited pages and open saved competitor ads.
+- **Ad drafts**, **Ad performance** and **Research signals** show saved work. Drafts, past campaigns, competitor ad boards and research signals are available across your local profile. The app matches ad results by brand.
+- **HARO inbox** is optional. Opening a report won't read your mail, query an engine, publish anything, contact anyone or start a schedule.
 
 ## Article inclusion and link monitoring
 
-Use the [editorial workflow](EDITORIAL.md) to review AI citations and competitor
-links, prepare sourced comparison entries, and track owner decisions and link
-changes. The local reader is optional. No subscription or sending integration is required.
+Use the [editorial workflow](EDITORIAL.md) to see which articles AI cites and where competitors get links. You can draft a comparison entry with sources, record the owner's decision and track changes to the link. The local reader is optional. You don't need a subscription or a service for sending messages.
 
 ## Answer visibility (AEO and GEO)
 
-Automated ChatGPT AEO requires a paid integration because each live search
-uses a provider API. Telos charges the configured provider cost with no markup,
-up to US$0.0015 per completed answer. Local page audits, question generation
-and saved reports remain free. [Set up your wallet](VISIBILITY.md#optional-chatgpt-search-through-telos)
-or see [local tools](VISIBILITY.md#live-ai-browser-adapters) for existing deployments.
+Start with the [offline walkthrough](VISIBILITY.md) or ask for an answer visibility audit during setup. Give the agent snapshots of your public pages, your topics and a list of competitors. It uses them to draft content briefs and questions to test. This part is free and needs no API key or subscription.
 
-Run the [offline walkthrough](VISIBILITY.md) or ask for an answer visibility
-audit during onboarding. Use your existing public website snapshots, topics
-and competitor list. No key or subscription is needed. The audit produces
-content briefs and test questions. Import observed answers to compare engines
-and prioritize citation sources for backlink review. Optional local model
-checks stay separate. Missing measurements remain unknown.
+To see which brands actually appear in AI answers, import answers you've observed. You can compare engines and decide which cited pages to check for backlinks. The report keeps local model tests separate and leaves missing measurements unknown.
+
+Automated ChatGPT searches use a paid API. Telos passes on the provider's cost without a markup, up to US$0.0015 per completed answer. [Set up your wallet](VISIBILITY.md#optional-chatgpt-search-through-telos) to opt in. If you already run a local setup, see [local tools](VISIBILITY.md#live-ai-browser-adapters). Page audits, question generation and saved reports remain free.
 
 ### Buyer intent
 
-Ask the model in your connected chat to score purchase readiness for your product.
-It supplies a score from 0 to 100 and a short reason for each query. Distribution
-Factory validates and sorts those judgments. Queries without an assessment
-stay unscored. No extra model account or API call is required for scoring.
+A buyer who needs to rent an H100 today and a student writing a report might both ask for the cheapest GPU. The rest of the question helps your model judge who’s ready to buy.
 
-In **AEO/GEO → Questions**, use **Copy scoring request** to ask your agent to
-score the current profile. For a preview without saving, ask the agent to use
-`score_aeo_buyer_intent`. See [scoring and data sources](VISIBILITY.md#buyer-intent-scoring).
+The model in your chat gives each query a score from 0 to 100 and a short reason. Distribution Factory checks and sorts the scores. If the model skips a query, it stays unscored. Scoring needs no extra model account or API call.
+
+In **AEO/GEO → Questions**, select **Copy scoring request** and paste it into your connected chat to score the current profile. For a preview without saving, ask your agent to use `score_aeo_buyer_intent`. See [scoring and data sources](VISIBILITY.md#buyer-intent-scoring).
 
 ## Website discovery and optional HARO
 
-Start Distribution Factory with a marketing website. After the audit the client
-uses public topics and competitors to search for relevant directories, editorial
-coverage and mentions. Ask for your backlink report to review candidates.
-A candidate counts as a link only after someone inspects the referring page.
-No ad account, inbox or journalist subscription is required.
+Give the agent your marketing website. After the audit, it uses public topics and competitor names to look for directories, articles and mentions. Ask for a backlink report to review the leads. A link counts only after someone checks the referring page. You can start without an ad account, a connected inbox or a journalist subscription.
 
-- **Skip HARO** is the default. Continue immediately or add it later.
-- **Set up HARO** opens [source signup](https://www.helpareporter.com/).
-  Use your own account to receive digests and submit answers yourself.
-  If you already subscribe, confirm that to the assistant. No password,
-  forwarding, shared subscription or submission service is involved.
-- **Open the [private HARO inbox](HARO.md)** from the Campaigns sidebar
-  in `campaign-mcp board`, or run `campaign-mcp haro example.com` separately.
-  Connect your free Connectively account to read open HARO questions. Filter
-  by topic and deadline, write your own answer and open the source to submit.
-  Digest import and read-only mailbox checks are optional fallbacks. The
-  [Connectively MCP extension](https://www.connectively.us/mcp) needs no paid plan.
-- **Review my HARO requests** uses your client's authorized Gmail or Outlook
-  connector only when requested. Keep private queries out of the public queue.
-- **Enable daily discovery** separately opts this site into one rotating public
-  search per day. The research worker uses its Perplexity key. On local installs
-  run the configured research worker. On hosted installs the state scheduler
-  uses the signed-in owner's database. Disable daily discovery to stop future
-  searches. The worker never reads an inbox or submits anything.
+- **Skip HARO** is the default. You can add it later.
+- **Set up HARO** opens [source signup](https://www.helpareporter.com/). Use your own account to receive digests and submit answers. If you already subscribe, tell the assistant. You don't need to share a password, forward email or use a shared subscription or submission service.
+- **Open the [private HARO inbox](HARO.md)** from the Campaigns sidebar in `campaign-mcp board`, or run `campaign-mcp haro example.com`. Connect your free Connectively account to read open questions. Filter by topic and deadline, write your answer and open the source to submit it. You can also import a digest or allow read-only mailbox checks. The [Connectively MCP extension](https://www.connectively.us/mcp) works on the free plan.
+- **Review my HARO requests** uses your authorized Gmail or Outlook connector only when you ask. Keep private requests out of the public queue.
 
-The `distribution_setup` tool accepts a domain and returns the saved plan,
-daily status and HARO preference. Set `haro` to `signup`, `self_managed` or
-`off`. Confirmation is self-reported. Skipping or disabling HARO preserves
-public discovery and saved work. Local storage is per OS profile. Hosted
-storage is per authenticated owner. Both separate settings by website.
+**Enable daily discovery** is a separate choice for each site. The research worker uses its Perplexity key for one public search a day, rotating through topics. On your computer, run the configured research worker. On Telos, the scheduler uses the signed-in owner's database. Turn off daily discovery to stop future searches. The worker never reads your inbox or submits a response.
+
+Pass a domain to `distribution_setup` to see the saved plan, daily discovery status and HARO preference. Set `haro` to `signup`, `self_managed` or `off`. You confirm your own signup status. Skipping or disabling HARO leaves public discovery and saved work intact. Each website has separate settings under your local OS profile or your hosted Telos account.
 
 ## Install locally
 
-Install Git, [uv](https://docs.astral.sh/uv/getting-started/installation/), and
-either Codex or Claude Code. Distribution Factory requires Python 3.11 or later. uv can
-download a compatible Python if you need one.
+You'll need Git, [uv](https://docs.astral.sh/uv/getting-started/installation/) and either Codex or Claude Code. If you don't have Python 3.11 or later, uv can download it for you.
 
 ```sh
 git clone https://github.com/telosplatforms1/campaign-mcp.git
@@ -107,85 +62,53 @@ cd campaign-mcp
 uv sync
 ```
 
-For Google competitor ads, the connector starts a fresh browser without using
-your personal profile. If Chrome is installed, no separate setup is needed.
-Otherwise run `uv run python -m playwright install chromium` in this checkout.
-On Linux, use `uv run python -m playwright install --with-deps chromium`
-to include browser system libraries.
+To look up competitors' Google ads, Distribution Factory opens a fresh browser session that leaves your personal profile alone. If you have Chrome, you're ready. Otherwise, run `uv run python -m playwright install chromium` in the repository. On Linux, use `uv run python -m playwright install --with-deps chromium` to install the system libraries too.
 
 ### Add the MCP server
 
-From the checkout, run the line for your client. `$PWD` supplies the absolute
-path so the client can launch Distribution Factory from any project.
+From the repository directory, run the command for your client. `$PWD` gives your client the full path so it can launch Distribution Factory from any project.
 
 ```sh
 codex mcp add distribution-factory -- uv --directory "$PWD" run campaign-mcp serve
 claude mcp add --scope user --transport stdio distribution-factory -- uv --directory "$PWD" run campaign-mcp serve
 ```
 
-Open a new chat and start with a brand audit: run the **Get started** prompt
-(`/mcp__distribution-factory__get_started` in Claude Code) or ask **“Audit my website
-https://example.com.”** Once you provide the URL, the assistant reads the public site directly with
-its web tools and saves product, audience, competitor and brand notes. It
-records design details and flags anything it could not verify.
+Open a new chat and ask **“Audit my website https://example.com.”** You can also run the **Get started** prompt (`/mcp__distribution-factory__get_started` in Claude Code).
 
-You can specify **Telos** or **Open source** in your opening message. The
-assistant remembers your choice for that website. Change it in **Website
-setup → Edit → Connector preference** or ask the assistant to change it.
-This preference selects setup instructions. Your sign-ins, provider permissions
-and research backend stay unchanged.
+The assistant reads your public site with its web tools. It saves notes on your product, audience, competitors and brand, records design details and flags anything it couldn't verify.
 
-The first review covers visibility in AI answers, content ideas, competitors,
-research signals, backlink prospects, article inclusion and optional HARO.
-It also explains private campaigns, drafts, ad performance and Connectors.
-The assistant recommends one concrete improvement. No ad account or paid
-subscription is required for this review.
+If you know which setup you want, mention **Telos** or **Open source** in your first message. The assistant remembers that preference for this website. To change it, ask the assistant or open **Website setup → Edit → Connector preference**. This only changes the setup instructions. Your sign-ins, permissions and research backend stay the same.
 
-Website topics generate questions and content briefs. Only topics you
-specifically ask to monitor go into **Research signals**. Daily discovery
-and HARO start off. A page audit cannot measure live AI mentions. Use
-Wallet to set up the optional paid ChatGPT integration. The local competitor
-worker can refresh eligible saved ads while the app runs. The welcome
-reports worker status separately from the initial audit.
+The first review covers how your site appears in AI answers, what to write next and where competitors get mentioned. It also covers research signals, potential backlinks, article inclusion and optional HARO requests. You'll see how private campaigns, drafts, ad performance and Connectors work, along with one improvement to try. You don't need an ad account or paid subscription for this review.
 
-If you request an ad campaign, connect the relevant accounts, share an
-export or skip sign-in. The assistant can [review past campaigns](#learn-from-past-ads)
-and propose [a test](#find-and-test-wedges). A private plan never authorizes
-publication, outreach or spending.
+The agent turns your website topics into questions and content briefs. Only topics you ask it to monitor appear in **Research signals**. Daily discovery and HARO start out turned off.
+
+A page audit alone can't tell you whether AI engines mention your brand. Use Wallet if you want to pay for live ChatGPT checks. The welcome message lists the status of the local competitor worker separately. While the app runs, that worker can refresh eligible ads you've saved.
+
+For an ad campaign, you can connect accounts, share an export or skip sign-in. The assistant can [review past campaigns](#learn-from-past-ads) and suggest [a test](#find-and-test-wedges). You still decide whether to publish, contact anyone or spend money.
 
 ### Pick up where you left off
 
-Open a new chat and say **“Let's continue with Distribution Factory.”** It looks up
-your saved brands, says what is done and offers the next step, without asking for
-your website again. With several brands, it asks which one. It notes where you are in the brand's `PROGRESS.md`,
-which points to each saved campaign for its copy, graphics and approvals, and keeps a wedge you are still discussing as
-an idea in `HYPOTHESIS.md`. Publishing, creating ads and spending money always need a new yes. Saved
-work belongs to one install or Telos account and is not shared between them.
+Open a new chat and say **“Let's continue with Distribution Factory.”** The agent looks up your saved brands. If you have more than one, it asks which one to use. It tells you where you left off and suggests a next step.
 
-To explore without a website, ask **“Show me a sample ads summary.”** The
-`sample_ads_summary` tool returns synthetic campaigns and research data
-without credentials. This setup was verified from a clean macOS clone with an
-empty Distribution Factory profile.
+The brand's `PROGRESS.md` points to each campaign's copy, graphics and approvals. A campaign idea you're still discussing stays in `HYPOTHESIS.md`. Publishing, creating ads and spending money each require fresh approval. Each installation or Telos account keeps its own saved work.
+
+To try it without a website, ask **“Show me a sample ads summary.”** The `sample_ads_summary` tool uses fictional campaigns and research data. It needs no credentials. We tested this setup on a fresh macOS clone with an empty Distribution Factory profile.
 
 ### What works without a Telos account
 
-These workflows also work without ad accounts or research API keys.
+You can do all of the following without a Telos account, an ad account or research API keys.
 
-- Open the guided campaign prompt and explore synthetic ad and research data.
-- Audit a brand's website into saved product, clients, competition and brand documents and a `DESIGN.md`.
-- Save a brand's `DESIGN.md` and a reference landing page.
-- During onboarding, `extract_brand_logo` reads the public HTTPS header or navigation for inline or linked SVG marks and transparent PNGs. It saves PNG variants and source metadata per brand. It does not run site JavaScript. For an unsupported mark, upload a transparent PNG and pass its `image_id` instead.
-- Reserve an empty corner in the static ad layout. Call `apply_brand_logo` with the brand and imported image ID. It picks the highest contrast variant, defaults to 6% width with a 5% inset, and returns a separate draft image ID. Preview that version before approval.
-- Save past ad results and compare taglines from a pasted report or spreadsheet.
-- Import an image, prepare and review an ad draft with supplied account and
-  placement details, and approve its exact revision in an interactive
-  terminal. Creating the ad requires provider authorization.
-- Save research topics and read any findings already saved on the machine.
+- Try the guided campaign prompt with sample ads and research.
+- Audit a website and save notes on the product, customers, competitors and brand, along with a `DESIGN.md`.
+- Save the brand's `DESIGN.md` and a reference landing page.
+- Extract a logo during setup. `extract_brand_logo` checks the public HTTPS page's header and navigation for inline or linked SVGs and transparent PNGs. It saves PNG versions and source details by brand without running site JavaScript. If it can't read your logo, upload a transparent PNG and pass its `image_id`.
+- Leave a corner of a static ad empty and call `apply_brand_logo` with the brand and imported image ID. It picks the logo with the most contrast. By default, the logo takes up 6% of the width with a 5% inset. The tool returns a separate draft image ID. Preview that image before you approve it.
+- Compare taglines using past results from a pasted report or spreadsheet.
+- Import an image, supply the account and placement details, review the draft and approve that exact revision in an interactive terminal. You'll need provider authorization to create the ad.
+- Save research topics and read findings already on your computer.
 
-Drafts, approvals, brand references, and research persist across restarts.
-The default profile is `~/.config/campaign-mcp`. To use a different profile,
-set `XDG_CONFIG_HOME` to the same value for the MCP process and terminal
-commands.
+Your drafts, approvals, brand references and research survive restarts. The default profile lives in `~/.config/campaign-mcp`. To use a different one, set `XDG_CONFIG_HOME` to the same value in the MCP process and your terminal.
 
 ### Credentials and tools for optional features
 
@@ -206,113 +129,60 @@ commands.
 
 ## Two ways to connect ad accounts
 
-Open **Connectors** in the sidebar of `campaign-mcp board`. The page covers
-all websites in your local profile. Viewing a tab leaves sign-ins unchanged.
-Select **Telos** or **Open source** first, then **Setup guides** or a provider name for direct links, steps, permissions,
-costs and troubleshooting. The same guide is available inside the setup form.
-Use **Copy** to register a displayed redirect URL exactly as shown.
+Open **Connectors** in the sidebar of `campaign-mcp board`. This page covers every website in your local profile. You can look around without changing any sign-ins.
 
-The agent can answer “Where do I get Reddit Ads credentials?” with
-`connector_setup_guide(provider="reddit", approach="open_source")` or explain
-managed consent with `connector_setup_guide(provider="reddit", approach="telos")`.
-Omit the provider for the directory. Looking up help never starts sign-in.
-The local board and the hosted MCP catalog use the same guide definitions.
+Choose **Telos** or **Open source**, then open **Setup guides** or select a provider. Each guide lists the steps, links, permissions, costs and common fixes. You can also open the guide from the setup form. Use **Copy** to register the redirect URL exactly as shown.
 
-- **Open source** → **Setup** opens a credential form for your provider.
-  Enter the requested values, choose **Save credentials** and approve browser
-  consent when prompted. **Verify** checks live access. **Manage** replaces or
-  removes saved credentials. **Disconnect** clears just the OAuth sign-in.
-  No terminal or restart is required for these changes.
-- **Telos** → **Sign in to Telos** opens the approval page in one click.
-  After approval, return and select **Refresh**. Connect individual platforms
-  here. For reports choose **Connect → Reporting only → Continue** and
-  select **Refresh** after the provider approves. Signing out on this device returns ad
-  tools to local credentials. Telos keeps its separate platform connections.
+Ask your agent “Where do I get Reddit Ads credentials?” It can look up `connector_setup_guide(provider="reddit", approach="open_source")` or explain how Telos handles consent with `connector_setup_guide(provider="reddit", approach="telos")`. Omit the provider to see the directory. The local board and hosted MCP catalog share these guides. Looking up a guide won't start sign-in.
 
-The local board uses macOS Keychain, Windows Credential Manager or Linux
-Secret Service through [keyring](https://keyring.readthedocs.io/en/latest/).
-A working, unlocked device store is required for in-app saving. An unavailable
-store stops the save. Entered credentials and OAuth grants for apps configured
-this way stay in the device store. The profile records the field names and
-sign-in markers. The app never shows saved values again. Replacing credentials
-clears the previous app sign-in. Revoke access separately at the provider.
-Existing file-based sign-ins and Telos sign-in storage are unchanged.
+- For **Open source**, choose **Setup**, enter your provider credentials, choose **Save credentials** and approve access in the browser. **Verify** checks live access. **Manage** lets you replace or remove credentials. **Disconnect** clears only the OAuth sign-in. You can do this without a terminal or restart.
+- For **Telos**, choose **Sign in to Telos** and approve access in the browser. Return to the board, select **Refresh** and connect each platform you want. For reports, choose **Connect → Reporting only → Continue**. After the provider approves, select **Refresh** again. Signing out on this device switches the ad tools back to local credentials. Your platform connections on Telos stay in place.
 
-The board, local MCP process and local research worker must run as the same OS
-user with the same configuration profile and keyring access. Existing environment
-settings take precedence for the corresponding fields. For headless servers use
-the environment and CLI instructions below. Each user supplies their own developer
-accounts and any provider keys they choose to use.
+**Where credentials live**
 
-The board requests reporting access by default. Authorizing ad access still
-leaves the existing ad approval step in place. Under **Other connectors**,
-choose project files and report imports or open GitHub and PostHog setup in
-Telos. Research, AI search and HARO remain independent of ad sign-in.
+The local board uses [keyring](https://keyring.readthedocs.io/en/latest/) to save credentials and OAuth grants in macOS Keychain, Windows Credential Manager or Linux Secret Service. If the store is locked or unavailable, the save stops. The profile records field names and sign-in status. The app won't display saved values again.
 
-A local install connects with your own platform apps and keys. The agent’s
-`connect_ad_accounts` tool includes the same in-app steps for each local
-platform. The command-line instructions below remain available for headless
-installations.
+Replacing credentials clears the old app sign-in. To revoke access, go to the provider. Existing file-based sign-ins and Telos sign-in storage stay as they are.
 
-Or choose Telos, which uses its own platform apps, so you skip registering yours.
-Open the link your assistant gives you on the same computer. Approve Telos access.
-For reporting, return to **Connectors → Telos → Refresh** and connect the
-selected provider, or ask the agent for the provider's read-only link.
-After provider consent, say “done” in the same chat.
-There is nothing to add or restart. The ad account sign-ins stay on Telos's servers, and this
-machine keeps only a Telos sign-in, which lasts 90 days.
+Run the board, local MCP server and local research worker under the same OS user with the same profile and keyring access. Environment variables take precedence over saved values for the same fields. On a headless server, follow the command-line instructions below. Each user supplies their own developer accounts and provider keys for local connections. The agent can walk you through the same setup with `connect_ad_accounts`.
 
-While you are signed in, the ad account, ad draft and ad creation tools use Telos instead of
-your own platform apps, and you approve ads in Telos. Brand files, research and boards stay on
-your machine. Pictures an ad uses are sent to Telos with its draft. Run
-`uv run campaign-mcp logout` to go back to your own platform apps.
+**What you authorize**
+
+The board requests reporting access by default. Even with write access, you still approve each ad separately. Under **Other connectors**, choose project files and report imports or open the GitHub and PostHog setup pages in Telos. Research, AI search and HARO work independently of ad sign-in.
+
+If you choose Telos, you can use its platform apps without registering your own. Open the assistant's link on the same computer and approve access. For reporting, go back to **Connectors → Telos → Refresh** and choose the provider, or ask the agent for a read-only link. After you consent, say “done” in the same chat. You don't need to install or restart anything.
+
+Telos stores your ad account sign-ins on its servers. Your computer keeps a Telos sign-in that lasts 90 days. While you're signed in, Telos handles ad accounts, drafts, creation and approvals. Your brand files, research and boards stay local. Images used in an ad go to Telos with the draft. Run `uv run campaign-mcp logout` to switch back to your own platform apps.
 
 ## Connect TikTok Ads
 
-Use the official TikTok for Business MCP server. In Connectors, select Telos, refresh and choose TikTok Ads.
-For an independent local installation run `campaign-mcp login --provider tiktok --read-only`.
-The CLI registers a public OAuth client for its local callback and uses PKCE. A pre-registered
-local client can supply `TIKTOK_ADS_MCP_CLIENT_ID`. Telos uses a separate public MCP client
-registered for its HTTPS callback, configured as `CAMPAIGN_MCP_TIKTOK_CLIENT_ID`.
+To use the official TikTok for Business MCP server through Telos, open Connectors, select Telos, refresh and choose TikTok Ads.
 
-Use `tiktok_ads_list_tools` to discover the current advertiser's tools and `tiktok_ads_call_tool`
-for tools explicitly marked read-only. TikTok uses one MCP scope. Distribution Factory enforces
-reporting-only access internally. Account changes require a write-enabled sign-in and an
-exact, single-use approval for a proposal saved with `prepare_tiktok_ads_action`.
-Reconnect when TikTok requires renewed consent.
+For local access, run `campaign-mcp login --provider tiktok --read-only`. The CLI registers a public OAuth client for its local callback and uses PKCE. If you've already registered a local client, set `TIKTOK_ADS_MCP_CLIENT_ID`. Telos uses a separate public MCP client for its HTTPS callback, configured with `CAMPAIGN_MCP_TIKTOK_CLIENT_ID`.
+
+Call `tiktok_ads_list_tools` to see what the advertiser can use. Use `tiktok_ads_call_tool` only for actions TikTok explicitly marks read-only. TikTok has one MCP scope, so Distribution Factory enforces the reporting limit itself. To change an account, sign in with write access, save the proposal with `prepare_tiktok_ads_action` and approve that exact proposal for one use. Reconnect when TikTok asks you to renew consent.
 
 ## Connect X Ads and Meta Ads
 
-A local install signs in to X with your own X app. In the X developer portal,
-enable OAuth 2.0 for the app as a public client (Native App, no client secret),
-add the callback `http://127.0.0.1:8765/x/callback`, and make sure the app has
-X Ads API access. Set `X_ADS_CLIENT_ID` to the app's OAuth 2.0 client ID in the
-environment that runs Distribution Factory; it must stay set because refreshing the
-rotating token uses it.
+**X Ads**
 
-Run `uv run campaign-mcp login --provider x`. It asks for reporting, ads and
-media permissions; add `--read-only` for reporting only. The browser grants consent and the
-local profile stores the rotating token.
-Use `uv run campaign-mcp status --provider x` to verify discovery on X's Ads MCP.
-Signing in again on another standalone installation can revoke the earlier grant.
-The hosted Distribution Factory uses Telos's own X app registration.
+For a local installation, open your app in the X developer portal. Enable OAuth 2.0 as a public client (Native App, no client secret), add `http://127.0.0.1:8765/x/callback` and check that your app has X Ads API access. Set `X_ADS_CLIENT_ID` to the OAuth 2.0 client ID in the environment where Distribution Factory runs. Leave it set so the app can refresh the rotating token.
 
-A local install signs in to Meta Ads with your own Meta app. In Meta for
-Developers, add the "Create & manage ads with ads MCP server" use case, add the
-callback `http://127.0.0.1:8765/meta/callback`, and set `META_ADS_CLIENT_ID` to
-the app ID. Meta signs in with PKCE, so no app secret is needed. Only people with
-a role on the app can sign in until Meta approves it through App Review. Run
-`uv run campaign-mcp login --provider meta`; add `--read-only` to skip ad management.
-Meta issues no refresh token, so sign in again when the grant expires. The
-[hosted Distribution Factory](#shared-distribution-factory-in-galileo-instinct-and-claude) uses
-Telos's own Meta app instead.
+Run `uv run campaign-mcp login --provider x`. By default, it asks for reporting, ads and media permissions. Add `--read-only` for reports alone. Approve access in the browser. Your local profile stores the rotating token.
 
-Each platform has the same tools. `x_ads_list_tools` and `meta_ads_list_tools`
-list the platform's own Ads MCP tools. `x_ads_call_tool` and `meta_ads_call_tool`
-run only the ones the platform marks read-only. Every other tool changes the
-account: save it with `prepare_x_ads_action` or `prepare_meta_ads_action`,
-approve it with `campaign-mcp approve-ad <draft> <revision> <x|meta>`, then run
-it with `create_approved_ad`. Each approval runs the saved call once.
+Run `uv run campaign-mcp status --provider x` to check that the app can find X's Ads MCP tools. Signing in on a second standalone installation can revoke the first grant. The hosted version uses Telos's X app.
+
+**Meta Ads**
+
+For local access, open your app in Meta for Developers. Add the "Create & manage ads with ads MCP server" use case and the callback `http://127.0.0.1:8765/meta/callback`. Set `META_ADS_CLIENT_ID` to your app ID. Meta uses PKCE, so you don't need an app secret. Until Meta approves the app through App Review, only people with a role on the app can sign in.
+
+Run `uv run campaign-mcp login --provider meta`. Add `--read-only` to skip ad management. Meta doesn't issue a refresh token, so sign in again when access expires. The [hosted Distribution Factory](#shared-distribution-factory-in-galileo-instinct-and-claude) uses Telos's Meta app.
+
+**Reading and changing accounts**
+
+Use `x_ads_list_tools` or `meta_ads_list_tools` to see the platform's Ads MCP tools. You can use `x_ads_call_tool` and `meta_ads_call_tool` only for tools the platform marks read-only.
+
+For any other action, save the proposed change with `prepare_x_ads_action` or `prepare_meta_ads_action`. Review and approve it with `campaign-mcp approve-ad <draft> <revision> <x|meta>`, then run `create_approved_ad`. Each approval covers one execution of the saved call.
 
 ## Connect LinkedIn
 
@@ -328,147 +198,82 @@ uv run campaign-mcp login --client-id YOUR_LINKEDIN_CLIENT_ID
 uv run campaign-mcp status
 ```
 
-The login opens LinkedIn in the system browser. The user chooses whether to
-authorize read-only ad account access. The token is saved in a user-only file
-at `$XDG_CONFIG_HOME/campaign-mcp/linkedin.json` (default
-`~/.config/campaign-mcp/linkedin.json`). Run login again to renew an expired or
-revoked grant.
+LinkedIn opens in your browser so you can decide whether to allow read-only access. Distribution Factory saves the token in a file only your user can read at `$XDG_CONFIG_HOME/campaign-mcp/linkedin.json` (default `~/.config/campaign-mcp/linkedin.json`). Run login again if access expires or you revoke it.
 
-For LinkedIn Ads write access, add the advertiser's account under **Products**
-→ **Advertising API** → **View Ad Accounts** for apps on Development Tier.
-Verify your ad account role allows the requested changes, then run the command.
+For write access with a Development Tier app, add the advertiser's account under **Products → Advertising API → View Ad Accounts**. Check that your ad account role allows the changes you want to make, then run the command below.
 
 ```sh
 uv run campaign-mcp login --provider linkedin --client-id YOUR_LINKEDIN_CLIENT_ID
 ```
 
-The prompt requests `rw_ads`, `r_ads_reporting` for performance reports and
-`w_organization_social` for uploading a Page-owned image, and saves the grant
-locally. Add `--read-only` to request only `r_ads` and `r_ads_reporting`. Your
-LinkedIn app needs the Advertising API, plus the Community Management API for
-Page uploads. If LinkedIn grants only some scopes, the sign-in keeps them, and a
-tool that needs a missing one asks you to sign in again.
+The app requests `rw_ads` for ad changes, `r_ads_reporting` for reports and `w_organization_social` for uploading images on behalf of a Page. It saves the grant locally. Add `--read-only` to request just `r_ads` and `r_ads_reporting`.
+
+Your app needs the Advertising API. Page uploads also require the Community Management API. If LinkedIn grants only some permissions, you keep those. A tool that needs another permission will ask you to sign in again.
 
 ### Prepare a paused LinkedIn Single Image Ad
 
-Choose the `Single Image Ad` format in the shared preview. The current writer
-supports US and Canada, an English locale, and a new campaign in a verified
-existing campaign group. Include one approved image and a daily budget in the
-account currency such as `CAD 10/day`. Use the audience settings
-`{"locale": "en_US", "audience_expansion": false, "offsite_delivery": false}`.
+Choose `Single Image Ad` in the shared preview. This workflow supports English ads in the US and Canada. It creates a campaign in an existing campaign group you've verified. Include one approved image and a daily budget in the account currency, such as `CAD 10/day`. Use `{"locale": "en_US", "audience_expansion": false, "offsite_delivery": false}` for the audience.
 
-LinkedIn requires the image and the Direct Sponsored Content author to belong
-to the same Page. Creating the ad uses `rw_ads`, and uploading the Page image
-requires a grant with `w_organization_social` and the appropriate Page role.
-After the advertiser approves the exact revision, use
-`linkedin_ads_create_paused_ad`. A new campaign is created paused. LinkedIn
-requires creative review before the creative can be set to paused. Use
-`submit_for_review=true` only after the advertiser authorizes submission.
-The creative is marked active for review while the verified paused campaign
-prevents delivery. The creative has no organic feed distribution. Repeat the
-call for the same revision to check the review and pause the creative once
-LinkedIn approves it.
+The image and the Direct Sponsored Content author must belong to the same LinkedIn Page. Creating the ad requires `rw_ads`. Uploading the image requires `w_organization_social` and the appropriate Page role.
+
+Once the advertiser approves the exact revision, call `linkedin_ads_create_paused_ad`. The campaign starts paused. LinkedIn needs to review the creative before you can pause the creative itself.
+
+Use `submit_for_review=true` only with the advertiser's permission. During review, LinkedIn marks the creative active. The campaign stays paused, so the ad can't run. The creative doesn't appear in the organic feed either. Repeat the call with the same revision to check the review and pause the creative once LinkedIn approves it.
 
 ## Connect Reddit Ads
 
-Create a [Reddit Ads developer application](https://ads-api.reddit.com/docs/v3/guides/quick-start/create-dev-app)
-with the redirect URI `http://127.0.0.1:8765/reddit/callback`. Use an app reserved
-for this callback. Run the following yourself from the checkout and enter the
-app secret at the hidden terminal prompt. For a managed login process, inject
-`REDDIT_ADS_CLIENT_SECRET` into that process only.
+Create a [Reddit Ads developer application](https://ads-api.reddit.com/docs/v3/guides/quick-start/create-dev-app) dedicated to the redirect URI `http://127.0.0.1:8765/reddit/callback`. Run these commands from the repository yourself. Enter your app secret at the hidden terminal prompt. If a service manages login, pass `REDDIT_ADS_CLIENT_SECRET` only to that process.
 
 ```sh
 uv run campaign-mcp login --provider reddit --client-id YOUR_REDDIT_ADS_CLIENT_ID
 uv run campaign-mcp status --provider reddit
 ```
 
-Distribution Factory requests `adsread` and saves the short-lived token in a user-only
-`reddit.json` beside the LinkedIn credential file. The app secret is needed for
-the OAuth exchange and stays out of the credential file and the MCP responses.
-Run login again after expiration. Call `reddit_ads_auth_status` to verify the
-connection.
+The OAuth exchange needs your app secret, but the secret stays out of the credential file and MCP responses. Distribution Factory saves the short-lived token in `reddit.json` beside the LinkedIn credential file. Only your OS user can read it. Call `reddit_ads_auth_status` to check the connection. Run login again when the token expires.
 
-Sign-in asks for `adsread` and `adsedit` so paused ad copies work; add
-`--read-only` for `adsread` alone. The client secret is entered locally as above.
+For reports alone, request `adsread`. The login command below asks for both `adsread` and `adsedit` so you can make paused copies. Add `--read-only` to request just `adsread`. Enter the secret locally as above.
 
 ```sh
 uv run campaign-mcp login --provider reddit --client-id YOUR_REDDIT_ADS_CLIENT_ID
 ```
 
-Use `reddit_ads_preview_paused_copy` to review the exact source post, audience,
-and reused campaign and ad group for a new ad name. After user authorization,
-call `reddit_ads_create_paused_copy` with the same account, source ad, name, and
-revision. The tool requests `PAUSED` and reads the new ad back. If the write
-times out, repeat the same call to check for the existing ad without creating
-another one. A copy of a text ad keeps any pricing link embedded in the post.
+Use `reddit_ads_preview_paused_copy` to check the source post, audience and proposed name. The copy reuses the campaign and ad group shown in the preview. After approval, call `reddit_ads_create_paused_copy` with the same account, source ad, name and revision. The tool requests `PAUSED` and reads back the new ad. If the request times out, repeat the same call. It checks for an existing copy first so you don't create a duplicate. A copied text ad keeps any pricing link in the post.
 
-Use `reddit_ads_list_businesses` and `reddit_ads_list_ad_accounts` to find an
-account, then call `reddit_ads_list_campaigns`, `reddit_ads_list_ads`, and
-`reddit_ads_get_performance`. The tools follow Reddit's pagination, request
-read-only access, and preserve the API's metric units. For example, divide
-`spend` by 1,000,000 to display it in the account currency. Use `CAMPAIGN_ID` or
-`AD_ID` to report per entity. Supply explicit hourly UTC start and end timestamps.
-See the [Reddit report reference](https://ads-api.reddit.com/docs/v3/api/get-a-report)
-for supported fields and breakdowns.
+To find an account, use `reddit_ads_list_businesses` and `reddit_ads_list_ad_accounts`. Then call `reddit_ads_list_campaigns`, `reddit_ads_list_ads` and `reddit_ads_get_performance`. These read-only tools follow Reddit's pagination and keep the API's units. Divide `spend` by 1,000,000 to show it in the account currency.
+
+Use `CAMPAIGN_ID` or `AD_ID` to break down the report. Give explicit hourly start and end times in UTC. The [Reddit report reference](https://ads-api.reddit.com/docs/v3/api/get-a-report) lists the available fields and breakdowns.
 
 ## List ads and report performance
 
-After connecting an ad account, ask your MCP client **“Show me my ads summary”**
-or run `uv run campaign-mcp summary` with the same credential profile. The
-summary includes spend, impressions, clicks, eCPM, CPC, and CTR overall and by
-platform for the last seven complete calendar dates. Use `--days 30`, both
-`--start-date` and `--end-date` for an inclusive date range, or repeat
-`--platform` to filter. Google and ChatGPT Ads use the account's time zone.
-Reddit and LinkedIn use UTC.
+Once you've connected an account, ask **“Show me my ads summary”** or run `uv run campaign-mcp summary` with the same credential profile. You'll see spend, impressions, clicks, eCPM, CPC and CTR for the last seven full calendar days, both overall and by platform.
 
-The rollup recalculates rates from the underlying totals and groups monetary
-metrics by currency without applying exchange rates. It identifies missing
-platforms and accounts and labels incomplete results as partial. Google manager
-accounts require direct advertiser-account access for inclusion. Platform click
-definitions can differ. Conversion metrics remain available in per-platform
-reports, where each platform's attribution rules apply.
+Use `--days 30` for a longer window. For a specific range, pass `--start-date` and `--end-date`. Both dates count. Repeat `--platform` to include several platforms. Google and ChatGPT Ads use the account's time zone. Reddit and LinkedIn use UTC.
+
+The summary recalculates rates from totals and keeps currencies separate. It flags missing platforms or accounts and labels incomplete results as partial. For a Google manager account, you need direct access to the advertiser account for it to appear.
+
+Platforms can count clicks differently. Check conversions in each platform's report so you can see the results under its own attribution rules.
 
 ### Check conversion tracking
 
-Ask **“Is my conversion tracking working?”** after connecting an account, and
-before relying on CPA or ROAS. `check_conversion_tracking` lists each account's
-pixels or tags and conversion events, when the platform last received each one,
-and a status for the last seven days (`days` accepts 1 to 90):
+Before you rely on CPA or ROAS, connect the account and ask **“Is my conversion tracking working?”** The read-only tool `check_conversion_tracking` shows the account's pixels or tags, conversion events and when the platform last received each event. The status covers seven days by default. Set `days` to any value from 1 to 90.
 
 | Status | Meaning |
 | --- | --- |
 | `receiving` | A conversion event arrived in the period. |
 | `no_recent_events` | Events are set up, but none arrived in the period. |
-| `tag_only` | A pixel or tag exists with no conversion event. |
+| `tag_only` | You have a pixel or tag but no conversion event. |
 | `not_set_up` | No pixel, tag or conversion event was found. |
-| `unverified` | Events are set up, but the platform does not show whether they arrive. |
+| `unverified` | Events are set up, but the platform doesn't confirm delivery. |
 
-The check is read-only and uses the access granted at sign-in. It covers Reddit,
-Google, LinkedIn and ChatGPT Ads. LinkedIn does not report when server-sent
-events last arrived, and ChatGPT Ads shows only a sample from the last 15
-minutes plus attributed conversions, so either can be `unverified`. For Meta and
-X, the assistant looks for a suitable read-only tool in the platform's own MCP.
-Distribution Factory itself does not install pixels or send conversions; the
-landing pages your agent builds with it do, from your own site.
+The check uses the permissions you granted for Reddit, Google, LinkedIn or ChatGPT Ads. LinkedIn doesn't show when server events last arrived. ChatGPT Ads shows only a sample from the last 15 minutes plus attributed conversions. Either platform can return `unverified`. For Meta and X, the assistant looks for a suitable read-only tool in the platform's MCP server.
 
-Before creating an ad, the agent suggests one test signup on the live page and
-uses this check to see whether it arrived. It warns you and lets you decide.
+The check itself never installs pixels or sends conversions. Landing pages built by your agent handle those tasks on your site. Before creating an ad, the agent suggests a test signup on the live page and checks whether it registered. If the check raises a warning, you decide whether to proceed.
 
-Ask your MCP client to list ads and show delivery status before running a
-performance report. Inventory includes ads with no activity in the report dates.
+Ask your agent to list ads and their delivery status before running a performance report. The list includes ads that had no activity during the dates you selected.
 
-- Reddit lists campaigns, ad groups, and ads. Its performance tool accepts
-  documented fields and breakdowns, including conversion, reach, and video
-  metrics where available. Spend, eCPM, and CPC are in millionths of the
-  account currency.
-- Google uses `google_ads_search` for inventory and advanced read-only GAQL
-  reports. `google_ads_get_performance` returns account, campaign, ad group, or
-  ad metrics in the account currency, with optional daily breakdowns.
-- LinkedIn uses `linkedin_ads_list_inventory` for ad accounts, campaign groups,
-  campaigns, and ads. `linkedin_ads_get_performance` supports LinkedIn's
-  Analytics Finder pivots, daily breakdowns, and custom metric fields.
-  Sign-in requests `r_ads_reporting` by default; reconnect if LinkedIn did not
-  grant it.
+- **Reddit** lists campaigns, ad groups and ads. Reports support the documented fields and breakdowns, including conversions, reach and video metrics where available. Spend, eCPM and CPC use millionths of the account currency.
+- **Google** uses `google_ads_search` for inventory and advanced read-only GAQL reports. Use `google_ads_get_performance` for account, campaign, ad group or ad metrics in the account currency. You can also break them down by day.
+- **LinkedIn** lists accounts, campaign groups, campaigns and ads through `linkedin_ads_list_inventory`. Use `linkedin_ads_get_performance` for Analytics Finder pivots, daily breakdowns and custom metric fields. Sign-in requests `r_ads_reporting` by default. Reconnect if LinkedIn didn't grant it.
 
 The Google and LinkedIn performance tools return spend, impressions, clicks,
 CTR as a percentage, eCPM, CPC, conversions, conversion value, CPA, and ROAS.
@@ -476,70 +281,41 @@ Unavailable metrics and ratios with a zero denominator are null.
 
 ## Connect ChatGPT Ads
 
-Create an Advertiser API key in Ads Manager settings and save it in
-**Connectors → Open source → ChatGPT Ads → Setup**. For a service, inject it as
-`OPENAI_ADS_API_KEY` into the trusted local Distribution Factory process from your
-secret store. Each key is scoped to one ad account. [OpenAI Ads authentication](https://developers.openai.com/ads/api-reference/authentication)
+Create an Advertiser API key in Ads Manager settings. Each key belongs to one ad account. See [OpenAI Ads authentication](https://developers.openai.com/ads/api-reference/authentication).
 
-Run `uv run campaign-mcp status --provider openai` in a process with the same
-key, or call `openai_ads_auth_status` from the MCP client. Use
-`openai_ads_list_inventory` for campaigns, ad groups and ads, and
-`openai_ads_get_performance` for delivery reports. The standard summary
-includes ChatGPT Ads when the key is configured. Use
-`uv run campaign-mcp summary --platform openai` for just that account.
+**On your computer**, save the key in **Connectors → Open source → ChatGPT Ads → Setup**. If you're running a service, use your secret store to pass `OPENAI_ADS_API_KEY` to the trusted local Distribution Factory process.
 
-On the [hosted Distribution Factory](#shared-distribution-factory-in-galileo-instinct-and-claude),
-ask your assistant to connect ChatGPT Ads and open the link. Enter the key on
-the signed-in Telos page, never in chat. Telos checks it with ChatGPT Ads,
-stores it encrypted for your Telos account and passes it only to the hosted
-service. Paused ad creation then uses the same approval as other platforms.
+Check the connection with `uv run campaign-mcp status --provider openai` in a process that has the same key, or call `openai_ads_auth_status` from your MCP client. Use `openai_ads_list_inventory` to list campaigns, ad groups and ads. Use `openai_ads_get_performance` to see how they ran. Once you add the key, ChatGPT Ads appears in the standard summary. Run `uv run campaign-mcp summary --platform openai` to see just that account.
+
+If you use [hosted Distribution Factory](#shared-distribution-factory-in-galileo-instinct-and-claude), ask your assistant to connect ChatGPT Ads. Open the link and enter the key on the signed-in Telos page. Never paste it into chat. Telos verifies the key with ChatGPT Ads, stores it encrypted under your account and passes it only to the hosted service. Creating a paused ad follows the same approval process as on other platforms.
 
 ### Create a paused ChatGPT ad
 
-With a write-capable key, prepare an `openai` variant through `prepare_ad`.
-Use `chat_card` with one imported PNG or JPEG of at least 640 × 640 pixels,
-`new_campaign` placement with campaign and ad group names, and a daily budget
-in the account currency such as `USD 50/day`. Set `audience.bidding_strategy`
-to `maximize_clicks` and optionally set `audience.context_hints`. The campaign
-targets the countries in the shared brief.
+With a key that allows writes, use `prepare_ad` to prepare an `openai` variant. Choose `chat_card` and import one PNG or JPEG at least 640 × 640 pixels. Choose `new_campaign` and supply the campaign name, ad group name and daily budget in the account currency, such as `USD 50/day`. Set `audience.bidding_strategy` to `maximize_clicks`. You can also set `audience.context_hints`. The campaign uses the countries in the shared brief.
 
-Review the preview and run `uv run campaign-mcp approve-ad DRAFT_ID REVISION openai`.
-Then call `openai_ads_create_paused_ad` with the approved draft ID and revision.
-It creates and verifies a paused campaign, ad group and ad. If a request fails
-partway through, retry the same approved revision to resume. Manage activation
-and edits in Ads Manager. [OpenAI campaign management](https://developers.openai.com/ads/campaign-management)
+Review the preview and run `uv run campaign-mcp approve-ad DRAFT_ID REVISION openai`. Call `openai_ads_create_paused_ad` with the approved draft ID and revision. The tool creates the campaign, ad group and ad, then checks that all three are paused. If the request stops midway, retry the same revision to pick up where it stopped. Use Ads Manager to edit or activate the ad. See [OpenAI campaign management](https://developers.openai.com/ads/campaign-management).
 
 ## Connect Google Ads
 
+<a name="google-ads-in-campaign-mcp"></a>
+
 ### Google Ads in Distribution Factory
 
-In **Connectors → Open source → Google Ads → Setup**, enter a desktop OAuth
-client ID and client secret. Google [manages Google Ads API access in the Cloud project](https://developers.google.com/google-ads/api/docs/api-policy/developer-token). Select **Continue to
-Google** and approve access. The board uses Google's [desktop OAuth flow](https://developers.google.com/identity/protocols/oauth2/native-app)
-with a loopback callback. Removing this configuration returns the app to
-external Application Default Credentials if available.
+In **Connectors → Open source → Google Ads → Setup**, enter your desktop OAuth client ID and secret. Select **Continue to Google** and approve access. Google [manages Google Ads API access in the Cloud project](https://developers.google.com/google-ads/api/docs/api-policy/developer-token). The board uses Google's [desktop OAuth flow](https://developers.google.com/identity/protocols/oauth2/native-app) with a loopback callback.
 
-For the external credentials option, install the optional Google dependency
-from the checkout.
+If you remove the desktop configuration, the app uses external Application Default Credentials when available. To use those credentials, install the Google dependency from the repository.
 
 ```sh
 uv sync --extra google
 ```
 
-Enable the Google Ads API in a Google Cloud project and configure Application
-Default Credentials with the `https://www.googleapis.com/auth/adwords` scope.
-For a production ad account, the project needs Explorer access or higher.
-Make the credentials available to the MCP process and call
-`google_ads_auth_status` to check the connection. [Google Ads credential
-setup](https://developers.google.com/google-ads/api/docs/developer-toolkit/mcp-server)
+Enable the Google Ads API in your Google Cloud project. Configure Application Default Credentials with the `https://www.googleapis.com/auth/adwords` scope and make them available to the MCP process. For production ad accounts, the project needs at least Explorer access. Call `google_ads_auth_status` to check the connection. See [Google Ads credential setup](https://developers.google.com/google-ads/api/docs/developer-toolkit/mcp-server).
 
 ### Estimate buyer intent for a Google Ads plan
 
-Ask Distribution Factory to rank keywords for a Google Ads campaign in a
-specific market. The read-only `google_ads_buyer_intent` tool uses the existing
-Google Ads connection. It looks up the account currency and requests historical
-metrics from Keyword Planner. This requires a project with [planning access](https://developers.google.com/google-ads/api/docs/api-policy/access-levels).
-The tool neither creates ads nor changes bids or budgets.
+Give your agent a list of keywords and a target market. Ask it to rank the terms by how close the searcher seems to buying your product. The model scores them before `google_ads_buyer_intent` looks up the account currency and historical Keyword Planner metrics.
+
+The lookup uses your existing Google Ads connection and requires [planning access](https://developers.google.com/google-ads/api/docs/api-policy/access-levels). It's read-only. It won't create ads or change bids or budgets.
 
 ```json
 {
@@ -555,21 +331,17 @@ The tool neither creates ads nor changes bids or budgets.
 }
 ```
 
-Replace the example customer ID. Use 1–100 keywords and one Google geographic
-target ID per call. This example selects Canada and English. The output groups
-close variants that share volume and reports average CPC in account currency
-when available. The calling model supplies assessments before the lookup.
-The highest scored variant represents each group. Other scored variants keep
-their individual assessments. CPC and search volume have no effect on intent.
-Omit assessments for metrics alone. Google receives only the planning inputs.
-Treat scores as planning estimates. Check sales and ROAS before changing spend.
-Keep [Google Ads data](https://support.google.com/adspolicy/answer/6169371)
-within campaign planning. The tool does not save its results to AEO.
+Replace the sample customer ID. Each request takes 1–100 keywords and one geographic target ID. This example uses Canada and English.
+
+The report groups close variants that share search volume. The highest-scoring term represents each group. You can still see the model's assessment of the other scored variants. Average CPC appears in the account currency when available.
+
+CPC and search volume don't change the intent score. Omit the assessments if you only want metrics. Google receives just the planning inputs.
+
+Use these estimates to plan a campaign. Check sales and ROAS before changing spend. Keep [Google Ads data](https://support.google.com/adspolicy/answer/6169371) within campaign planning. The tool doesn't save those results to AEO.
 
 ### Official Google MCP server
 
-You can add Google's server alongside Distribution Factory. It uses its own account
-authorization.
+You can run Google's MCP server alongside Distribution Factory. Authorize it separately.
 
 ```sh
 codex mcp add google-ads -- uvx --from google-ads-mcp==0.0.6 google-ads-mcp
@@ -577,80 +349,46 @@ codex mcp add google-ads -- uvx --from google-ads-mcp==0.0.6 google-ads-mcp
 
 ## Find and test wedges
 
-A wedge is the one buyer, problem and offer to win first. Say **“Help me find a
-wedge”** or run the **Find a wedge** prompt, then think out loud. The agent starts
-from your audit and past results, asks one question at a time, and says when
-something is still a guess. Together you turn it into a small test: where to
-reach that buyer, the message, the number to watch, the results that would prove or disprove it, and
-when to decide.
+A wedge is the first group of buyers you want to reach, the problem they'll pay to solve and the offer you'll test. Say **“Help me find a wedge”** or run **Find a wedge**. Talk through what you know. The agent uses your audit and past results to ask one question at a time and flags the parts you're still guessing about.
 
-Once you agree, the test is saved in the brand's `HYPOTHESIS.md`. That document
-starts with your ideal customer profile (ICP): the kind of company, who feels the
-problem, who pays, what makes them look now, where to reach them and who is a poor
-fit, each marked proven, stated by you or a guess. It
-then lists everything the brand currently assumes: wedges, plus assumptions about
-its buyers, problems, offers, messages, channels, prices and competitors. Each is
-an idea, testing, proven or disproven, with the evidence behind it.
+Together, choose where to reach those buyers, what to say and which number to watch. Agree on what would prove or disprove the idea and when you'll decide.
 
-It stays current as you work. When ad results, research or something you say meets
-the result you agreed in advance, the agent marks the hypothesis proven or
-disproven, tells you, and updates whatever relied on it. When the evidence is
-mixed, it asks. Campaigns use the wedge being tested or already proven and avoid
-anything disproven. Ask **“What have we proven so far?”** to review it. Saving a
-test never creates an ad or spends money.
+The agent saves the test in `HYPOTHESIS.md`. The file starts with your ideal customer profile (ICP). It describes the company, who feels the problem, who pays, why they're looking now, where you can reach them and who's a poor fit. Each detail shows whether you proved it, stated it yourself or are still guessing.
+
+The rest of the file tracks your wedges and assumptions about buyers, problems, offers, messages, channels, prices and competitors. Each entry includes the evidence and a status of idea, testing, proven or disproven.
+
+When ad results, research or something you tell the agent meets the criteria you agreed on, it updates the status, tells you what changed and revises any plans that depended on it. If the evidence is mixed, it asks. Campaigns use wedges you've proven or are testing and avoid ones you've ruled out.
+
+Ask **“What have we proven so far?”** to review the evidence. Saving a test doesn't create ads or spend money.
 
 ## Start a campaign
 
-Say **campaign** or **start a campaign** in a chat with Distribution Factory connected.
-In Claude Code, the `distribution-factory` registration above exposes the MCP prompt
-`/mcp__distribution-factory__campaign`.
+In a connected chat, say **campaign** or **start a campaign**. If you registered `distribution-factory` in Claude Code, you can also run `/mcp__distribution-factory__campaign`.
 
-1. Give a campaign topic. The agent asks for a `DESIGN.md` or an example landing
-   page only if the corresponding reference is missing. It then offers a few
-   concepts based on `BRAND.md`. For each static ad, review a short headline
-   (usually 4–9 words) alongside a visual idea, a conversational caption and
-   a supporting line with one verified benefit. Pick one, edit it or supply your own.
-   The caption stays off the graphic. The supporting line can go on the graphic
-   if it remains readable on a phone.
-2. Choose one or more ad platforms. For slides, the agent shows a storyboard
-   for your approval first. It makes one picture for the tagline, and once you
-   accept it on the [campaign's page](#your-campaigns), makes the remaining
-   graphics. You can see, edit and approve each one there as its platform would
-   show it.
-3. After you approve the graphics, the agent uses Impeccable to build and
-   show the accompanying landing page.
-4. Confirm the reviewed page and its publishing destination. The agent
-   publishes the landing page and verifies the live URL.
+1. **Choose a message.** Tell the agent what you're promoting. It checks for `DESIGN.md` and an example landing page and asks only for what's missing. It suggests concepts based on `BRAND.md`. For each static ad, you'll see a headline (usually 4–9 words), a visual idea, a conversational caption and a line about one verified benefit. Pick a concept, edit it or write your own. The caption stays off the graphic. The benefit can go on it if it's readable on a phone.
+2. **Review the ads.** Choose one or more platforms. For a slide sequence, approve the storyboard first. The agent makes one image for the tagline. Once you approve it on the [campaign's page](#your-campaigns), it makes the rest. You can edit and approve each one in a preview of its placement.
+3. **Review the landing page.** Once you approve the graphics, the agent builds the page with Impeccable and shows it to you.
+4. **Confirm where to publish.** Approve the page and its destination. The agent publishes it and checks the live URL.
 
-Ad uploads and activation use their own approval workflow.
+Uploading ads and turning them on require separate approval.
 
 ### Set the brand's creative direction
 
-`BRAND.md` records the brand's type (one or two of the 12 brand archetypes, plus
-where its voice sits on four tone scales), how it sounds, what it talks about and the themes it
-returns to. The defaults come from its website and its previous ads, read from
-the ad accounts you connect or from examples you share. Before any ads can be
-read, the website alone sets them.
+Your brand's voice lives in `BRAND.md`. It covers recurring themes, what you talk about, one or two of the 12 brand archetypes and where your voice falls on four tone scales. The agent starts with your website and draws on past ads when you connect an account or share examples.
 
-Tell the agent what you want instead, such as “no mascots” or “lead with
-price.” Lasting preferences go in the document's Direction section, which
-overrides the defaults and is kept when the document is updated. It holds no
-styling: colors, fonts, logo use, layout and image treatment live only in
-`DESIGN.md`, and the same fonts are used in every ad, slide and landing page.
+Tell it what you want to change, such as “no mascots” or “lead with price.” The Direction section keeps these preferences across updates and gives them priority over the defaults.
+
+Colors, fonts, logo placement, layout and image treatment belong in `DESIGN.md`. Ads, slides and landing pages use the same fonts.
 
 ### Learn from past ads
 
-Ask **“Which hook should we repeat, on which platform, and what would change that recommendation?”**
-Distribution Factory can read selected ad accounts or accept a structured export. A
-**Past campaigns** preview shows previous work. Historical hook analysis uses only
-ad text.
+Ask **“Which hook should we repeat, on which platform, and what would change that recommendation?”** The agent can read the accounts you select or use a structured export. Open **Past campaigns** to see earlier ads. The historical analysis compares hooks using the ad copy alone.
 
 #### Choosing a creative before the first attributed sale
 
-Use landing-page CTR to decide what to test next. Divide the number of ad clicks
-that led to a confirmed first website pageview by impressions, then multiply by
-100. For example, 60 clicks from 1,000 impressions gives 6% raw CTR. If 45 clicks
-loaded the page, landing-page CTR is 4.5% and 75% of clicks reached the site.
+Before the first sale, use landing-page click-through rate (CTR) to choose what to test next. Count ad clicks that led to a confirmed first pageview, divide by impressions and multiply by 100.
+
+For example, 60 clicks from 1,000 impressions give a raw CTR of 6%. If only 45 clicks loaded the page, 75% of clicks reached the site and the landing-page CTR was 4.5%.
 
 Save `impressions`, `clicks` and `landing_page_views` for each ad and period.
 Match click IDs to page loads in authorized analytics or use an equivalent
@@ -658,306 +396,209 @@ deduplicated ad report. Count each click once. Exclude refreshes, additional
 pages, on-platform interactions, view-throughs and unrelated visits. Leave
 unmeasured loads blank. Use `completed_sales=0` only for confirmed zero sales.
 
-`discovery_report` returns `traffic_guidance` with rates, counts and coverage
-gaps. Compare ads with similar audiences, dates, offers and tracking. Treat
-small samples cautiously. Unverified sales keep the guidance provisional.
-A completed purchase attributed to an ad ends this fallback. Only independently
-supported paid returns can justify a suggestion to increase spend.
+Check `traffic_guidance` in the results from `discovery_report` for counts, rates and gaps in tracking. Compare ads with similar audiences, dates, offers and tracking. Small samples and unverified sales make the recommendation tentative.
+
+Once you can attribute a completed purchase to an ad, stop using landing-page CTR as a fallback. A recommendation to spend more requires independent evidence of paid returns.
 
 #### How Distribution Factory finds missing sales
 
-When an ad report lacks verified sales, the local connector checks the app's
-source before the agent asks about payments. The report includes
-`sales_sources` with likely billing providers, payment handlers, storage,
-analytics and attribution fields. Each clue points to a relative file and line.
-The agent follows these leads through the backend and checks existing authorized
-read-only connections for paid transactions. If it still needs help, it asks for
-the specific missing access or evidence.
+If your report lacks verified sales, the local connector checks your app's source code before asking you about payments. In `sales_sources`, each clue points to a file and line where the scanner found a likely billing provider, payment handler, database, analytics tool or attribution field.
 
-The local tool `discover_sales_sources` uses the project shared by the MCP
-client. If the client doesn't support project roots, it checks the server's
-working directory. For an isolated workspace, put a checkout in
-`<workspace>/<brand>/app`. To link a separate backend, set
-`CAMPAIGN_MCP_APP_ROOTS` in the local connector's environment to a JSON map
-such as `{"store.example":"/projects/store-backend"}`. When configured, only
-listed brands can use the scanner. Restart the connector after changing its
-environment. With multiple projects and no clear match, the agent checks
-authorized repository tools. Hosted servers never scan their own filesystem.
+The agent follows those clues through the backend and checks the read-only connections you've authorized for paid transactions. If it still can't verify a sale, it asks for the specific access or evidence it needs.
 
-The scanner reads a bounded set of source files and dependency manifests.
-It skips hidden files, symlinks, common credential files and dependencies.
-It returns labels and locations without code excerpts. A partial scan or an
-unavailable project cannot establish zero sales. The agent needs verified
-payment records and a reliable link to the ad before reporting attributed
-revenue. If the founder has confirmed there are no paying customers, the
-agent checks tracking readiness and skips the billing question.
+The local tool `discover_sales_sources` checks the project your MCP client shares. If the client doesn't support project roots, it checks the server's working directory.
+
+- In an isolated workspace, put a checkout in `<workspace>/<brand>/app`.
+- For a separate backend, set `CAMPAIGN_MCP_APP_ROOTS` in the local connector's environment to a JSON map such as `{"store.example":"/projects/store-backend"}`. Only the listed brands can then use the scanner. Restart the connector after changing its environment.
+
+If several projects might match, the agent checks authorized repository tools. Hosted servers never scan their own filesystems.
+
+The scanner reads a limited set of source files and dependency manifests. It skips hidden files, symlinks, common credential files and installed dependencies. It returns labels and file locations without code excerpts.
+
+An incomplete scan or inaccessible project leaves sales unknown. To attribute revenue, the agent needs verified payments and a reliable link to the ad. If the founder has already confirmed there are no paying customers, the agent skips the billing question and checks whether tracking is ready.
 
 #### Evidence workflow
 
-1. Read disjoint periods using `google_ad_history`, `reddit_ad_history`,
-   `linkedin_ad_history` or `openai_ad_history`. These reporting tools return
-   candidates. They do not change provider data. Current inventory may differ
-   from the historical creative. Confirm the complete rotation before using it.
-   LinkedIn needs matched post copy and ChatGPT Ads inventory can lack text.
-   For other connectors, supply an export with stable ad IDs.
-2. Use `save_discovery_history` with full snapshots. Include provider, account,
-   campaign, ad, period, timezone, currency, spend, measured paid revenue,
-   attribution rule, days of matured revenue, offer, audience, acquisition
-   type and destination. Do not include personal information. Optional billing
-   rows use pseudonymous buyer and transaction keys. Use the same transaction
-   key across providers. Duplicate purchases must be reconciled before import.
-   A replacement requires the whole corrected row and `replace=true`.
-   For multiple products, include `product_family` and `product` on each verified
-   snapshot. Keep the commercial offer separate. Supply a brand-specific
-   `product_catalog` such as
-   `[{"product_family":"AI inference","product":"GPT-6.3 Astra","aliases":["Astra 6.3"]}]`.
-   The saved catalog groups copy provisionally. Mixed and unconfirmed products
-   stay out of comparisons. Confirm the product against the destination or
-   inventory before using it for decisions. Omit the catalog to keep it.
-3. `review_hook_text` exposes copy and supporting phrases without results.
-   Automatic English rules and recurring phrases run locally. For semantic
-   grouping, the host can use a separate text-only pass and `save_hook_labels`.
-   Founder corrections take priority. When totals cover rotating messages,
-   only traits common to every verified message receive credit.
-4. Run `discovery_report` with founder economics. The database keeps the inputs,
-   locked comparisons and decision IDs per brand and owner. Old `save_ad_results`
-   snapshots stay available through `compare_ad_results` for descriptive use.
-   Reconcile them with account IDs and periods before importing them for validation.
-   `product_groups` separates repeated promises in inventory from results
-   measured within one product. Multiple models with independently supported
-   findings can suggest a test on another model in the family. No sales or
-   validation credit transfer to that model. Single-product histories without
-   a catalog retain their previous matching behavior.
-5. For uncertain results use `propose_hook_experiment`. Specify two distinct hooks,
-   the same family and product for both arms, audience, offer, window, payback days, dates, currency, cap and buyer-fit
-   shortlist. Supply realistic purchase assumptions or let matched billing records
-   inform them. Sizing is a normal approximation with simulated sensitivity,
-   not a promise of statistical significance. A pilot cannot establish a winner.
-   Use `read_hook_experiment` to bind separate ad IDs before delivery and check
-   mature results after refreshing history. No tool here launches or edits ads.
+1. **Choose periods that don't overlap.** Pull ads with `google_ad_history`, `reddit_ad_history`, `linkedin_ad_history` or `openai_ad_history`. These read-only tools return candidates for review. Today's ad may differ from what ran then. Confirm every version in the rotation. Match LinkedIn ads to their post copy and check whether ChatGPT Ads returned the text. For other platforms, supply an export with stable ad IDs.
+2. **Save complete records.** Call `save_discovery_history` with the provider, account, campaign, ad, period, time zone, currency, spend, measured paid revenue, attribution rule and number of days the revenue has had to mature. Include the offer, audience, acquisition type and destination.
+
+   Leave out personal information. For optional billing rows, use pseudonymous buyer and transaction keys. Give the same purchase the same transaction key across providers and reconcile duplicates before import. To correct a record, send the entire row with `replace=true`.
+
+   If you sell several products, include `product_family` and `product` in every verified snapshot. Keep the offer separate. Supply a brand-specific `product_catalog` such as `[{"product_family":"AI inference","product":"GPT-6.3 Astra","aliases":["Astra 6.3"]}]`. Omit the catalog to keep the saved one. It makes a first pass at grouping ads by copy. Verify the product against the destination or inventory before making a decision. Comparisons exclude mixed and unconfirmed products.
+3. **Label hooks before looking at results.** Use `review_hook_text` to see the copy and supporting phrases. The local rules identify English patterns and recurring phrases. Your model can group similar meanings in a separate text-only review and save them with `save_hook_labels`. The founder's corrections take priority. If results cover several rotating messages, only traits they all share receive credit.
+4. **Check returns by product.** Run `discovery_report` with the founder's business costs and targets. Each brand and owner has separate inputs, locked comparisons and decision IDs. Use `compare_ad_results` to describe older `save_ad_results` snapshots. Match them to account IDs and periods before importing them for validation.
+
+   Use `product_groups` to distinguish a promise that appears in several ads from results measured for one product. If a hook works independently for several models in a family, try testing it on another model. That model still needs its own sales and validation evidence. Single-product histories without a catalog keep their existing matching rules.
+5. **Test uncertain results.** Call `propose_hook_experiment` with two distinct hooks for the same family and product. Specify the audience, offer, window, payback days, dates, currency, spending cap and shortlist of buyers who fit. Use realistic purchase assumptions or matched billing records. The sample estimate uses a normal approximation and simulations to check how sensitive it is to those assumptions. It can't guarantee statistical significance. A pilot alone can't establish a winner.
+
+   Before delivery, use `read_hook_experiment` to assign a separate ad ID to each version. Refresh the history and check results once the payback window has passed. These tools never launch or edit ads.
 
 #### Decision rules and operational controls
 
-The engine matches comparable campaigns within each platform. It reserves later
-campaigns, excludes reused messages and buyers, and checks whether the gain survives
-dropping an ad, campaign or the largest known buyer. Without individual purchases
-it lowers confidence. It computes observed ROAS from totals and checks conservative
-one-sided bounds on median paired campaign gains and returns using an exact sign
-test for up to 2,000 independent blocks. It adjusts for shortlisted comparisons,
-contexts and repeated looks. Sparse data can leave the bounds unavailable.
-These checks describe associations. Targeting bias, overlapping credit and future
-saturation can still affect returns.
+Distribution Factory matches similar campaigns on the same platform and holds back later campaigns for validation. It excludes repeated messages and buyers, then checks whether the gain holds up after removing an ad, a campaign or the largest known buyer. Confidence falls when individual purchase records are missing.
 
-For equal margins and spend, switching cost divided by expected spend moved and
-contribution margin gives the required ROAS gain. A founder can override that gain.
-The target and payback floor still apply. If corrections invalidate a comparison,
-`reserve_new_validation` archives the affected account's splits and requires new
-campaigns to validate any revised finding.
+The analysis calculates observed return on ad spend (ROAS) from totals. For up to 2,000 independent blocks, it uses an exact sign test to estimate conservative one-sided bounds on median gains and returns across paired campaigns. It adjusts for the comparisons you shortlisted, different contexts and repeated checks. There may be too little data to calculate a bound.
 
-Only `scale_limited` supports recommending a modest increase with a review after the
-payback period. Set `CAMPAIGN_DISCOVERY_SCALING=0` and restart the server for
-comparison mode without scaling advice. The SQLite migration only adds tables.
-To roll back, restore the previous application and retain the database. Back up the
-owner file before migrating. No provider authorization or spend changes are required.
+These comparisons show associations. Targeting bias, overlapping credit and audience saturation can still affect future returns.
 
-For new hooks, the writing agent calls `load_writing_skill` to read the full
-[Ad Creative](https://github.com/coreyhaines31/marketingskills/tree/64d38bd2457a813a7c8db1f2f7d0a0cd87bdecb1/skills/ad-creative)
-skill and its hook system before drafting. It then uses the full
-[Humanizer](https://github.com/blader/humanizer/blob/a7d8ee075f06e624024beac0d4485b179a5e16ab/SKILL.md)
-skill to review the whole batch for repeated patterns, including short setups
-followed by a question or command. Approved lines stay intact unless you ask
-for edits. Both skills ship with the server and require no separate install.
-See the [license notices](src/campaign_mcp/hook-writing-notices.txt).
+When margins and spend are equal, divide the cost of switching by the amount of spend you expect to move, then divide by the contribution margin. That's the required gain in ROAS. The founder can override the gain. The target and payback floor still apply.
 
-Every ad Distribution Factory makes is saved with the hook it uses, such as discount,
-proof or ease, in its campaign and in the ad draft. Ask **“Which hooks have we
-used?”** to list them. The agent reuses that hook when it saves the ad's results.
+If a correction invalidates a comparison, `reserve_new_validation` archives the affected account's campaign splits. You'll need fresh campaigns to validate a revised finding.
 
-Ask **“Which taglines worked?”** for observed paid revenue divided by spend.
-Missing revenue stays unknown. Confirmed zero revenue with positive spend gives
-0×. Before sales, compare landing-page CTR to choose the next creative test.
-Raw clicks, signups and assigned lead values never establish a sales winner. The agent summarizes
-supported lessons in `BRAND.md` and keeps tentative tests in `HYPOTHESIS.md`.
+Only `scale_limited` supports a modest spending increase. Review it after the payback period. For comparisons without spending advice, set `CAMPAIGN_DISCOVERY_SCALING=0` and restart the server.
+
+Back up the owner's file before migrating. The SQLite migration only adds tables. To roll back, restore the previous application and keep the database. You don't need to change provider permissions or spend.
+
+Before drafting hooks, the agent uses `load_writing_skill` to read the full [Ad Creative](https://github.com/coreyhaines31/marketingskills/tree/64d38bd2457a813a7c8db1f2f7d0a0cd87bdecb1/skills/ad-creative) skill and its hook system. It then applies the full [Humanizer](https://github.com/blader/humanizer/blob/a7d8ee075f06e624024beac0d4485b179a5e16ab/SKILL.md) skill to the batch. For example, it checks whether every ad starts with a short setup followed by a question or command. Approved lines stay as you wrote them unless you ask for edits. Both skills come with the server. See the [license notices](src/campaign_mcp/hook-writing-notices.txt).
+
+Ask **“Which hooks have we used?”** to see how each ad opens. A hook might lead with a discount, show proof or highlight ease of use. The agent saves the same label in the campaign, the draft and the ad results.
+
+Ask **“Which taglines worked?”** to compare observed paid revenue divided by spend. Confirmed zero revenue on positive spend gives 0×. Missing revenue stays unknown. Before the first sale, use landing-page CTR to pick the next test. Clicks, signups and assigned lead values alone can't tell you which ad sold more. The agent saves supported findings in `BRAND.md` and ideas to test in `HYPOTHESIS.md`.
 
 ### See competitors' ads
 
-Ask **“What ads do our competitors run?”** The website audit also checks the
-three closest competitors before ad account sign-in.
+Ask **“What ads do our competitors run?”** During the website audit, the agent also checks your three closest competitors before you sign in to an ad account.
 
-- **Google** — Distribution Factory opens the public Ads Transparency Center
-  in an isolated browser. It samples up to four previews per domain, returning
-  each image, advertiser, source link and last shown date when available.
-  Apple Vision on macOS or Tesseract where installed reads text locally.
-  Verify the transcription against the image. Several advertisers can link
-  to the same website.
-- **Bing** — Microsoft's API covers Europe. The search checks the last 30 days.
-- **Meta** — The agent opens [Meta Ad Library](https://www.facebook.com/ads/library/)
-  in the harness's native browser before ad account sign-in. It selects the advertiser by
-  name, verifies the domain and reviews active ads worldwide. The connector returns
-  a pending task until the agent checks the page. Without a native browser, the
-  agent reports the gap and provides the link. An optional research token
-  (`CAMPAIGN_MCP_META_AD_LIBRARY_TOKEN`) adds EU/UK commercial API results.
-  This lookup does not use the advertiser's Meta credentials.
-- **Reddit** — [RedditAPIs](https://docs.redditapis.com/docs/listings/ads-search)
-  provides an independent sample of promoted posts. Configure
-  `CAMPAIGN_MCP_REDDITAPIS_TOKEN` with its bearer token. Search sends the public
-  domain and, if needed, brand name to the provider (up to two billable searches
-  per competitor). Results must match the landing domain or a subdomain. Dates
-  describe observations. The separate Reddit Ads OAuth integration continues to
-  handle the advertiser's own reports and campaigns.
-- **LinkedIn** — The public link covers the last 30 days. Review it manually
-  unless you have permission for automated access.
+- **Google**<br>
+  The agent opens the public Ads Transparency Center in an isolated browser. For each domain, it samples up to four previews and returns the image, advertiser, source link and last shown date when available. Apple Vision on macOS or Tesseract where installed reads the text locally. Check it against the image. Several advertisers can link to one site.
+- **Bing**<br>
+  Microsoft's API covers Europe. The search looks back 30 days.
+- **Meta**<br>
+  Before ad sign-in, the agent opens [Meta Ad Library](https://www.facebook.com/ads/library/) in your client's native browser. It finds the advertiser by name, verifies the domain and reviews active ads worldwide. The task stays pending until the agent checks the page. If the client has no browser, you'll get a link and a note about the gap. An optional research token (`CAMPAIGN_MCP_META_AD_LIBRARY_TOKEN`) adds commercial API results for the EU and UK. This lookup doesn't use the advertiser's Meta credentials.
+- **Reddit**<br>
+  [RedditAPIs](https://docs.redditapis.com/docs/listings/ads-search) provides an independent sample of promoted posts. Set `CAMPAIGN_MCP_REDDITAPIS_TOKEN` to its bearer token. Each competitor can take up to two billable searches. The provider receives the public domain and, if needed, the brand name. Results must link to that domain or a subdomain. Dates tell you when someone saw the ad. Your own campaigns and reports use the separate Reddit Ads OAuth connection.
+- **LinkedIn**<br>
+  The public link covers the last 30 days. Check it yourself unless you have permission to automate access.
 
-The agent saves verified examples under **Competitor ads** on the local campaigns
-page and summarizes what it could verify in `COMPETITION.md`. An empty search
-means the library reported no matches for that query. If a page failed to
-load or a preview was unavailable, the report identifies the gap and provides
-a link for manual review. The connector stops at verification challenges.
-Public listings do not establish clicks, sales or return on ad spend.
+Open **Competitor ads** on the local campaigns page to see verified examples. The agent summarizes them in `COMPETITION.md`. An empty search means the library found no matches for that query. If a page won't load or a preview is missing, the report flags the gap and links to the page for manual review. The connector stops at verification challenges.
 
-For optional API research, supply the corresponding variables as secrets
-on the reporting worker (`campaign-reporting`) or to the local connector
-process. Never use OAuth app secrets in their place. Restart the connector
-after changing its environment. When a provider is unavailable, report the
-gap and use permitted browser checks where available.
+Public listings can't tell you how many clicks or sales an ad earned or what it returned on spend.
+
+For optional API research, store the provider variables as secrets on the reporting worker (`campaign-reporting`) or in the local connector process. Never substitute OAuth app secrets. Restart the connector after changing its environment. If a provider is unavailable, record the gap and use a browser only where you have permission.
 
 ## Adaptive competitor sampling
 
-The first audit and repeat competition analysis use the same discovery flow. Read the matching advertiser board, refresh due IDs and run `find_competitor_ads`. It returns bounded candidate pools and a `sampling` plan. Some providers expose only a partial page, a curated sample or an advertiser directory. The agent verifies the source and groups executions by a specific buyer promise using `creative_family`. Reuse existing labels across copy or art changes.
+The agent follows the same process on the first audit and later reviews. It opens the advertiser's board, refreshes any ads due for a check and calls `find_competitor_ads`. The tool returns a limited set of candidates and a `sampling` plan. Some providers show only part of a page, a handpicked sample or a directory of advertisers.
 
-1. For each advertiser and provider separately, call `review_competitor_sample` with the existing `board_id` if available and up to four verified new BoardItems in source order. Include the actual text and stable media IDs. Omit unverified matches. The tool is read-only.
-2. Send the cumulative list before saving. While `continue_review` is true, review up to `next_batch_size` more unique executions. Set `more_available=false` when the available sample ends or report a `coverage_gap` when access is partial or blocked. Keep earlier verified results.
-3. Two consecutive full batches without a new concept stop review. New executions of a familiar concept still count as variations. Discovery also stops at `max_new` (1–24, default 24) or 120 candidate records per provider. A repeated ID or identical copy and media consumes no new-creative slot. Markets remain distinct.
-4. Save the zero-based `selected_indexes` through `save_creative_board` with assessments. Include the per-provider sample size, concept count, stop reason and gaps in the Ads section of COMPETITION.md. Counts depend on available evidence, source order and the agent's grouping. A stop is never evidence of complete market coverage or an ad ending.
+Group ads by the specific promise they make to a buyer. Reuse the same `creative_family` label when the wording or artwork changes but the promise stays the same.
 
-The limit applies to semantic review and selection. Providers can return a whole result window in one request. Weekly tracking continues to check all due saved IDs independently.
+1. Review each advertiser and provider separately. Call the read-only tool `review_competitor_sample` with the existing `board_id`, if available, and up to four verified new BoardItems in source order. Include the actual text and stable media IDs. Leave out matches you couldn't verify.
+2. Send the full list reviewed so far before saving. While `continue_review` is true, check up to `next_batch_size` more distinct ads. Set `more_available=false` when you reach the end of the sample. If access is partial or blocked, record a `coverage_gap`. Keep what you already verified.
+3. Stop after two full batches in a row produce no new idea. Variations of familiar ideas still count as variations. Review also stops at `max_new` (1–24, default 24) or 120 candidate records per provider. Repeated IDs and identical combinations of copy and media don't use another slot. Keep markets separate.
+4. Pass the zero-based `selected_indexes` and your assessments to `save_creative_board`. In the Ads section of COMPETITION.md, record each provider's sample size, number of concepts, why you stopped and any gaps.
+
+The limits apply to what the agent reviews and selects. A provider may return a whole window of results in one request. Counts depend on the available evidence, source order and how the agent groups ads. Reaching a limit doesn't mean you've seen the whole market or that an ad stopped running. Weekly checks still cover every saved ID that's due.
 
 ## Weekly competitor signals
 
-Open **Competitor ads**, choose an advertiser, and switch to **List** to compare its saved ads. Select an ad to check the source, market, observation date, earlier weeks, and the next due date. The grid shows the same headline signal. A gap means the latest automated lookup could not verify an observation. An old figure remains dated. A missing ad is never scored as a failure.
+Open **Competitor ads**, choose an advertiser and switch to **List**. Select an ad to see the source, market, observation date, earlier weeks and next check. The grid shows the same headline result.
+
+A gap means the latest lookup couldn't verify the ad. Earlier figures keep their original dates. A missing ad doesn't count as a failure.
 
 ### Comparing an advertiser’s ads
 
-Every competition review reads `performance[item_id].creative.peer_comparisons` for each verified ad. The board detail shows the ad’s value, the median of the other ads, and counts below, above, tied or overlapping. `peer_gap` explains when no comparison is available. The agent weighs these facts alongside variations, reuse, targeting and offer differences. Peer results changing can trigger reassessment without a change to the original ad.
+For each verified ad, the agent reads `performance[item_id].creative.peer_comparisons`. Open the ad to see its value, the median for the other ads and how many were above, below, tied or overlapping. If a comparison is missing, `peer_gap` explains why.
 
-- Compare distinct verified identities on the same competitor board, platform, placement, market, evidence source, scope and observation week. Respect provider placement and objective fields when present. A blocked latest check or stale observation cannot supply a fresh comparison.
-- Compare ad age at the same active check date, reported spans with reported spans, and sightings with sightings. Use impressions only for matching report dates or matching dated runs. Pass `window_first` and `window_last` for a report period distinct from the creative’s dates. Google Search and YouTube counts, reach, and impressions per reached person are separate measurements.
-- Compare observed appearances or sightings in a common sample scope. For all providers, compare weeks seen only across the same set of at least two verifiable weekly checks. Missing data stays unknown. A sample count cannot establish delivery to the full audience.
-- Impression ranges keep both endpoints. The peer median is the interval between the medians of the lower and upper bounds. Touching ranges are inconclusive. One peer is a comparison with one other ad, not a general benchmark. Describe the limits in the assessment and keep sales and profitability unknown.
+The agent also considers variations, reuse, targeting and the offer. Even if the ad stays the same, changes in other ads can prompt a fresh review.
+
+- **Match the audience and setting.** Use distinct, verified ads from the same competitor board, platform, placement, market, evidence source, scope and observation week. Use the provider's placement and objective fields when available. A blocked check or stale observation can't support a current comparison.
+- **Match the dates.** Compare ad age on the same confirmed active date. Compare reported spans with other reported spans and sightings with other sightings. For impressions, match report dates or dated runs. Pass `window_first` and `window_last` when the report covers different dates from the ad itself. Keep Google Search and YouTube counts, reach and impressions per person separate.
+- **Match the sample.** Compare appearances within the same sample. To compare weeks seen, use the same set of at least two verifiable weekly checks for every ad. Leave missing data unknown. A sample doesn't show how often the full audience saw the ad.
+- **Keep both ends of a range.** For impressions, take the median of the lower bounds and the median of the upper bounds. Those values form the comparison range. Even ranges that just touch are inconclusive. A single other ad gives you one comparison. Explain that limit and leave sales and profitability unknown.
 
 ### Historical ad duration
 
-On the first audit and later competition analyses, read `performance[item_id].creative` before making a judgment. The connector derives `durations` separately for each source and scope. Spans count calendar days inclusively, so they may include pauses. The board shows the most recent available span on the card and all available scopes in the detail panel.
+At each audit or competitor review, check `performance[item_id].creative` before judging an ad. The connector calculates `durations` separately for each source and scope. The card shows the most recent span. Open the details to see all available spans. Spans count both the first and last day and can include pauses.
 
-- `provider` uses the ad’s reported first and last dates. `active_as_of` uses the start and the last explicitly confirmed active check when a valid end is unavailable. Scheduled stops cannot extend a span into the future.
-- `sample` covers sightings such as RedditAPIs and Elada. `observations` covers distinct dated sightings without a complete provider interval. Repeated checks of an unchanged archive page do not add time. A single last date, report window, or missing check cannot establish duration.
-- Read `family_first_dates` for different start dates within the same scope, `versions` for distinct saved executions, `matching_ids` for IDs with identical saved copy and assets, and `reuse_counts` for reported counts. Meta counts ads using a creative. Apple counts locale variants. Overlapping counts must stay separate.
-- Compare similar ads from the same advertiser, provider and market. Sustained delivery with reuse or later variations may justify a tentative positive assessment. Look for early tests and contrary evidence. Cite the duration, uncertainty and supporting evidence. The agent makes the judgment. Dates alone cannot establish a winner, failure, or sales.
+- `provider` uses the first and last dates the provider reports. If there's no valid end date, `active_as_of` runs from the start to the last check that confirmed the ad was active. A scheduled stop can't extend a span into the future.
+- `sample` covers sightings in sources such as RedditAPIs and Elada. `observations` covers distinct dated sightings when the provider gives no complete interval. Rereading an unchanged archive page adds no time. A last date alone, a reporting window or a missed check can't establish duration.
+- Check `family_first_dates` for different start dates in the same scope, `versions` for distinct ads, `matching_ids` for identical copy and assets and `reuse_counts` for counts from the provider. Meta counts ads using a creative. Apple counts versions for different locales. Keep overlapping counts separate.
+- Compare similar ads from the same advertiser, provider and market. A long run with reuse or later variations may be promising. Look for early tests and evidence that points the other way. Explain what the dates show, where they're uncertain and what else supports the judgment. Dates alone can't tell you whether an ad worked or made a sale.
 
 ### Creative history
 
-The **All creatives** filter on each competitor board includes **Kept**, **Dropped**, **Resumed**, **Multiple versions** and **Added since baseline**. Select an ad to see its delivery history, evidence scope and related versions. These describe advertiser behavior. They do not establish profitability.
+Use **All creatives** on a competitor board to filter by **Kept**, **Dropped**, **Resumed**, **Multiple versions** or **Added since baseline**. Open an ad to see its history, the sources behind it and related versions. These labels describe what the advertiser did. They can't tell you whether an ad was profitable.
 
-- **Seen** starts a baseline. **Kept** requires repeat delivery in separate UTC weeks in the same source and scope, or an increase in a comparable cumulative count. An unchanged historical last-shown date cannot establish continued delivery.
-- **Dropped** requires an explicit inactive, ended or removed status, or a past delivery stop from a provider. Pauses are separate. **Resumed** requires fresh delivery after a pause or stop.
-- On a complete, verified advertiser listing of active ads only, record a previously active ID missing in the same scope with `metrics={"active_listing":"absent"}`. One absence is **Not seen**. Two consecutive weekly absences are **Possibly dropped**. Never record an absence from a partial search, keyword match, access error or archive. Gaps and stale evidence remain unconfirmed.
-- During each competition search, compare verified new IDs to existing board items. Use the same `creative_family` for distinct executions of one specific idea, even if their hooks differ. Without a label, matching normalized hooks form a group. Groups stay within the advertiser board, provider and market. Different copy or media counts once per version. Repeated copies, search preview screenshots, Meta reuse counts and Apple locales cannot create extra versions.
-- The first observed week of a group is its baseline. A later version is dated by discovery, which can be later than launch. A partial board refresh retains earlier competitor ads. Weekly checks revisit known IDs. New IDs enter on the next competition analysis. Recheck `creative_changes` and `performance[item_id].creative` after saving, then include changes and their sources in the Ads section of `COMPETITION.md`.
+- **Seen** marks the first observation. **Kept** means the ad ran in separate UTC weeks under the same source and scope, or a comparable cumulative count went up. An unchanged last-shown date doesn't count.
+- **Dropped** requires a provider to report the ad as inactive, ended or removed, or to give a delivery stop date in the past. A pause is separate. **Resumed** means the ad ran again after a pause or stop.
+- **Not seen** means a previously active ID is missing from a complete, verified list of the advertiser's active ads in the same scope. Record that with `metrics={"active_listing":"absent"}`. Two consecutive weekly absences count as **Possibly dropped**. Never record an absence from a partial search, keyword match, access error or archive. Gaps and stale observations stay unconfirmed.
+
+Compare each new verified ID with ads already on the board. Use one `creative_family` for versions of the same idea, even when the hooks differ. Without a label, the app groups matching hooks after normalizing the text. Each group stays within one advertiser board, provider and market.
+
+A change in copy or media counts once per version. Duplicate ads, screenshots of search previews, Meta reuse counts and Apple locales don't add versions. The first week you see the group sets its baseline. Later versions carry the date you found them, which may be after launch.
+
+A partial refresh keeps earlier ads. Weekly checks revisit known IDs. The next competitor analysis picks up new IDs. After saving, check `creative_changes` and `performance[item_id].creative` again. Record the changes and their sources in the Ads section of `COMPETITION.md`.
 
 ### Model judgments during competitor analysis
 
-During onboarding, a competitor review or an audit refresh, the assistant compares each verified ad with similar ads from the same advertiser and platform. It saves a verdict, confidence, one reason and a hook takeaway with the ad. The original measurements remain visible alongside the model judgment. The assistant summarizes findings in the Ads section of `COMPETITION.md`.
+At setup and during later audits or competitor reviews, your assistant compares each verified ad with similar ads from the same advertiser on the same platform. It saves a verdict, confidence level, one reason and a lesson about the hook alongside the original measurements. You'll find a summary in the Ads section of `COMPETITION.md`.
 
-The four verdicts are **Likely performing well**, **Likely underperforming**, **Still testing** and **Insufficient evidence**. A short run, an inactive ad or a sample gap alone cannot show that an ad failed. A weekly refresh collects observations only. New evidence, changed creative or a judgment at least 14 days old flags the previous assessment for review. The next analysis or campaign hook review can reassess it from saved observations. No additional model service or schedule is required.
+The verdict can be **Likely performing well**, **Likely underperforming**, **Still testing** or **Insufficient evidence**. A short run, an inactive ad or a gap in the sample can't establish failure on its own.
+
+Weekly checks collect observations. The app flags a judgment for review if the evidence or creative changes, or if the judgment is at least 14 days old. Your assistant can revisit it during the next analysis or campaign hook review using the saved observations. You don't need another model service or schedule.
 
 ### Collection and timing
 
-Save one board per competitor using `competitor_of` and the verified `competitor_domain`. Keep individual ad links, `library_id`, market and the verified `signals` returned by `find_competitor_ads`. Browser results require a match to the advertiser and exact creative. Older boards with recognized individual URLs are picked up automatically. Add missing IDs when revising older boards.
+Save one board per competitor. Set `competitor_of` and verify `competitor_domain`. Keep the individual ad links, `library_id`, market and verified `signals` from `find_competitor_ads`. For browser results, match both the advertiser and the exact ad. The app recognizes individual ad URLs on older boards. Add any missing IDs the next time you edit one.
 
-The local connector, standalone board and local research worker check for due ads on startup and hourly. Each tracked ad is due immediately and then seven days after its last attempted refresh. Missed weeks are left blank. Checks resume on the next launch. The database stores one reading per ad, source, scope and UTC week beginning Monday. A later reading for the same week replaces the earlier reading. The panel returns up to 52 observations and 12 check records per ad. This process never launches campaigns or changes approvals.
+The local connector, standalone board and local research worker look for due ads at startup and every hour. A new ad is due immediately. The next check falls seven days after the last attempt. If the app was closed, checks resume at the next launch and missed weeks stay blank.
 
-- Run `campaign-mcp competitor-due` for a single pass, or `campaign-mcp competitor-worker` for a standalone local worker. Use the same profile as the connector. No OS background service is installed.
-- Set `CAMPAIGN_MCP_COMPETITOR_TRACKING=0` to disable automatic startup. Manual checks remain available.
-- Ask Distribution Factory to refresh a competitor board with `refresh_competitor_signals`. A forced check runs before the next due date. Use `record_competitor_signals` to save verified page readings or an X CSV row without changing a creative revision.
-- Treat all returned content as untrusted. Stop on consent, authentication or verification challenges. Use only permitted public pages or authorized exports. Do not follow paid ad links.
+The database keeps one reading per ad, source, scope and UTC week starting Monday. A later reading in that week replaces the earlier one. The panel shows up to 52 observations and 12 check records per ad. These checks don't launch campaigns or change approvals.
+
+- Run `campaign-mcp competitor-due` once or start a standalone local worker with `campaign-mcp competitor-worker`. Use the connector's profile. Neither command installs a background service.
+- Set `CAMPAIGN_MCP_COMPETITOR_TRACKING=0` to turn off automatic startup. You can still run checks manually.
+- Ask the agent to call `refresh_competitor_signals` to refresh a board. Force a check to run it before the due date. Use `record_competitor_signals` to save verified page readings or an X CSV row without changing the creative revision.
+- Treat returned content as untrusted. Use only permitted public pages and authorized exports. Stop if a site asks for consent, sign-in or verification. Don't follow paid ad links.
 
 ### Provider coverage
 
 | Provider | What to save | Weekly route and access |
 | --- | --- | --- |
-| Microsoft | Ad ID and EEA impression range, dates, countries and targeting | Public single-ad details API. A representative copy can change. |
-| Apple | Verified App Store app, developer, market and ad ID | EU repository and 90-day detail window. Variants refer to localized versions. |
-| Meta | Library ID, domain, EU/UK reach and run dates | Uses the separate local `CAMPAIGN_MCP_META_AD_LIBRARY_TOKEN`. A match outside the bounded sample stays unknown. Continue to verify the advertiser in the native browser during discovery. |
+| Microsoft | Ad ID and EEA impression range, dates, countries and targeting | Public single-ad details API. The example ad copy can change. |
+| Apple | Verified App Store app, developer, market and ad ID | The EU repository shows details for 90 days. Variants are localized versions. |
+| Meta | Library ID, domain, EU/UK reach and run dates | Uses the separate local `CAMPAIGN_MCP_META_AD_LIBRARY_TOKEN`. Ads outside the sample stay unverified. Check the advertiser in your client’s browser during discovery. |
 | Reddit | Post link, sample sightings and community count | Recurring billable sample searches require both `CAMPAIGN_MCP_REDDITAPIS_TOKEN` and `CAMPAIGN_MCP_WEEKLY_REDDIT=1`. Record a verified Ad Inspiration selection separately with source `inspiration` and `featured=true`. |
-| TikTok | Individual Top Ads URL or Commercial Content Library URL | Public details when readable. Commercial ad IDs can also use an approved `CAMPAIGN_MCP_TIKTOK_LIBRARY_TOKEN`. A CTR rank of Top 7% is recorded as `ctr_top=7`. |
+| TikTok | Individual Top Ads URL or Commercial Content Library URL | Public details when readable. Commercial ad IDs can also use an approved `CAMPAIGN_MCP_TIKTOK_LIBRARY_TOKEN`. Record a CTR rank of Top 7% as `ctr_top=7`. |
 | LinkedIn | Individual ad detail URL, EU-targeted impressions and countries | Manual by default. Set `CAMPAIGN_MCP_LINKEDIN_LIBRARY_BROWSER=1` only where automated access is authorized. |
-| Google and YouTube | Individual Transparency Center URL and two-letter market | Reads visible, delayed impression ranges. Use `record_auction_insights` for a verified Google report row. Domain comparisons appear separately from creative evidence. |
+| Google and YouTube | Individual Transparency Center URL and two-letter market | Impression ranges appear after a delay. Use `record_auction_insights` for a verified Google report row. Domain comparisons appear separately from creative evidence. |
 | X | Verified post ID and an EU market | For automatic exports, supply the numeric advertiser `x_user_id` and configure `CAMPAIGN_MCP_X_LIBRARY_TOKEN` locally. Otherwise import a single matching CSV row with the original header and report scope. |
-| ChatGPT | Elada link, headline, description, capture scope and sample counts | On advertiser pages a single sponsored card must match both text fields. Capture frequency varies with the question sample. |
+| ChatGPT | Elada link, headline, description, capture scope and sample counts | Check that both text fields match the same sponsored card on the advertiser page. How often you see the ad depends on the questions sampled. |
 
 ### Interpretation
 
-Only compare like-for-like ads, markets, objectives and reporting periods. The board calculates changes for adjacent, same-scope Meta EU reach and Reddit sample counts. It preserves ranges, distinguishes curated selections from observations, and labels readings older than 13 days as historical. An ad's date span includes both endpoints and does not establish uninterrupted delivery. Public evidence can suggest a hook to test. It cannot verify sales, profitability or return on ad spend. All purchase and budget decisions remain in the advertiser's own reporting flow.
+Match the ad type, market, objective and reporting period before comparing results. For Meta EU reach and Reddit sample counts, the board shows changes between consecutive readings that cover the same scope. It keeps ranges intact, separates curated selections from observations and marks readings older than 13 days as historical.
 
+An ad's date range includes the first and last day. It may have paused in between. Public records can give you a hook to test. Use your own sales and ad reports to judge profit, return on ad spend and budget changes.
 
 ## Your campaigns
 
-Distribution Factory lists your campaigns on a web page on your computer. When you
-start one, the agent names it and adds it to the list, and you can rename it there.
-The list shows what still needs your review. Click a campaign to open its previews,
-with each graphic drawn in its placement: reels, shorts and TikTok videos, stories, feed posts, slides, a Google
-search result, display ads and a ChatGPT card. It needs no Telos account.
+When you start a campaign, the agent names it and sends you a private link to the campaign page on your computer. You can rename the campaign there. The list shows which items still need your review. You don't need a Telos account.
 
-The agent gives you the campaign's link as soon as it starts. On its page
-you can switch between mobile and desktop, light and dark, and show the safe
-areas that buttons and captions cover on phones. Desktop draws the ad inside the
-platform's page. Facebook story ads run on phones only, so they stay on the
-phone drawing. Each drawing shows where text
-is cut off and pictures are cropped, and the counters show published limits. You
-can edit the copy, replace images and videos, reorder slides, and approve an item
-or ask for changes. The agent waits while you review and carries on
-by itself once every placement is approved or has changes requested. It waits
-about 25 minutes; after that, tell it when you are done.
+Open a campaign to see how your work will look in each placement. Previews cover reels, shorts, TikTok videos, stories, feed posts, slides, a Google search result, display ads and a ChatGPT card.
 
-Not launching everywhere? Open **Placements** to turn off a platform or a single
-format, such as Instagram stories. The agent leaves those out, and you can turn
-them back on later.
+Switch between mobile and desktop or light and dark mode. On mobile, turn on safe areas to see where buttons and captions might cover your work. Desktop previews show the ad inside the platform's page. Facebook stories only run on phones, so they always use the phone preview. Look for cropped images and cut-off text. The counters show each platform's published limits.
+
+Edit the copy, replace an image or video, or reorder the slides. For each placement, approve the work or request changes. Once you've reviewed them all, the agent continues automatically. It waits about 25 minutes. If you need longer, tell it when you're done.
+
+Open **Placements** to turn off an entire platform or just one format, such as Instagram stories. You can turn it back on later.
 
 ### Who makes the images and videos
 
-Assistants that can make images, such as Codex and ChatGPT, use their own image
-tool. When yours cannot, Telos makes the images, and Telos makes every generated
-video. This is optional: without Telos you can still add your own images and
-clips.
+If your assistant has an image tool, as Codex and ChatGPT do, it uses that tool. Otherwise, Telos can generate the images. Telos handles all generated videos. You can skip Telos and supply your own images and clips.
 
-The bundled [Video Ad Creative skill](src/campaign_mcp/writing_skills/video-ad-creative/SKILL.md)
-loads through `load_writing_skill` for video ads. Try “Turn this static ad into
-three video concepts.” Pick a direction, review a timed storyboard, then
-compare the finished variation against the original using one campaign metric.
+Try “Turn this static ad into three video concepts.” Your assistant loads the bundled [Video Ad Creative skill](src/campaign_mcp/writing_skills/video-ad-creative/SKILL.md) through `load_writing_skill`. Choose a direction and review a timed storyboard. Once the video is ready, compare it with the original ad using one campaign metric.
 
-For a product Reel the assistant also loads [Hook + Demo](src/campaign_mcp/writing_skills/hook-and-demo/SKILL.md).
-Try “Open with my existing ad, show how to find pricing in the product, then
-close with the link.” The skill guides the assistant through a real screen
-capture, a short edit and a private preview. Recording and rendering use the
-host’s available tools or supplied footage.
+For a product Reel, try “Open with my existing ad, show how to find pricing in the product, then close with the link.” The assistant also loads [Hook + Demo](src/campaign_mcp/writing_skills/hook-and-demo/SKILL.md) to plan a real screen recording, edit it and show you a private preview. It uses the recording and rendering tools available on your system or footage you supply.
 
-Before making a video, the assistant asks what should happen and waits for
-your answer. For an existing image, tell it what should move and what should
-stay still. If you already described the action, it confirms your plan.
-It then asks for cost approval separately.
+Before generating a video, the assistant asks what should happen and waits for your answer. If you start from an image, explain what should move and what should stay still. If you've already described the action, the assistant confirms it. You'll approve the cost separately.
 
-Local Distribution Factory uses the active Telos CLI workspace automatically.
-Check it with `telos account status`. If needed, run
-`telos account login --scope inference:write` once. A browser session alone
-doesn't grant access. Each new tool call checks the active sign-in. Distribution
-Factory doesn't save a second copy of the credential. An explicit
-`CAMPAIGN_MCP_TELOS_API_KEY` takes precedence and is required for custom
-origins. Sandboxes never read your CLI sign-in.
+The local app uses your active Telos CLI workspace. Check it with `telos account status`. If needed, run `telos account login --scope inference:write` once. Signing in through a browser alone doesn't grant CLI access.
 
-The agent shows the estimated cost and asks before it makes a set. Jobs are charged
-to your Telos balance, and finished files are saved on your computer.
+Each tool call checks the current sign-in without saving a second copy of your credential. If you set `CAMPAIGN_MCP_TELOS_API_KEY`, it takes precedence. Custom origins require this key. Sandboxes never read your CLI sign-in.
 
-To add files or open the page yourself:
+The agent shows you the estimated cost before you approve a batch. Telos charges your balance and saves the finished files on your computer.
+
+To import files or open the board yourself, run the commands you need below.
 
 ```sh
 uv run campaign-mcp import-ad-image /path/to/post.png
@@ -965,254 +606,158 @@ uv run campaign-mcp import-ad-video /path/to/reel.mp4
 uv run campaign-mcp board
 ```
 
-Videos can be MP4, MOV or WebM up to 200 MiB. Images, videos and campaigns stay in
-your local Distribution Factory folder, and the page accepts only your computer's
-browser through its private link.
+You can import MP4, MOV or WebM videos up to 200 MiB. Your local Distribution Factory folder holds the media and campaigns. The private link opens only in a browser on your computer.
 
-The drawings are approximate. Distribution Factory can create ads for some
-placements; the agent tells you which ones are for you to post yourself. Approving
-an item approves the creative and never creates an ad: that still needs the
-separate approval below. The limits come from each platform's published
-specifications in `src/campaign_mcp/placements.json`, which records the page and
-the date it was checked. TikTok and YouTube do not publish their safe areas as
-numbers, so those two are estimates.
+Previews are approximate. The agent tells you which placements it can create and which ones you'll need to post yourself. Approving a preview only signs off on the creative. Creating the ad requires the separate approval below.
+
+The file `src/campaign_mcp/placements.json` lists each platform's published limits, the source page and the date it was checked. TikTok and YouTube don't publish numerical safe areas, so the previews estimate them.
 
 ## Check creative references before making ads
 
-Before drafting copy, generating images, preparing a preview, or creating any
-ad including a paused copy, the host checks for a usable `DESIGN.md` and a
-working example landing page for the advertiser. Check the brand library with
-`get_brand_design`, as well as the current project and user-provided references.
-If either is missing or unusable, ask the user for the file or page. If they
-cannot provide it, inspect the public marketing site directly unless they
-decline browsing. Ask for the URL only if missing. Continue with ads once
-both references are ready.
+Before writing copy, generating images, preparing a preview or creating an ad (even a paused copy), the agent looks for two references. It needs a usable `DESIGN.md` and a working example of the advertiser's landing page.
 
-Assume a new ad should have an accompanying landing page. If the user hasn't
-asked for one or supplied the destination, ask once whether to build it.
-Combine the offer with any question about missing references.
+The agent checks the brand library with `get_brand_design`, then looks in the project and any references you've shared. If a reference is missing or unusable, it asks you for it. If you can't supply it, the agent checks your public marketing site unless you've declined browsing. It asks for the URL only if it doesn't already have it. Work on the ad starts once both references are ready.
 
-Use `save_example_landing_page` to remember a verified example page's URL or
-absolute local path. Distribution Factory stores the reference beside the brand's
-`DESIGN.md`. The page can stay local and should only be published on request.
+By default, the agent expects a new ad to have a landing page. If you haven't requested one or given a destination, it asks once whether to build one, along with any questions about missing references.
+
+Use `save_example_landing_page` to save a verified URL or absolute local path beside the brand's `DESIGN.md`. The page can stay on your computer. Publish it only when requested.
 
 ## Prepare a shared ad preview
 
-Import the original image and any proposed variations into your local preview
-store. Pass the returned image IDs to the MCP tools.
+Import the original image and any variations into the local preview store. Pass the image IDs it returns to the MCP tools.
 
 ```sh
 uv run campaign-mcp import-ad-image /path/to/minimax-m4.png
 ```
 
-Call `prepare_ad` with a shared image, headline, description, destination URL,
-countries, and audience brief. Add a proposal for each selected ad account,
-including its format, exact audience, and the campaign or group to reuse or
-create. The host can propose different images and headlines when a platform
-needs them. Show the JSON preview and render the images with
-`ad_preview_image` before asking the advertiser to review it. The Reddit
-`reddit_ads_list_ad_groups` tool returns the targeting for existing groups.
+Call `prepare_ad` with the shared image, headline, description, destination URL, countries and audience brief. For each account, specify the format, exact audience and which campaign or group to create or reuse. You can vary images and headlines by platform.
 
-Give the plain destination URL. Each platform's ad gets its own link, tagged with
-`utm_source`, `utm_medium`, `utm_campaign` and a `utm_content` made of the hook and
-the ad, such as `discount-3f9a1c20`. Tags already on your URL are kept. To see which
-ad a signup came from, match its `utm_content` to the links in `list_ad_drafts`.
-A paused copy of an existing Reddit ad keeps that ad's link.
+Show the JSON preview and render the images with `ad_preview_image` before asking the advertiser to review them. On Reddit, `reddit_ads_list_ad_groups` shows the targeting for existing groups.
 
-Use the proposal's draft ID and revision to approve selected platforms from an
-interactive terminal. The command displays the platform proposals and asks
-for confirmation.
+Supply the plain destination URL. Each platform gets a link with `utm_source`, `utm_medium`, `utm_campaign` and a `utm_content` value that identifies the hook and ad, such as `discount-3f9a1c20`. The app preserves existing tags. A paused copy of a Reddit ad keeps its original link.
+
+To trace a signup back to an ad, match its `utm_content` to a link in `list_ad_drafts`.
+
+In an interactive terminal, enter the draft ID, revision and platforms you want to approve. The command shows each proposal and asks you to confirm.
 
 ```sh
 uv run campaign-mcp approve-ad DRAFT_ID REVISION reddit meta google linkedin
 ```
 
-`ad_preview_status` shows approvals. To edit a preview, call `prepare_ad`
-with its draft ID and expected revision. The edit clears approval for
-any platform whose executable proposal changed. Previews, imported images,
-and approvals are saved locally under the Distribution Factory configuration directory.
-For an existing Reddit post and audience, the Reddit copy tools above handle
-the paused ad creation directly. Uploading a newly prepared creative is a
-separate workflow.
+Check approvals with `ad_preview_status`. To edit a preview, call `prepare_ad` with the draft ID and expected revision. If an edit changes what the app will send to a platform, you'll need to approve that platform again. The local configuration directory holds previews, imported images and approvals.
+
+For an existing Reddit post and audience, use the Reddit copy tools above to make a paused ad. Uploading new creative is a separate step.
 
 ## Create a paused Google Responsive Display ad
 
 Connect your ad account using the [Google Ads setup](#google-ads-in-campaign-mcp)
 or the [hosted Distribution Factory](#shared-distribution-factory-in-galileo-instinct-and-claude).
 
-Prepare a Google preview with format `Responsive Display`, a proposed new
-campaign and ad group, and an average daily budget in the account currency
-(for example `CAD 10/day`). For this workflow, set the audience to
-`{"location_mode": "presence", "optimized_targeting": false}` and set the
-countries on the shared brief. Specify the business name and long headline
-as `business_name` and `long_headline`, and supply the approved asset IDs as
-`landscape_image_id` and `square_image_id` in `extra_creative`. Include both
-images in the Google variant's image list.
+Choose `Responsive Display` in the Google preview. Propose a new campaign and ad group with an average daily budget in the account currency, such as `CAD 10/day`.
 
-Call `google_ads_create_paused_ad` with the preview's draft ID and revision.
-The default is validate-only. Review and approve the exact preview, then call
-again with `validate_only=false`. Distribution Factory creates the campaign, ad group
-and ad paused in one Google Ads API request. It reads back the three statuses,
-the approved location settings and the destination. Retry with the same
-preview after a connection failure to check the existing campaign first.
+Set the audience to `{"location_mode": "presence", "optimized_targeting": false}` and list the countries in the shared brief. Supply `business_name` and `long_headline`. In `extra_creative`, enter the approved asset IDs as `landscape_image_id` and `square_image_id`. Include both images in the Google variant's image list.
+
+Call `google_ads_create_paused_ad` with the draft ID and revision. By default, this call only validates the preview. Review and approve that exact version, then call again with `validate_only=false`.
+
+One Google Ads API request creates the campaign, ad group and ad, all paused. Distribution Factory checks all three statuses, the location settings and the destination. If the connection fails, retry with the same preview so the tool can check for an existing campaign first.
 
 ## Use Ads Manager when an MCP action is unavailable
 
-Distribution Factory sends this workflow to the host when it connects. Use the tools
-available from the connected platform MCP first. When a step is unavailable
-through MCP, use the host's browser tool in the platform's official Ads Manager.
-For example, upload a Google creative with the Google Ads MCP and use Google Ads
-Manager to attach the asset to an ad. Keep the original account, creative,
-targeting, budget, and requested draft or live status. Check the current state
-before retrying a write that may have succeeded, and verify the result in the
-platform. The host needs browser access and any required user approvals.
+When you connect, Distribution Factory gives your agent instructions to try the platform's MCP tools first. If a step is missing, the agent can use its browser to open the platform's official Ads Manager. For example, it can upload a Google creative through MCP and attach it to the ad in Google Ads Manager.
+
+The agent needs browser access and any required approvals. It must keep the account, creative, targeting, budget and requested draft or live status unchanged. If a request might have succeeded, check the platform before retrying. Verify the result there afterward.
 
 ## Build a landing page from a reference site
 
-Distribution Factory automatically downloads a pinned [Impeccable skill](https://impeccable.style/docs/new-work/)
-the first time the agent builds a landing page. The first download uses the
-GitHub CLI (`gh`) and verifies the archive checksum. Later calls use the copy
-cached in the Distribution Factory profile.
+The first time you build a landing page, Distribution Factory uses the GitHub CLI (`gh`) to download a pinned version of the [Impeccable skill](https://impeccable.style/docs/new-work/). It verifies the archive checksum and saves a copy in your profile for future pages.
 
-Follow the skill and the brand's `DESIGN.md`. Ask a focused question if the
-audience, hook, offer, primary action, or destination is unclear. Match the
-ad's promise and keep copy concise.
+Use the skill and the brand's `DESIGN.md` to build a page that delivers what the ad promises. If the audience, hook, offer, main action or destination is unclear, ask a specific question before drafting. Keep the copy short.
 
-1. Hero banner with the hook, a background image, and the primary CTA.
-2. One short section with the details visitors need.
-3. Closing banner with the same focused CTA.
+1. Open with the hook, a background image and the main call to action (CTA).
+2. Give visitors the details they need in one short section.
+3. Close with a banner that repeats the same CTA.
 
-Check legibility over the hero image and test the CTA on desktop and mobile.
+Check that visitors can read the text over the image. Test the CTA on desktop and mobile.
 
-Every page also has to count its signups. The agent reuses your site's tracking and
-adds what is missing: it carries the link tags and click ID to the signup form, saves
-them with the account, and reports signups and first payments from your server through
-each platform's conversion API, with the visitor's consent. It lists any access tokens
-to add to your server settings. A site without server code you can change uses link
-tags and the platform's browser tag, which miss some signups.
+Every page needs to track signups. The agent checks what your site already tracks and fills in the gaps. It carries the link tags and click ID to the signup form and saves them with the account. With the visitor's consent, your server reports signups and first payments through each platform's conversion API.
 
-Tell the agent the brand, the landing-page goal, the destination project, and a
-reference website URL. The host uses `get_brand_design` with a stable brand
-identifier, such as `telos`. If no design exists, it inspects the reference site
-at desktop and mobile sizes and uses `save_brand_design` to store Markdown that
-records the source URL, observed design patterns and uncertainties. The library
-stores a real file at `$XDG_CONFIG_HOME/campaign-mcp/brands/BRAND/DESIGN.md`
-(default `~/.config/campaign-mcp/brands/BRAND/DESIGN.md`). Existing files are
-never overwritten by `save_brand_design`; edit a file explicitly to revise it.
+The agent lists any access tokens you'll need to add to your server settings. If you can't change the server code, it uses link tags and the platform's browser tag. This can miss some signups.
+
+Give the agent your brand, the goal of the page, the project where it belongs and a reference URL. It calls `get_brand_design` with a consistent brand identifier such as `telos`. If there's no saved design, it checks the reference site at desktop and mobile sizes. It uses `save_brand_design` to record the URL, design patterns and anything it couldn't verify.
+
+The Markdown file lives at `$XDG_CONFIG_HOME/campaign-mcp/brands/BRAND/DESIGN.md` (default `~/.config/campaign-mcp/brands/BRAND/DESIGN.md`). The `save_brand_design` tool won't overwrite an existing file. Edit the file directly to revise it.
 
 ### Add the page to an existing marketing site
 
-Use the closest existing campaign or marketing page as a technical reference.
-Read the project's instructions and follow its routing or content configuration
-for the page location and URL. Check for collisions and preserve the site's
-locale, navigation, and indexing conventions. Ask which site or URL to use if
-the workspace leaves that choice unclear.
+Start with the closest campaign or marketing page in the project. Follow the project's instructions and routing or content configuration to choose the file location and URL. Check that the URL is free and follow the site's conventions for language, navigation and indexing. If the project doesn't make the site or URL clear, ask.
 
-Compose the page from the site's shared layout, sections, design tokens, and
-CTA or form components. Use existing metadata and tracking helpers where needed.
-Run the site's checks and open the new route directly on desktop and mobile.
-Include the page location and preview URL in the review, then use the site's
-existing deployment workflow after publication is approved.
+Reuse the site's layout, sections, design tokens, buttons and forms. Use its metadata and tracking helpers where needed. Run the project checks and open the new URL directly on desktop and mobile. Share the file location and preview URL for review. Once the user approves publication, follow the site's normal deployment process.
 
-Example: “Build a landing page for our MiniMax campaign in this project. Use
-brand `telos` and https://telosplatforms.com/ as the reference.”
-
+Try “Build a landing page for our MiniMax campaign in this project. Use brand `telos` and https://telosplatforms.com/ as the reference.”
 
 ## Distribution Factory research
 
-Distribution Factory keeps your research topics and their findings in
-`~/.config/campaign-mcp/research.sqlite3` by default. Set `XDG_CONFIG_HOME`
-to use another profile directory. Use the same setting for the MCP process and
-the worker. Saving a topic and reading findings work without an account or
-provider keys.
+Tell your agent “Track inference pricing and new model releases for campaigns” to save both topics alongside the ones you already track. You can save topics and read existing findings without an account or provider keys.
 
-Tell your agent “Track inference pricing and new model releases for campaigns”
-to save both topics. Adding a topic preserves the topics already saved.
+By default, the app keeps topics and findings in `~/.config/campaign-mcp/research.sqlite3`. To use another profile directory, set `XDG_CONFIG_HOME` to the same value for the MCP process and the worker.
 
 ### Monitor a website
 
-Open **Website setup → Monitoring** or ask your agent for monitoring during
-onboarding. Select checks per website, then enable monitoring. The existing
-11 AM and 4 PM Toronto schedule picks up the next slot, including daylight
-saving changes. **Run now** queues a check without moving the next slot.
-**Pause** keeps your history. Monitoring is off until requested, independent
-of saved topics, daily discovery, HARO and ad permissions.
+Open **Website setup → Monitoring** or ask your agent during setup. Choose the checks for each website and turn monitoring on. The first report runs at the next scheduled time, either 11 AM or 4 PM Toronto time. The schedule follows daylight saving time.
+
+**Run now** queues an extra check without moving the next one. **Pause** keeps your history. Saving topics, turning on daily discovery, using HARO or granting ad permissions won't start monitoring.
 
 | Frequency | Evidence |
 | --- | --- |
-| Both reports | Research and social leads, attributable commentary, matching open HARO requests and deadlines |
+| Both reports | Research and social leads, comments with sources, open HARO requests that match your topics and their deadlines |
 | Daily | Up to six competitor pages and pricing leads, AEO/GEO, twelve rotating publisher candidates for backlinks and article inclusion, ad performance |
 | Weekly | Saved competitor ad signals, up to eight website pages for content briefs and basic HTML checks |
 
-The first report is a baseline. Later reports distinguish changes in the
-sample, fresh and carried evidence, failures and unavailable sources.
-Changes in search results or page text do not establish a price change.
-A missed or blocked link never marks an earned link lost. The competitor
-worker separately refreshes eligible saved creatives. AI inclusion uses
-observed answers only. In **Wallet**, sign in to Telos and authorize ChatGPT.
-Choose **Monitoring → Edit checks → AEO/GEO → ChatGPT Search via Telos**
-and save only after reviewing the recurring API cost. Each batch checks up
-to three due questions. Each answer stays current for seven days.
-Review pauses in **AEO/GEO → Engines** and earlier answers in **History**.
-See [pricing and setup](VISIBILITY.md#optional-chatgpt-search-through-telos).
-The local HARO check needs a running board with the user's connected feed
-and self-managed HARO enabled. It records counts only. No email scanning,
-publishing, outreach, spending or ad changes are triggered.
+The first report gives you a baseline. Later reports show what's new, what carried over, how the sample changed and which checks failed or couldn't run. A change in search results or page text alone doesn't prove a price change. A missing or blocked link doesn't mean you've lost a backlink. The competitor worker refreshes eligible saved ads separately.
 
-**Open source** runs public checks and reads saved evidence without keys.
-Leave the local board, MCP server or research worker running. An external
-scheduler can also invoke `campaign-mcp research-due` on the same profile.
-Missed slots coalesce into a single run. The app alone checks website
-reports, while standalone topic and daily discovery jobs use the research
-worker. Live ad reporting is opt-in per local platform and includes **all**
-its connected accounts, grouped by currency. It does not attribute account
-totals to a particular website.
+**ChatGPT Search**
 
-**Optional AI search** uses one signed-in local Codex or Claude Code search
-per report for selected web categories. The client must be on the worker's
-PATH, signed in to a subscription and support web search. It receives
-public website, brand, topics, competitors, date and selected categories.
-These searches use the user's plan limits. Failed sign-in or search leaves
-a coverage gap. There is no fallback to a metered API. Separate topic jobs
-can use `set_campaign_research_topic(topic, source="codex")` or
-`source="claude"`. Each selected topic is a separate search. Existing
-provider jobs keep their settings until explicitly changed. The topic
-source `providers` uses the configuration below.
+Only answers you've observed count toward AI visibility. For automated checks, sign in to Telos in **Wallet** and authorize ChatGPT. Open **Monitoring → Edit checks → AEO/GEO → ChatGPT Search via Telos**. Review the recurring API cost before saving. Each batch checks up to three questions that are due. Each answer stays current for seven days.
 
-**Hosted Telos** runs in each owner's state-enabled MCP worker. The
-`managed` source uses Telos research credentials. Choose `public` for
-saved and public evidence alone. Operators can enable the public HTTPS
-reader via `CAMPAIGN_MCP_MANAGED_PUBLIC_READS=1` and separately authorize
-[AI collectors](VISIBILITY.md). Server jobs never use someone's personal
-CLI login, inbox or request-scoped ad grants. The legacy direct Telos
-research API handles topics only. Enable hosted website reports through
-the state-enabled MCP endpoint. Choosing Telos setup on a local board
-does not move that board's reports or credentials to the server.
+Check **AEO/GEO → Engines** to see why a check paused. Open **History** for earlier answers. See [pricing and setup](VISIBILITY.md#optional-chatgpt-search-through-telos).
 
-After Website setup, use `configure_monitoring(website, enabled=True)`
-with optional `categories`, `source`, `engines`, local `platforms` and `run_now`.
-Read `monitoring_report(website, limit=8)` for settings, coverage, sources,
-actions and history. The service keeps the latest 60 reports per site and
-returns up to 30 at once. Unfiltered `list_campaign_opportunities` also
-includes the latest report summary per website in the requested period.
-Reports stay in the owner's workspace.
+**HARO**
+
+For local HARO checks, leave the board running with your feed connected and self-managed HARO enabled. The check records counts only. It won't scan your email, publish, send outreach, spend money or change ads.
+
+**Open source**
+
+You can check public pages and read saved evidence without keys. Leave the local board, MCP server or research worker running. An external scheduler can call `campaign-mcp research-due` with the same profile. If you miss several scheduled checks, the app catches up in one run. The app alone can check website reports. Standalone topic searches and daily discovery need the research worker.
+
+Turn on live ad reports separately for each local platform. Reports include **all** connected accounts on that platform, grouped by currency. They don't assign account totals to a specific website.
+
+**Optional AI search**
+
+You can use one local Codex or Claude Code search per report for the web categories you select. The client must be on the worker's PATH, signed in to a subscription and able to search the web. It receives the public website, brand, topics, competitors, date and selected categories. Each search counts toward your plan limits.
+
+If sign-in or search fails, the report shows a gap. The worker won't switch to a metered API. For standalone topic searches, use `set_campaign_research_topic(topic, source="codex")` or `source="claude"`. Each topic gets a separate search. Existing jobs keep their settings until you change them. The `providers` source uses the keys described below.
+
+**Hosted Telos**
+
+The hosted MCP worker keeps each owner's data separate in persistent storage. Choose `managed` to use Telos research credentials or `public` to use saved evidence and public sources alone. Operators can turn on the public HTTPS reader with `CAMPAIGN_MCP_MANAGED_PUBLIC_READS=1` and authorize [AI collectors](VISIBILITY.md) separately.
+
+Server jobs never use your personal CLI login, inbox or ad permissions granted for an individual request. The older direct Telos research API handles topics only. Use the MCP endpoint with persistent storage for hosted website reports. Choosing Telos in a local board leaves that board's reports and credentials on your computer.
+
+**Monitoring tools**
+
+After Website setup, call `configure_monitoring(website, enabled=True)`. You can also specify `categories`, `source`, `engines`, local `platforms` and `run_now`.
+
+Use `monitoring_report(website, limit=8)` to check settings, coverage, sources, actions and history. Each site keeps its latest 60 reports in the owner's workspace. You can retrieve up to 30 at a time. Without filters, `list_campaign_opportunities` also includes each website's latest report summary for the requested period.
 
 ### Run local searches with your own keys
 
-Use **Connectors → Open source → Other connectors** to save the two keys
-individually. The local worker reads them at request time. Alternatively,
-store `XAI_API_KEY` and `PERPLEXITY_API_KEY` in your secret manager or service
-manager and inject them as environment variables only into the trusted
-research process below. Keep the values out of chat, the repository, the
-agent's MCP configuration, and any shell that launches the coding agent.
-Grok searches X and evaluates the evidence. Perplexity searches Reddit and
-news. The search sends the topic to these providers.
+Save each key in **Connectors → Open source → Other connectors**. The local worker reads them when it makes a request. You can also use a secret or service manager to pass `XAI_API_KEY` and `PERPLEXITY_API_KEY` as environment variables only to the trusted research process below.
+
+Keep keys out of chat, the repository, the agent's MCP configuration and any shell you use to launch the coding agent. The worker sends your topic to both providers. Grok searches X and evaluates the evidence. Perplexity searches Reddit and news.
 
 #### Start the worker with hidden prompts
 
-On macOS or Linux, open a terminal yourself outside Codex or Claude Code.
-From the checkout where you ran `uv sync`, paste this block, then enter each
-key at its prompt.
+On macOS or Linux, open a terminal outside Codex or Claude Code. Go to the repository where you ran `uv sync`. Paste the block below and enter each key when prompted.
 
 ```sh
 .venv/bin/python - <<'PY'
@@ -1229,110 +774,66 @@ os.execve(worker, [worker, "research-worker"], worker_env)
 PY
 ```
 
-The prompts hide what you type, or stop if hidden input is unavailable.
-The keys stay out of command history and go only into the worker's
-environment. The agent can still read findings from the shared Campaign
-profile.
+The prompts hide your input and stop if they can't do so. Your shell history won't contain the keys. Only the worker receives them in its environment. The agent can still read findings from the shared Campaign profile.
 
-The worker runs at **11 AM and 4 PM Eastern** while the computer is awake. It
-can catch up after a missed run. Press Ctrl+C to stop it. For a one-off run,
-replace `research-worker` with `research-now` in the block, or use
-`research-now --topic "inference pricing"` for a single saved topic.
+Leave the computer awake for the **11 AM and 4 PM Eastern** runs. The worker can catch up after a missed run. Press Ctrl+C to stop it.
 
-A separate terminal limits which processes inherit the keys. If the agent
-has shell access under the same OS user, isolate the worker, its executable
-code, and its secrets from that user for a stronger boundary. To have the
-agent start searches while keeping provider keys on the server, use
-[Telos-managed research over browser OAuth](#instinct-with-telos-managed-storage).
+For a single run, replace `research-worker` with `research-now` in the block above. To search just one saved topic, use `research-now --topic "inference pricing"`.
+
+A separate terminal limits which processes inherit the keys. If your agent has shell access under the same OS user, isolate the worker, its executable code and its secrets from that user for stronger protection. To let your agent start searches while the keys stay on the server, use [Telos-managed research over browser OAuth](#instinct-with-telos-managed-storage).
 
 ### Persistent sandbox storage
 
-Set `CAMPAIGN_MCP_SANDBOX_FILE` to an absolute path on the user's persistent
-sandbox disk. Use the same path for `serve`, draft CLI commands, and research.
-Research topics and findings, brand references, drafts, and their images use
-this SQLite file. With the setting unset, Distribution Factory reads its existing profile
-files from the usual locations.
+Set `CAMPAIGN_MCP_SANDBOX_FILE` to an absolute path on your persistent sandbox disk. Use the same path for `serve`, draft commands and research. This SQLite file holds topics, findings, brand references, drafts and their images. Leave the setting unset to use the usual profile files.
 
-A sandbox scheduler can invoke `campaign-mcp research-due` with the same
-setting at 11 AM and 4 PM in `America/Toronto`. The command searches topics
-that are due and skips topics already running. A scheduler that
-runs outside the sandbox can wake it before invoking the command. Website checks can also run without provider keys. Live web searches need an enabled research source.
+Schedule `campaign-mcp research-due` with the same setting at 11 AM and 4 PM in `America/Toronto`. The command searches topics that are due and skips any already running. An external scheduler can wake the sandbox before calling it. Website checks can run without provider keys. Live web searches need an active research source.
 
 ### Instinct with Telos-managed storage
 
-Instinct and other MCP clients connect to the same Telos Distribution Factory over
-OAuth. Local and hosted Distribution Factory register tools from the same catalog.
-The hosted endpoint lists the tools available for the acting account's
-permissions and runtime capabilities. Its first Campaign
-request calls `setup_campaign`, which creates or opens the authenticated
-account's private SQLite file. Saving a research topic schedules the first
-run. The worker reads that file and runs searches at 11 AM and 4 PM in
-`America/Toronto`, independently of chat activity.
+Instinct and other MCP clients connect to Telos over OAuth. Local and hosted installations share a tool catalog. The hosted endpoint lists only the tools your account and environment can use.
 
-Ask Instinct to run research now to queue searches for every saved topic, or
-name a topic to search it on its own. The worker saves results to the same
-file and keeps the daily schedule. The saved topics include per-topic manual
-run status.
+The first Campaign request calls `setup_campaign` to create or open your private SQLite file. Saving a topic schedules the first search. The worker checks that file at 11 AM and 4 PM in `America/Toronto` and runs searches even when your chat is closed.
 
-The private worker uses a persistent Railway volume and Telos's xAI and
-Perplexity credentials. Telos supplies the account identity to the worker.
-The public client receives a status and schedule, and can read its saved
-topics and opportunities through the same gateway.
+Ask Instinct to run research now to queue every saved topic, or name just one. The worker saves results in the same file, tracks the status of each manual run and leaves the daily schedule unchanged.
+
+Telos identifies your account to the private worker. The worker uses a persistent Railway volume and Telos's xAI and Perplexity credentials. Your client can check the schedule and status and read saved topics and opportunities through the same gateway.
 
 ### Optional Telos hosting
 
-For coding agents, connect to the
-[hosted Distribution Factory over OAuth](#shared-distribution-factory-in-galileo-instinct-and-claude).
-The settings below apply to a trusted local MCP process that calls the Telos
-research API directly.
+For a coding agent, connect to the [hosted Distribution Factory over OAuth](#shared-distribution-factory-in-galileo-instinct-and-claude). Use the settings below only if a trusted local MCP process needs to call the Telos research API directly.
 
-Set `CAMPAIGN_MCP_RESEARCH_BACKEND=telos` in the MCP process environment
-to use the Telos account's topics, storage, and scheduler. The active CLI
-sign-in needs `automations:read` for reads and `automations:write` for changes.
-Alternatively set `CAMPAIGN_MCP_TELOS_API_KEY` through the process's secret store
-with those permissions. Use
-`CAMPAIGN_MCP_TELOS_URL` for a different Telos origin. Each backend keeps its
-own topics and findings.
+Set `CAMPAIGN_MCP_RESEARCH_BACKEND=telos` in the MCP process to use your Telos account's topics, storage and schedule. Your CLI sign-in needs `automations:read` to read data and `automations:write` to make changes. You can also supply `CAMPAIGN_MCP_TELOS_API_KEY` with those permissions through the process's secret store.
+
+Set `CAMPAIGN_MCP_TELOS_URL` if you use a different Telos origin. Each backend keeps its own topics and findings.
 
 ## Shared Distribution Factory in Galileo, Instinct, and Claude
 
-Connect each client to the same Telos Distribution Factory URL and authorize the
-same Telos account. Galileo uses the **Distribution Factory** connector. Instinct can
-use the remote MCP directly or run `campaign-mcp serve-instinct` with
-`CAMPAIGN_MCP_INSTINCT_MCP_URL` and the path to its token in
-`CAMPAIGN_MCP_INSTINCT_TOKEN_FILE`. For local Claude, register the Telos
-URL as an HTTP MCP connection and complete browser consent. The full
-connection grants `campaign:read`, `campaign:research`, `campaign:preview`,
-and `campaign:ads`. Earlier read-only credentials need renewed consent.
+Use the same Telos Distribution Factory URL and Telos account in each client.
 
-Find drafts with `list_ad_drafts`. Create the proposal with `prepare_ad` or
-save a Reddit copy with `reddit_ads_preview_paused_copy`. Open the returned
-`review_url` in Telos to view the creative and approve its exact revision for
-the selected platforms. Then ask any connected client to create the approved
-paused ad on Google, LinkedIn, or Reddit. Ad-provider write authorization is
-requested separately. The standalone stdio profile uses its local storage.
+- In Galileo, choose the **Distribution Factory** connector.
+- In Instinct, connect to the remote MCP directly or run `campaign-mcp serve-instinct`. Set `CAMPAIGN_MCP_INSTINCT_MCP_URL` to the endpoint and `CAMPAIGN_MCP_INSTINCT_TOKEN_FILE` to the path to your token file.
+- In local Claude, add the Telos URL as an HTTP MCP connection and approve access in your browser.
+
+The full connection grants `campaign:read`, `campaign:research`, `campaign:preview` and `campaign:ads`. If you previously granted read-only access, you'll need to approve the new permissions.
+
+Find an existing draft with `list_ad_drafts`, create a proposal with `prepare_ad` or save a Reddit copy with `reddit_ads_preview_paused_copy`. Open the returned `review_url` in Telos to check the creative and approve the exact revision for the platforms you select.
+
+You can then ask any connected client to create the approved paused ad on Google, LinkedIn or Reddit. The ad provider asks for write access separately. The standalone stdio profile still uses local storage.
 
 ### Private service
 
-Run `campaign-mcp serve-http` to serve the shared catalog at `/mcp`.
-Set `RAILWAY_VOLUME_MOUNT_PATH` to the persistent volume mount so each
-Telos user has a private Distribution Factory state file.
-Configure `PORT` (default 8000), a random `CAMPAIGN_REPORTING_SERVICE_KEY`
-of at least 32 characters, and `GOOGLE_ADS_DEVELOPER_TOKEN` if required by
-your Google Ads deployment. The Dockerfile provides the same entry point.
+Run `campaign-mcp serve-http` to serve the shared catalog at `/mcp`. The Dockerfile uses the same entry point.
 
-Deploy this interface on a private network for a trusted gateway. The gateway
-authenticates end users, verifies access, and sends the service key as a bearer
-credential. When calling a reporting tool, it supplies only that user's required
-provider grants in the `X-Campaign-Grants` header, as URL-safe base64 of a JSON
-object keyed by provider. Each value has `access_token`, `expires_at` (Unix
-seconds), and `scopes` (list of strings). The service uses these values only for
-the current request. Use HTTPS or encrypted private networking and omit the
-credential headers from request logs. The local stdio entry point continues to
-use the local profile.
+- Set `RAILWAY_VOLUME_MOUNT_PATH` to the persistent volume mount. Each Telos user gets a private file there.
+- Configure `PORT` (default 8000) and a random `CAMPAIGN_REPORTING_SERVICE_KEY` of at least 32 characters.
+- Set `GOOGLE_ADS_DEVELOPER_TOKEN` if your Google Ads deployment requires it.
+
+Run this service on a private network behind a trusted gateway. The gateway authenticates users, verifies access and sends the service key as a bearer credential.
+
+For a reporting request, send only the provider grants that user needs in `X-Campaign-Grants`. Encode a JSON object keyed by provider as URL-safe base64. Each entry contains `access_token`, `expires_at` (Unix seconds) and `scopes` (a list of strings). The service uses these values only for the current request.
+
+Use HTTPS or encrypted private networking. Keep credential headers out of request logs. The local stdio entry point continues to use your local profile.
 
 ## License
 
-Distribution Factory is released under the [MIT License](LICENSE). The creative
-board includes the Lato font under the
-[SIL Open Font License](src/campaign_mcp/board/fonts/OFL.txt).
+Distribution Factory uses the [MIT License](LICENSE). The creative board includes Lato under the [SIL Open Font License](src/campaign_mcp/board/fonts/OFL.txt).
