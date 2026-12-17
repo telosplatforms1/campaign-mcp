@@ -2,7 +2,10 @@
 
 Use Codex or Claude Code to find out what buyers ask, see which brands AI recommends and preview ads before you spend money.
 
-![A factory line moves buyer questions through research, an intent gauge, mobile and desktop ad previews, and a performance report.](docs/images/distribution-factory.jpg)
+<picture>
+  <source media="(max-width: 640px)" srcset="docs/images/feature-map-mobile.svg">
+  <img src="docs/images/feature-map.svg" alt="Distribution Factory groups campaigns and ad performance under Advertising, AI visibility and buyer intent under Research, and landing pages, backlinks and HARO under Content and PR. Website setup, connectors and the wallet are shared.">
+</picture>
 
 Distribution Factory is an open-source MCP server that runs on your computer. You can audit a website and draft a campaign without a Telos account or an ad account.
 

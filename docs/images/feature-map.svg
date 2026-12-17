@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="474" viewBox="0 0 960 474" role="img" aria-labelledby="title description">
+  <title id="title">Distribution Factory feature map</title>
+  <desc id="description">Use Codex, Claude Code or the local board to work with advertising, research and content tools. Website setup, connectors and the wallet are shared across the workspace.</desc>
+  <style>
+    text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; fill: #203833; }
+    .paper { fill: #f6f8f6; }
+    .panel { fill: white; stroke: #d6e0db; stroke-width: 1.3; }
+    .root { fill: #103b34; }
+    .name { fill: white; font-size: 24px; font-weight: 700; letter-spacing: -.45px; }
+    .access { fill: #ceefe1; font-size: 17px; }
+    .wire { stroke: #698b80; stroke-width: 2; fill: none; stroke-linejoin: round; }
+    .pin { fill: #698b80; }
+    .ads { color: #126d57; }
+    .research { color: #325aa3; }
+    .content { color: #994914; }
+    .setup { color: #536762; }
+    .heading { fill: currentColor; font-size: 21px; font-weight: 700; letter-spacing: -.25px; }
+    .item { font-size: 18px; }
+    .tools { font-size: 18px; font-weight: 500; }
+    .branch { stroke: currentColor; stroke-opacity: .48; stroke-width: 1.6; fill: none; }
+    .icon { stroke: currentColor; fill: none; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+    @media (prefers-color-scheme: dark) {
+      text { fill: #e0ebe8; }
+      .paper { fill: #101a1d; }
+      .panel { fill: #192628; stroke: #344746; }
+      .root { fill: #175646; }
+      .wire { stroke: #7ba99c; }
+      .pin { fill: #7ba99c; }
+      .ads { color: #80deba; }
+      .research { color: #9dc1ff; }
+      .content { color: #ffba86; }
+      .setup { color: #c4dcd6; }
+    }
+  </style>
+  <rect class="paper" x="0" y="0" width="960" height="474" rx="18"/>
+  <path class="wire" d="M480 91V152 M174 152V131Q174 119 186 119H774Q786 119 786 131V152"/>
+  <rect class="root" x="295" y="19" width="370" height="78" rx="13"/>
+  <text x="480" y="52" class="name" text-anchor="middle">Distribution Factory</text>
+  <text x="480" y="78" class="access" text-anchor="middle">Codex  ·  Claude Code  ·  Local board</text>
+  <g class="ads" id="ads">
+  <rect class="panel" x="30" y="147" width="288" height="242" rx="13"/>
+  <circle class="pin" cx="174" cy="147" r="3.4"/>
+  <g class="ads" transform="translate(51 167)">
+  <path class="icon" d="M3 9h5l12-5v16L8 15H3Z M8 9v6l2 6H6l-2-6 M23 10v4"/>
+  <text x="35" y="19" class="heading">Advertising</text>
+  </g>
+  <path class="branch" d="M63 202V352q0 7 7 7h11M63 219h18M63 254h18M63 289h18M63 324h18"/>
+  <text x="92" y="225" class="item">Campaign planning</text>
+  <text x="92" y="260" class="item">Ad drafts &amp; previews</text>
+  <text x="92" y="295" class="item">Keyword Planner</text>
+  <text x="92" y="330" class="item">Creative approvals</text>
+  <text x="92" y="365" class="item">Ad performance</text>
+  </g>
+  <g class="research" id="research">
+  <rect class="panel" x="336" y="147" width="288" height="242" rx="13"/>
+  <circle class="pin" cx="480" cy="147" r="3.4"/>
+  <g class="research" transform="translate(357 167)">
+  <path class="icon" d="M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0ZM16 16l6 6M7 12l3-3 2 2 2-3"/>
+  <text x="35" y="19" class="heading">Research</text>
+  </g>
+  <path class="branch" d="M369 202V352q0 7 7 7h11M369 219h18M369 254h18M369 289h18M369 324h18"/>
+  <text x="398" y="225" class="item">AI visibility (AEO/GEO)</text>
+  <text x="398" y="260" class="item">Buyer intent scoring</text>
+  <text x="398" y="295" class="item">Competitor research</text>
+  <text x="398" y="330" class="item">Research signals</text>
+  <text x="398" y="365" class="item">Scheduled monitoring</text>
+  </g>
+  <g class="content" id="content">
+  <rect class="panel" x="642" y="147" width="288" height="242" rx="13"/>
+  <circle class="pin" cx="786" cy="147" r="3.4"/>
+  <g class="content" transform="translate(663 167)">
+  <path class="icon" d="M5 2h10l5 5v15H5Z M14 2v6h6 M9 12h7 M9 16h5"/>
+  <text x="35" y="19" class="heading">Content &amp; PR</text>
+  </g>
+  <path class="branch" d="M675 202V352q0 7 7 7h11M675 219h18M675 254h18M675 289h18M675 324h18"/>
+  <text x="704" y="225" class="item">Content briefs</text>
+  <text x="704" y="260" class="item">Landing pages</text>
+  <text x="704" y="295" class="item">Backlinks</text>
+  <text x="704" y="330" class="item">Article inclusion</text>
+  <text x="704" y="365" class="item">HARO inbox</text>
+  </g>
+  <rect class="panel" x="30" y="407" width="900" height="48" rx="10"/>
+  <g class="setup" transform="translate(51 419)">
+  <path class="icon" d="M3 6h4m4 0h10M3 18h10m4 0h4M3 12h11m4 0h3M7 6a2 2 0 1 0 4 0 2 2 0 1 0-4 0M14 12a2 2 0 1 0 4 0 2 2 0 1 0-4 0M13 18a2 2 0 1 0 4 0 2 2 0 1 0-4 0"/>
+  <text x="35" y="19" class="heading">Shared tools</text>
+  </g>
+  <g class="setup">
+  <path class="branch" d="M273 420v22M524 420v22M745 420v22"/>
+  </g>
+  <text x="397" y="437" class="tools" text-anchor="middle">Website setup</text>
+  <text x="634" y="437" class="tools" text-anchor="middle">Connectors</text>
+  <text x="838" y="437" class="tools" text-anchor="middle">Wallet</text>
+</svg>
