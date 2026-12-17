@@ -8,7 +8,7 @@ import httpx
 import pytest
 
 from campaign_mcp import autopilot as ap
-from campaign_mcp import autopilot_google as google
+from campaign_mcp import google_search as google
 from campaign_mcp import board_server, cli, distribution, subscription
 from campaign_mcp import local_research as jobs
 from campaign_mcp.storage import use_campaign_file
@@ -95,7 +95,7 @@ def test_off_and_mcp_isolation(tmp_path):
     assert ap.start_autopilot("unconfigured.org")["next"].startswith("Run get_started")
     assert "autopilot" in [p.name for p in asyncio.run(cli.server.list_prompts())]
     tools = {t.name for t in asyncio.run(cli.server.list_tools())}
-    assert {"start_autopilot", "save_autopilot_draft", "autopilot_brief", "autopilot_status"} <= tools
+    assert {"start_autopilot", "save_autopilot_draft", "autopilot_brief", "autopilot_status", "prepare_campaign_ad"} <= tools
     assert "board_action" not in tools and "launch" not in tools
     with use_campaign_file(tmp_path / "hosted"), pytest.raises(ValueError):
         status()
@@ -601,7 +601,7 @@ def test_search_preview_ignores_legacy_images_and_rejects_media():
     ("openai", ["chatgpt_card"], ["headline", "description"]),
     ("tiktok", ["tiktok_video"], ["primary_text"]),
 ])
-def test_manual_handoff_uses_placement_fields(platform, placements, fields):
+def test_campaign_uses_placement_fields(platform, placements, fields):
     configure(channels=[platform])
     card = draft(platform=platform)
     detail = ap.campaign_detail(card["id"])
@@ -629,3 +629,201 @@ def test_video_preview_uses_video_only(tmp_path):
     assert detail["board"]["items"][0]["media_ids"] == [media_id]
     act("edit_video", campaign_id=card["id"], video_id=None)
     assert not ap.campaign_detail(card["id"])["media"]
+
+
+@pytest.mark.parametrize("platform", ["linkedin", "openai"])
+def test_create_from_shared_ad_draft(monkeypatch, tmp_path, platform):
+    from tests_support import PNG
+    from campaign_mcp import boards, drafts, linkedin_ads, openai_ads
+
+    configure(channels=[platform])
+    card = draft(platform=platform)
+    cid = card["id"]
+    inputs = {"account_id": "123", "group_id": "456"}
+    with pytest.raises(ValueError, match="image"):
+        act("prepare", campaign_id=cid, inputs=inputs)
+    path = tmp_path / "image.png"
+    path.write_bytes(PNG)
+    image = boards.import_media(path)["media_id"]
+    act("edit_image", campaign_id=cid, image_id=image)
+    if platform == "linkedin":
+        with pytest.raises(ValueError, match="existing group"):
+            act("prepare", campaign_id=cid, inputs={"account_id": "123"})
+    ref = act("prepare", campaign_id=cid, inputs=inputs)
+    saved = drafts.get_preview(ref["draft_id"])
+    assert not saved["approved_platforms"]
+    ad = saved["preview"]["platforms"][platform]
+    assert json.loads(ap.campaign_detail(cid)["workflow"]["proposal"]) == ad
+    assert ad["image_ids"] == [image] and ad["destination_url"] == card["url"]
+    assert ad["placement"]["budget"] == "CAD 7.14/day" and ad["delivery_state"] == "paused"
+    assert ad["headline"] == card["headlines"][0] and ad["description"] == card["descriptions"][0]
+    calls = []
+
+    def create(draft_id, revision, **options):
+        assert status()["campaigns"][0]["status"] == "submitting"
+        assert drafts.variant_at(drafts.get_preview(draft_id), revision, platform, approved=True) == ad
+        assert options == ({"submit_for_review": True} if platform == "linkedin" else {})
+        calls.append(revision)
+        return {"campaign_id": "test"}
+
+    monkeypatch.setattr(linkedin_ads if platform == "linkedin" else openai_ads, "create_paused_ad", create)
+    act("approve_copy", campaign_id=cid)
+    assert not calls and not drafts.get_preview(ref["draft_id"])["approved_platforms"]
+    with pytest.raises(ValueError, match="exact"):
+        act("submit", campaign_id=cid, revision="old")
+    assert act("submit", campaign_id=cid, revision=ref["revision"])["status"] == "created_paused"
+    assert status()["campaigns"][0]["provider_ids"] == {"campaign_id": "test"}
+    with pytest.raises(ValueError, match="pending"):
+        act("submit", campaign_id=cid, revision=ref["revision"])
+    assert calls == [ref["revision"]] and status()["budget"]["committed"] == "0"
+
+
+def test_reddit_uses_the_original_verified_copy(monkeypatch):
+    from contextlib import nullcontext
+    from campaign_mcp import reddit
+
+    configure(channels=["reddit"])
+    cid = draft(platform="reddit")["id"]
+    monkeypatch.setattr(reddit.oauth, "load_grant", lambda provider, *_: object() if provider == "reddit" else None)
+    monkeypatch.setattr(reddit, "_ads_client", lambda _: nullcontext(None))
+    monkeypatch.setattr(reddit, "_copy_preview", lambda _, account, source, name: {
+        "ad_account_id": account, "source_ad_id": source, "revision": "original",
+        "create": {"name": name, "post_id": "old-post", "configured_status": "PAUSED"}})
+    calls = []
+    monkeypatch.setattr(reddit, "create_paused_copy", lambda *args: calls.append(args) or {"id": "paused"})
+    inputs = {"account_id": "123", "source_ad_id": "456"}
+    ref = act("prepare", campaign_id=cid, inputs=inputs)
+    assert "old-post" in ap.campaign_detail(cid)["workflow"]["proposal"]
+    assert act("submit", campaign_id=cid, revision=ref["revision"])["status"] == "created_paused"
+    assert calls == [("123", "456", DRAFT["headlines"][0], "original")]
+
+
+@pytest.mark.parametrize("platform", ["meta", "tiktok", "x"])
+def test_shared_provider_action_is_exact_and_one_use(monkeypatch, platform):
+    from contextlib import asynccontextmanager
+    from types import SimpleNamespace
+    from test_ads_mcp import FakeSession
+    from campaign_mcp import ads_mcp, drafts
+
+    session = FakeSession()
+
+    @asynccontextmanager
+    async def connect(_):
+        yield session
+
+    provider = ads_mcp.PLATFORMS[platform]
+    monkeypatch.setattr(provider, "_grant", lambda: SimpleNamespace(allow_write=True))
+    monkeypatch.setattr(provider, "_session", connect)
+    configure(channels=[platform])
+    cid = draft(platform=platform)["id"]
+    args = {"status": "PAUSED", "account": 10000000000000001}
+    with pytest.raises(ValueError, match="read-only"):
+        provider.prepare_action("list_campaigns", {})
+    saved = provider.prepare_action("create_campaign", args)
+    inputs = {"draft_id": saved["draft_id"], "revision": saved["revision"]}
+    assert drafts.list_ad_drafts()["drafts"][0]["pending_action"] == "create_campaign"
+    ref = act("prepare", campaign_id=cid, inputs=inputs)
+    assert ref["draft_id"] == saved["draft_id"] and len(drafts.list_ad_drafts()["drafts"]) == 1
+    assert json.loads(ap.campaign_detail(cid)["workflow"]["proposal"]) == {"tool": "create_campaign", "arguments": args}
+    ap.run_due()
+    act("approve_copy", campaign_id=cid)
+    with pytest.raises(ValueError, match="exact"):
+        act("submit", campaign_id=cid, revision=ref["revision"])
+    with pytest.raises(ValueError, match="Confirm"):
+        ap.board_action(SITE, status()["version"], "submit_action", campaign_id=cid, revision=ref["revision"])
+    assert not session.calls
+    assert act("submit_action", campaign_id=cid, revision=ref["revision"])["status"] == "submitted"
+    assert session.calls == [("create_campaign", args)]
+    assert "pending_action" not in drafts.list_ad_drafts()["drafts"][0]
+    with pytest.raises(ValueError, match="fresh"):
+        drafts.approve_ad(**inputs, platforms=[platform], require_pending=True)
+    assert not drafts.get_preview(ref["draft_id"])["approved_platforms"]
+    with pytest.raises(ValueError, match="pending"):
+        act("submit_action", campaign_id=cid, revision=ref["revision"])
+
+
+def test_prepared_action_loses_authority_on_edit_and_failure(monkeypatch):
+    from campaign_mcp import ads_mcp, drafts
+
+    provider = ads_mcp.PLATFORMS["meta"]
+    configure(channels=["meta"])
+    cid = draft(platform="meta")["id"]
+
+    def stage():
+        saved = drafts.save_proposal("meta", {"tool": "test", "arguments": {}})
+        return ap.prepare_campaign_ad(SITE, cid, status()["version"], draft_id=saved["draft_id"],
+                                      revision=saved["revision"])
+
+    old = stage()
+    act("edit_landing", campaign_id=cid, landing=dict(page_title="New", page_body="Details", cta="Start"))
+    assert "delivery" not in ap.campaign_detail(cid)["campaign"]
+    with pytest.raises(ValueError, match="exact"):
+        act("submit_action", campaign_id=cid, revision=old["revision"])
+    ref = stage()
+    with drafts._database() as db:
+        db.execute("UPDATE drafts SET revision='different' WHERE id=?", (ref["draft_id"],))
+    assert ap.campaign_detail(cid)["workflow"]["stale"]
+    with pytest.raises(ValueError, match="changed"):
+        act("submit_action", campaign_id=cid, revision=ref["revision"])
+    ref = stage()
+    monkeypatch.setenv("CAMPAIGN_MCP_REPORTING_ONLY", "1")
+    with pytest.raises(ValueError, match="reporting-only"):
+        act("submit_action", campaign_id=cid, revision=ref["revision"])
+    monkeypatch.delenv("CAMPAIGN_MCP_REPORTING_ONLY")
+
+    def uncertain(draft_id, revision):
+        drafts.use_approval(draft_id, revision, "meta")
+        raise TimeoutError()
+
+    monkeypatch.setattr(provider, "run_approved_action", uncertain)
+    assert act("submit_action", campaign_id=cid, revision=ref["revision"])["status"] == "check_submission"
+    with pytest.raises(ValueError, match="pending"):
+        act("submit_action", campaign_id=cid, revision=ref["revision"])
+    assert not drafts.get_preview(ref["draft_id"])["approved_platforms"]
+    act("checked", campaign_id=cid)
+    assert status()["campaigns"][0]["status"] == "checked"
+    with pytest.raises(ValueError, match="pending"):
+        act("submit_action", campaign_id=cid, revision=ref["revision"])
+
+
+def test_search_reservation_uses_shared_drafts_even_in_one_database(monkeypatch, tmp_path):
+    from campaign_mcp import ad_creation, drafts
+
+    monkeypatch.setenv("CAMPAIGN_MCP_SANDBOX_FILE", str(tmp_path / "all.sqlite3"))
+    distribution.distribution_setup(SITE, "Example", ["Testing"], ["Other"])
+    calls = mock_launch(monkeypatch)
+    configure()
+    cid = draft()["id"]
+    act("validate", campaign_id=cid)
+    assert not drafts.list_ad_drafts()["drafts"]
+    assert act("launch", campaign_id=cid)["status"] == "active"
+    ref = status()["campaigns"][0]["delivery"]
+    saved = drafts.get_preview(ref["draft_id"])
+    assert not saved["approved_platforms"]
+    assert calls == [saved["preview"]["platforms"]["google"]["operations"]]
+    drafts.approve_ad(**ref, platforms=["google"])
+    with pytest.raises(ValueError, match="launch controls"):
+        ad_creation.create_approved_ad(**ref, provider="google")
+
+
+def test_advisory_and_cross_platform_drafts_cannot_submit():
+    from campaign_mcp import drafts
+    from campaign_mcp.shared_auth import PROVIDERS
+
+    configure(channels=["x"], mode="advisory")
+    assert set(status()["channels"]) == set(PROVIDERS)
+    cid = draft(platform="x")["id"]
+    action = {"tool": "create_campaign", "arguments": {"status": "PAUSED"}}
+    other = ap.workflows.reference(drafts.save_proposal("meta", action))
+    with pytest.raises(ValueError, match="platform"):
+        act("prepare", campaign_id=cid, inputs=other)
+    ref = ap.workflows.reference(drafts.save_proposal("x", action))
+    act("prepare", campaign_id=cid, inputs=ref)
+    with pytest.raises(ValueError, match="Advisory"):
+        act("submit_action", campaign_id=cid, revision=ref["revision"])
+    assert not drafts.get_preview(ref["draft_id"])["approved_platforms"]
+    configure(channels=["x"])
+    assert "delivery" not in ap.campaign_detail(cid)["campaign"]
+    drafts.approve_ad(**ref, platforms=["x"])
+    with pytest.raises(ValueError, match="fresh"):
+        act("prepare", campaign_id=cid, inputs=ref)

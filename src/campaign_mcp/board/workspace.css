@@ -144,3 +144,14 @@
   .ap-panel dd { font-size: 19px; }
   .ap-panel dl { grid-template-columns: repeat(auto-fit, minmax(125px, 1fr)); }
 }
+
+.provider-review {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 45vh;
+  overflow: auto;
+  font-size: .85rem;
+  padding: 1rem;
+  background: #f7f6ef;
+  border-radius: .5rem;
+}

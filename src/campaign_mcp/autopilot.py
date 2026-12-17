@@ -14,8 +14,10 @@ from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, StrictBool, model_validator
 
-from . import backlinks, discovery, drafts, monitoring, subscription, visibility
+from . import ad_creation, backlinks, discovery, drafts, monitoring, subscription, visibility
+from . import campaign_workflows as workflows
 from . import local_research as jobs
+from .shared_auth import Provider as Platform
 from .discovery_history import digest, serialize
 from .storage import managed_file
 from .sweep_checks import Checks
@@ -23,7 +25,7 @@ from .sweep_checks import Checks
 LOG = logging.getLogger(__name__)
 Money = Annotated[Decimal, Field(ge=0, max_digits=12, decimal_places=2, allow_inf_nan=False)]
 Text = Annotated[str, Field(min_length=1, max_length=500)]
-Platform = Literal["google", "linkedin", "reddit", "openai", "meta", "x", "tiktok"]
+REVIEW = {"review", "ready", "approved"}
 HELD = {"launching", "uncertain", "active", "pausing", "paused", "resuming", "ended"}
 
 
@@ -223,14 +225,11 @@ def autopilot_status(website: str) -> dict:
     due = state.pop("due")
     state["next_run_at"] = jobs._iso(due) if due is not None else None
     state["worker"] = monitoring.worker_status()
+    state["channels"] = {key: flow.name for key, flow in workflows.WORKFLOWS.items()}
     if state["settings"]:
         state["budget"] = _budget(state)
     state["history"] = state["history"][:35]
     return state
-
-
-CHANNEL_NAMES = {"google": "Google Search", "linkedin": "LinkedIn", "reddit": "Reddit",
-                 "openai": "ChatGPT Ads", "meta": "Meta", "x": "X", "tiktok": "TikTok"}
 
 
 def _campaigns():
@@ -246,65 +245,13 @@ def _campaigns():
                 yield state, card
 
 
-def _name(card):
-    return card.get("name") or card["headlines"][0]
-
-
-# Use the same placement keys, text fields and media rules as the creative board.
-PLACEMENTS = {
-    "google": ("google_search",), "linkedin": ("linkedin_post",), "reddit": ("reddit_post",),
-    "openai": ("chatgpt_card",), "meta": ("facebook_post", "instagram_post"),
-    "x": ("x_post",), "tiktok": ("tiktok_video",),
-}
-
-
-def _media_type(platform):
-    from . import boards
-
-    return boards._placements()[PLACEMENTS[platform][0]]["media"]["type"]
-
-
-def _preview_media(card):
-    kind = _media_type(card["platform"])
-    media_id = card.get(kind + "_id") if kind != "none" else None
-    return [{"id": media_id, "type": kind}] if media_id else []
-
-
-def _preview_board(site, card):
-    from . import autopilot_google, boards
-
-    media = _preview_media(card)
-    url = card.get("url", "")
-    if card["platform"] == "google":
-        ad = autopilot_google.search_ad(card)
-        text = {k: [asset["text"] for asset in assets] for k, assets in ad["responsiveSearchAd"].items()}
-        url = next(iter(ad["finalUrls"]), "")
-    else:
-        # The first option is the proposed handoff. Other suggestions are alternatives,
-        # not extra copy or an ad button inferred from the landing page.
-        text = {"headline": card["headlines"][0], "primary_text": card["descriptions"][0],
-                "description": card["descriptions"][0]}
-    items = []
-    for key in PLACEMENTS[card["platform"]]:
-        spec = boards._placements()[key]
-        items.append(dict(id=key, placement=key, media_ids=[m["id"] for m in media],
-                          text={k: v for k, v in text.items() if k in spec["text"]}, status=card["status"]))
-    brand = card.get("brand")
-    if not brand:
-        try:
-            brand = _profile(site)[0]["brand"]
-        except ValueError:
-            brand = site
-    return dict(name=_name(card), brand=brand, destination_url=url, items=items)
-
-
 def campaign_rows():
     for state, card in _campaigns():
         status = card["status"]
-        yield dict(board_id=card["id"], name=_name(card), kind="proposal", status=status,
+        yield dict(board_id=card["id"], name=workflows.name(card), kind="proposal", status=status,
                    brand=state["site"], competitor_of="", items=1, ran=0, hooks=[],
-                   media=_preview_media(card),
-                   platforms=[CHANNEL_NAMES[card["platform"]]], proposed=int(status in ("review", "ready")),
+                   media=workflows.media(card),
+                   platforms=[workflows.WORKFLOWS[card["platform"]].name], proposed=int(status in ("review", "ready")),
                    approved=int(status == "approved"), changes_requested=int(status == "changes"),
                    updated_at=card.get("updated_at", card["created"]))
 
@@ -320,15 +267,30 @@ def campaign_detail(campaign_id, *, rename=None):
                 if (state["expires"] or 0) > _clock():
                     raise drafts.DraftError("Try renaming after the current review finishes.")
                 card = _find(state, campaign_id)
+                if card["status"] in REVIEW:
+                    card.pop("delivery", None)
                 card.update(name=rename, updated_at=jobs._iso(_clock()))
                 _save(db, state)
         # Older reviews could attach unrelated artwork to Search and video drafts.
         card = dict(card)
         for kind in ("image", "video"):
-            if _media_type(card["platform"]) != kind:
+            if workflows.WORKFLOWS[card["platform"]].media != kind:
                 card.pop(kind + "_id", None)
-        return dict(board_id=campaign_id, kind="proposal", board=_preview_board(site, card),
-                    media={m["id"]: {"type": m["type"]} for m in _preview_media(card)},
+        brand = card.get("brand")
+        if not brand:
+            try:
+                brand = _profile(site)[0]["brand"]
+            except ValueError:
+                brand = site
+        workflow = workflows.describe(card["platform"])
+        if card.get("delivery") and card["status"] in REVIEW:
+            try:
+                # Preserve exact numeric account IDs and arguments beyond JavaScript's safe integer range.
+                workflow["proposal"] = json.dumps(workflows.reviewed(card), indent=2, allow_nan=False)
+            except drafts.DraftError:
+                workflow["stale"] = True
+        return dict(board_id=campaign_id, kind="proposal", board=workflows.preview(card, brand), workflow=workflow,
+                    media={m["id"]: {"type": m["type"]} for m in workflows.media(card)},
                     site=site, campaign=card, version=state["version"], enabled=state["enabled"],
                     settings=state["settings"], history=[e for e in state["history"] if e["campaign"] == campaign_id])
     raise drafts.DraftError("Campaign not found.")
@@ -357,7 +319,8 @@ def start_autopilot(website: str = "") -> dict:
         next="Give the private link to the user. They choose limits, permissions and opt in there. "
         "Use autopilot_brief for research and placement instructions. Attach only media used by that "
         "placement when calling save_autopilot_draft. Google Search is text only. Share the detail link "
-        "from open_creative_board with the draft id. Build the matching page with get_brand_design and the landing page "
+        "from open_creative_board with the draft id. For other channels use prepare_campaign_ad with "
+        "verified account inputs after copy review. Build the matching page with get_brand_design and the landing page "
         "workflow. Test the CTA, signup, purchase and attribution. Publishing needs separate approval. "
         "Never approve in the user's place, bypass the board, duplicate a launch or change spend via chat.",
     )
@@ -449,9 +412,11 @@ def autopilot_brief(website: str) -> dict:
         recent_decisions=state["history"][:5],
         copy_instructions=COPY_INSTRUCTIONS,
         creative_instructions="Google Search uses all supplied headlines and descriptions with no media. "
-        "Use video_id for TikTok and image_id for image placements only. For manual handoff use "
-        "the reviewed board.items text and media_ids from get_creative_board. Keep the landing CTA separate.",
-        placements={key: PLACEMENTS[key] for key in state["settings"]["channels"]},
+        "Use video_id for TikTok and image_id for image placements only. For provider drafts use "
+        "the reviewed board.items text and media_ids from get_creative_board. Keep the landing CTA separate. "
+        "Use prepare_campaign_ad to stage a provider draft for private review. For Meta, X and TikTok, "
+        "first save one exact action with the platform's prepare_<platform>_ads_action tool. Never execute or approve it.",
+        placements={key: workflows.WORKFLOWS[key].placements for key in state["settings"]["channels"]},
     )
 
 
@@ -516,7 +481,7 @@ def _insert(state, proposal, brief, automatic=False, winner=None):
         profile=brief["profile_version"],
         settings=digest(state["settings"]),
     )
-    if winner and (media := _preview_media(winner)):
+    if winner and (media := workflows.media(winner)):
         card[media[0]["type"] + "_id"] = media[0]["id"]
     if cfg.destination:
         card["url"] = drafts._tagged(
@@ -563,7 +528,7 @@ def save_autopilot_draft(website: str, version: int, proposal: Proposal, image_i
     """Save a private ad and page. Use no media for Search, video for TikTok, images for feed and chat ads."""
     site = _site(website)
     brief = autopilot_brief(site)
-    kind = _media_type(proposal.platform)
+    kind = workflows.WORKFLOWS[proposal.platform].media
     for supplied, media_id in (("image", image_id), ("video", video_id)):
         if media_id is not None:
             if supplied != kind:
@@ -611,7 +576,8 @@ def _configure(state, settings):
     state["settings"] = cfg.model_dump(mode="json")
     state.update(enabled=True, due=_clock(), next_plan=0, lease=None, expires=None)
     for card in state["campaigns"]:
-        if card["status"] in ("review", "ready", "approved") and card["settings"] != digest(state["settings"]):
+        if card["status"] in REVIEW and card["settings"] != digest(state["settings"]):
+            card.pop("delivery", None)
             # Users often finish their landing page after drafting. Rebind the URL but
             # invalidate all launch authority, even when automatic launches are enabled.
             if (
@@ -636,19 +602,36 @@ def _configure(state, settings):
     )
 
 
-def _prepare(state, card, profile):
-    cfg = Settings.model_validate(state["settings"])
-    if not state["enabled"] or cfg.mode == "advisory" or card["status"] not in ("review", "ready", "approved"):
-        raise ValueError("This proposal cannot launch.")
-    if any(
-        c["status"] in ("uncertain", "launching", "resuming", "pausing") or c.get("blocked")
-        for c in state["campaigns"]
-    ):
-        raise ValueError("Resolve pending or unverified campaigns first.")
+def _blocked(state):
+    return any(c["status"] in ("uncertain", "launching", "resuming", "pausing", "submitting")
+               or c.get("blocked") for c in state["campaigns"])
+
+
+def _reviewable(state, card, profile):
+    if card["status"] not in REVIEW or not state["enabled"]:
+        raise ValueError("Choose a pending proposal with scheduling enabled.")
     if card["profile"] != profile or card["settings"] != digest(state["settings"]):
         raise ValueError("Website or settings changed. Create a new proposal.")
+
+
+def _check_delivery(state, card, profile):
+    _reviewable(state, card, profile)
+    if state["settings"]["mode"] == "advisory":
+        raise ValueError("Advisory mode cannot create ads.")
+    if _blocked(state) or any(c["platform"] == card["platform"] and c["status"] == "check_submission"
+                              for c in state["campaigns"]):
+        raise ValueError("Resolve pending or unverified campaigns first.")
+    budget = _budget(state)
+    room = budget["proven_available" if card["bucket"] == "proven" else "available"]
+    if not 0 < Decimal(card["amount"]) <= Decimal(room):
+        raise ValueError("Insufficient campaign, daily or monthly budget.")
+
+
+def _prepare(state, card, profile):
+    _check_delivery(state, card, profile)
+    cfg = Settings.model_validate(state["settings"])
     if not (
-        card["platform"] == "google"
+        workflows.WORKFLOWS[card["platform"]].kind == "search"
         and cfg.account
         and cfg.country
         and cfg.purchase_action
@@ -663,10 +646,6 @@ def _prepare(state, card, profile):
     end = today + timedelta(days=6)
     if end.month != today.month:
         raise ValueError("Wait for a full seven-day window in one budget month.")
-    budget = _budget(state)
-    room = budget["proven_available" if card["bucket"] == "proven" else "available"]
-    if not 0 < Decimal(card["amount"]) <= Decimal(room):
-        raise ValueError("Insufficient campaign, daily or monthly budget.")
     card.update(
         start=str(today),
         end=str(end),
@@ -679,7 +658,6 @@ def _prepare(state, card, profile):
 
 def _execute(site, cid, action, version, *, lease=None):
     """Persist the full reservation before network I/O. Uncertain outcomes only allow reconciliation."""
-    from . import autopilot_google as provider
 
     def verify(state):
         if lease:
@@ -688,7 +666,6 @@ def _execute(site, cid, action, version, *, lease=None):
         else:
             _check(state, version)
 
-    payload = None
     if action in ("launch", "validate"):
         _, profile = _profile(site)
         with _store() as db:
@@ -703,13 +680,15 @@ def _execute(site, cid, action, version, *, lease=None):
             if history["action"] != "scale_limited" or history["decision_id"] != card["decision_id"]:
                 raise ValueError("The evidence changed. Review the new discovery report.")
         try:
-            payload = provider.validate(card)
+            payload = workflows.live_provider(card["platform"]).validate(card)
         except Exception as exc:
             raise ValueError(
                 "Launch blocked. Check page, recent purchase event, Google access and campaign validation."
             ) from exc
         if action == "validate":
             return {"message": "Page, recent purchase action and Google validation passed. Nothing launched."}
+        # Drafts and the scheduler can share a SQLite file. Never nest their write locks.
+        delivery = workflows.stage_search(card, payload)
     pending, final = {
         "launch": ("launching", "active"),
         "pause": ("pausing", "paused"),
@@ -724,6 +703,7 @@ def _execute(site, cid, action, version, *, lease=None):
             _prepare(state, current, profile)
             if current != card:
                 raise ValueError("The launch details changed. Review again.")
+            current["delivery"] = delivery
         elif action == "resume":
             _, profile = visibility._profile(db, site)
             if (
@@ -744,9 +724,9 @@ def _execute(site, cid, action, version, *, lease=None):
     resource = None
     try:
         if action == "launch":
-            resource = provider.launch(current, payload)
+            resource = workflows.execute(current)
         else:
-            provider.change(current, action == "resume")
+            workflows.live_provider(current["platform"]).change(current, action == "resume")
         result, reason = final, "Verified with Google Ads."
     except Exception:  # noqa: BLE001 - an ambiguous external write must never be replayed
         result, reason = "uncertain", "Check Google Ads. Funds remain reserved. No automatic retry."
@@ -762,8 +742,77 @@ def _execute(site, cid, action, version, *, lease=None):
     return {"status": result, "message": reason}
 
 
+@contextmanager
+def _review_transaction(site, cid, version, check):
+    """Recheck the site version and permission on both sides of slow provider reads."""
+    with _store() as db:
+        state = _load(db, site)
+        _check(state, version)
+        card = _find(state, cid)
+        check(state, card, visibility._profile(db, site)[1])
+        yield db, state, card
+
+
+def prepare_campaign_ad(
+    website: str, campaign_id: str, version: int, account_id: str = "", group_id: str = "",
+    source_ad_id: str = "", draft_id: str = "", revision: str = "",
+) -> dict:
+    """Stage a provider draft on the existing campaign for the advertiser's separate review.
+
+    Use the current autopilot_status version. LinkedIn needs account and campaign group IDs,
+    ChatGPT Ads an account ID, and Reddit account and source ad IDs for a paused copy.
+    For Meta, TikTok or X use the draft_id and revision from the existing prepare_<platform>_ads_action
+    tool. Attach only an unapproved action prepared for this campaign.
+    Never include credentials. This cannot approve, submit or start an ad. Return the campaign link.
+    """
+    site = _site(website)
+    with _review_transaction(site, campaign_id, version, _reviewable) as (_, state, card):
+        settings = state["settings"]
+    # Provider discovery and draft storage can block and may use the same SQLite file.
+    ad_creation.require_local_account()
+    ref = workflows.prepare(card, settings, account_id=account_id, group_id=group_id,
+                            source_ad_id=source_ad_id, draft_id=draft_id, revision=revision)
+    with _review_transaction(site, campaign_id, version, _reviewable) as (db, state, card):
+        card.update(delivery=ref, status="review")
+        _log(state, "prepared", "Provider draft ready for review.", card)
+        _save(db, state)
+    return {**ref, "campaign_id": campaign_id, "message": "Draft prepared. Review the exact details before submitting."}
+
+
+def _submit(site, cid, version, revision, action):
+    """Private board only. No worker lease or copy approval can enter this path."""
+    with _review_transaction(site, cid, version, _check_delivery) as (db, state, card):
+        flow = workflows.WORKFLOWS[card["platform"]]
+        required = "submit_action" if flow.kind == "action" else "submit"
+        if flow.kind == "search" or action != required or not revision or revision != card.get("delivery", {}).get("revision"):
+            raise ValueError("Review this exact provider draft first.")
+    ad_creation.require_local_account()
+    workflows.reviewed(card)
+    with _review_transaction(site, cid, version, _check_delivery) as (db, state, card):
+        card.update(status="submitting", currency=state["settings"]["currency"], country=state["settings"]["country"])
+        _log(state, "submitting", "Confirmed the provider draft on the private board.", card)
+        _save(db, state)
+    try:
+        result = workflows.execute(card)
+        if flow.kind == "action":
+            status, message = "submitted", "Account action submitted. Check delivery in the provider account."
+        else:
+            status, message = "created_paused", "Created in the ad account with delivery paused."
+    except Exception:  # The provider may have accepted the request. Never replay it.
+        result = {}
+        status, message = "check_submission", "Check the account before continuing. No automatic retry."
+    with _store() as db:
+        state = _load(db, site)
+        card = _find(state, cid)
+        card.update(status=status, provider_ids={k: result[k] for k in
+                    ("ad", "campaign", "campaign_id", "ad_id", "id", "ad_group_id") if k in result})
+        _log(state, status, message, card)
+        _save(db, state)
+    return {"status": status, "message": message}
+
+
 def board_action(site, version, action, settings=None, campaign_id="", note="", confirmation="",
-                 landing=None, image_id=None, video_id=None):
+                 landing=None, image_id=None, video_id=None, inputs=None, revision=None):
     """Called by LocalOnly POST only. No MCP or subscription tool grants permissions."""
     site = _site(site)
     _profile(site)
@@ -772,11 +821,19 @@ def board_action(site, version, action, settings=None, campaign_id="", note="", 
         media_id = image_id if kind == "image" else video_id
         if media_id is not None:
             _check_media(kind, media_id)
-    if action in ("launch", "resume", "pause", "validate"):
+    if action == "prepare":
+        allowed = {"account_id", "group_id", "source_ad_id", "draft_id", "revision"}
+        if (not isinstance(inputs, dict) or inputs.keys() - allowed
+                or not all(isinstance(value, str) for value in inputs.values())):
+            raise ValueError("Check the provider account details.")
+        return prepare_campaign_ad(site, campaign_id, version, **inputs)
+    if action in ("launch", "resume", "pause", "validate", "submit", "submit_action"):
         if os.getenv("CAMPAIGN_MCP_REPORTING_ONLY") == "1":
             raise ValueError("Ad changes are unavailable in reporting-only mode.")
         if confirmation != action:
             raise ValueError("Confirm this exact action.")
+        if action in ("submit", "submit_action"):
+            return _submit(site, campaign_id, version, revision, action)
         return _execute(site, campaign_id, action, version)
     with _store() as db:
         state = _load(db, site)
@@ -795,10 +852,10 @@ def board_action(site, version, action, settings=None, campaign_id="", note="", 
                 state.update(due=_clock(), next_plan=0)
             elif action in ("edit_landing", "edit_image", "edit_video"):
                 card = _find(state, campaign_id)
-                if card["status"] not in ("review", "ready", "approved"):
+                if card["status"] not in REVIEW:
                     raise ValueError("Only pending drafts can be edited.")
                 if action != "edit_landing":
-                    if kind != _media_type(card["platform"]):
+                    if kind != workflows.WORKFLOWS[card["platform"]].media:
                         raise ValueError("This placement does not use that media type.")
                     edits = {kind + "_id": media_id}
                     reason = "Ad " + kind + " updated."
@@ -807,11 +864,18 @@ def board_action(site, version, action, settings=None, campaign_id="", note="", 
                     reason = "Landing page copy updated."
                 if all(card.get(key) == value for key, value in edits.items()):
                     return {"message": "No changes."}
+                card.pop("delivery", None)
                 card.update(edits, status="review")
                 _log(state, action, reason + " Review the revised draft.", card)
-            elif action in ("approve_copy", "reject", "changes", "handoff"):
+            elif action == "checked":
                 card = _find(state, campaign_id)
-                if card["status"] not in ("ready", "review", "approved") or (
+                if confirmation != action or card["status"] != "check_submission":
+                    raise ValueError("Verify the uncertain submission in the provider account first.")
+                card["status"] = "checked"
+                _log(state, "checked", "Advertiser checked the account. Submission closed without retry.", card)
+            elif action in ("approve_copy", "reject", "changes"):
+                card = _find(state, campaign_id)
+                if card["status"] not in REVIEW or (
                     action == "approve_copy" and card["status"] == "approved"
                 ):
                     raise ValueError("Choose a pending proposal.")
@@ -911,8 +975,6 @@ Return hold, pause or test (draft an alternative), with the supporting reason. N
 
 
 def _refresh(site, token):
-    from . import autopilot_google as provider
-
     with _store() as db:
         state = _load(db, site)
     cfg = Settings.model_validate(state["settings"])
@@ -923,7 +985,7 @@ def _refresh(site, token):
             if _load(db, site)["lease"] != token:
                 return
         try:
-            observation = provider.read(card)
+            observation = workflows.live_provider(card["platform"]).read(card)
         except Exception:  # noqa: BLE001 - isolate provider failures and block new spend
             observation = None
         action, reason = "check", "Provider read unavailable. Inspect the campaign. New launches blocked."
@@ -958,10 +1020,7 @@ def _cycle(site, token):
     brief = _brief(site, cfg, online=True)
     budget = _budget(state)
     open_cards = [c for c in state["campaigns"] if c["status"] in ("ready", "review")]
-    blocked = any(
-        c["status"] in ("uncertain", "launching", "resuming", "pausing") or c.get("blocked")
-        for c in state["campaigns"]
-    )
+    blocked = _blocked(state)
     proposal = None
     feedback = [
         {"action": h["action"], "reason": h["reason"], "actual": h.get("actual")}

@@ -21,15 +21,29 @@ The scheduled client uses your plan. It receives your public profile, research e
 Open **Campaigns** and click a campaign marked **Awaiting review**. Review the budget, platform, ad preview and landing page together. Open **Automation settings** from the campaign list to see the activity history.
 
 - Google Search uses the same text assets as the launch request. Choose **Show another combination** to see a different order. Google selects which assets appear each time.
-- Other channels show proposed placements for manual handoff. Switch between Facebook and Instagram for Meta. Attach an image for a feed post or chat card, or a video for TikTok. Review the final placement in the destination platform before launching.
-
+- Switch between Facebook and Instagram for Meta. Attach an image for a feed post or chat card, or a video for TikTok.
 - **Approve copy** saves your review without publishing the page, launching the ad or committing a budget. The campaign shows **Copy approved**.
 
 - **Request changes** leaves feedback for the next draft. **Reject** closes the proposal.
 - Click the landing page headline, body or button text to edit it. **Save changes** returns the draft to review. Your edits stay private until you [build the page in your site](campaigns.md#build-a-landing-page-from-a-reference-site) and approve publication.
 - New ads and landing pages use the bundled Humanizer skill to keep the copy concise. You can edit the result without an automatic rewrite.
-- **Continue in chat** closes the proposal for manual execution through existing campaign tools. This is how you use other ad networks. Their spend is outside Autopilot's limits.
 - **Check without launching** checks the public page, purchase event and Google Ads validation. It creates no ad. **Approve and launch** submits a live campaign. **Pause ad** stops delivery. Resuming requires confirmation.
+
+### Submit through a connected ad account
+
+Use a [local ad connection](ad-accounts.md) with write access. Open the campaign to prepare or attach a draft. Review the exact account, destination and proposed change before confirming it. Editing the page, media or campaign name disconnects the draft.
+
+| Platform | What you can do |
+| --- | --- |
+| Google Search | Validate, launch, pause and resume a fixed-budget test. |
+| LinkedIn | **Prepare ad** with your account and campaign group IDs. Confirmation creates a paused campaign and submits the creative to LinkedIn for review. |
+| ChatGPT Ads | **Prepare ad** with your advertiser account ID. Confirmation creates a paused campaign, ad group and ad. |
+| Reddit | **Prepare paused copy** with your account and source ad IDs. The copy keeps the original post, links and targeting. The proposed creative stays private. |
+| Meta, X and TikTok | **Use saved action** to attach a new, unapproved change from recent Ad drafts. If you need one, copy the prompt for your assistant. Check the exact tool and arguments before choosing **Run once**. |
+
+For LinkedIn and ChatGPT Ads, add an image, country and published URL. The proposed daily budget is the total divided by seven, rounded down to cents. Enabling these campaigns later requires setting your own stop date. Account actions on Meta, X and TikTok can affect spend immediately. Only Google Search launches use Autopilot's automatic stop date and budget reservations.
+
+If you see **Check submission**, verify the result in the provider account, then choose **I checked the account** to close the submission without retrying.
 
 ## Choose who decides
 

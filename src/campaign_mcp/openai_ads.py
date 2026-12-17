@@ -262,18 +262,7 @@ def _create_paused(client, operation: str, path: str, payload: dict, parent_fiel
     return resource_id
 
 
-def create_paused_ad(draft_id: str, revision: str) -> dict[str, Any]:
-    """Create a paused single-image ChatGPT ad from an approved local preview.
-
-    Use the openai platform, format chat_card, and placement new_campaign with
-    names for the campaign and group and a daily budget such as USD 50/day.
-    Set audience.bidding_strategy to maximize_clicks and optionally supply
-    audience.context_hints as a list of strings. Campaign targeting uses the
-    brief's countries. Use a PNG or JPEG at least 640 by 640 pixels.
-    The advertiser must approve the exact revision first.
-    Retrying that revision reuses resources already created for it.
-    """
-    variant = _approved_variant(draft_id, revision)
+def validate_variant(variant):
     placement, audience = variant["placement"], variant["audience"]
     if (variant["format"] != "chat_card" or variant["extra_creative"] or len(variant["image_ids"]) != 1
             or placement["action"] != "new_campaign" or placement["campaign_id"] or placement["group_id"]):
@@ -288,6 +277,22 @@ def create_paused_ad(draft_id: str, revision: str) -> dict[str, Any]:
     if (not variant["headline"].strip() or not 3 <= len(variant["headline"]) <= 50
             or len(variant["description"]) > 100 or len(variant["destination_url"]) > 2048):
         raise drafts.DraftError("Use a headline of 3 to 50 characters, a description of up to 100 and a destination URL of up to 2048.")
+    return placement, hints
+
+
+def create_paused_ad(draft_id: str, revision: str) -> dict[str, Any]:
+    """Create a paused single-image ChatGPT ad from an approved local preview.
+
+    Use the openai platform, format chat_card, and placement new_campaign with
+    names for the campaign and group and a daily budget such as USD 50/day.
+    Set audience.bidding_strategy to maximize_clicks and optionally supply
+    audience.context_hints as a list of strings. Campaign targeting uses the
+    brief's countries. Use a PNG or JPEG at least 640 by 640 pixels.
+    The advertiser must approve the exact revision first.
+    Retrying that revision reuses resources already created for it.
+    """
+    variant = _approved_variant(draft_id, revision)
+    placement, hints = validate_variant(variant)
 
     with _client() as client:
         account = _account(client)

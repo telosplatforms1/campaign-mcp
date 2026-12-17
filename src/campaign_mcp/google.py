@@ -291,6 +291,13 @@ def _quote(value: str) -> str:
     return "'" + value.replace("\\", "\\\\").replace("'", "\\'") + "'"
 
 
+def mutate(client, customer, operations, *, validate_only):
+    """Submit or validate the same atomic batch for Search and Display."""
+    return _request(client, f"customers/{customer}/googleAds:mutate", {
+        "mutateOperations": operations, "partialFailure": False, "validateOnly": validate_only,
+    })
+
+
 def _create(resource: str, fields: dict) -> dict:
     return {f"{resource}Operation": {"create": fields}}
 
@@ -447,8 +454,8 @@ def create_paused_ad(draft_id: str, revision: str, validate_only: bool = True) -
         raise GoogleAdsError("Use the current preview revision with a Google proposal.")
     if not validate_only and "google" not in draft["approved_platforms"]:
         raise GoogleAdsError("Approve this exact Google preview before creating the paused ad.")
-    placement = variant["placement"]
-    if variant["format"] != DISPLAY or placement["action"] != "new_campaign" or not placement["group_name"]:
+    placement = variant.get("placement", {})
+    if variant.get("format") != DISPLAY or placement.get("action") != "new_campaign" or not placement["group_name"]:
         raise GoogleAdsError("This tool accepts a Responsive Display proposal with a new campaign and ad group.")
     if variant["audience"] != AUDIENCE:
         raise GoogleAdsError("The Google preview must specify presence and disable optimized targeting.")
@@ -466,13 +473,12 @@ def create_paused_ad(draft_id: str, revision: str, validate_only: bool = True) -
         if existing:
             return existing
         operations = _operations(draft_id, variant, locations, amount, name)
-        request = {"mutateOperations": operations, "partialFailure": False, "validateOnly": True}
-        _request(client, f"customers/{customer}/googleAds:mutate", request)
+        mutate(client, customer, operations, validate_only=True)
         if validate_only:
             return {"validated": True, "campaign_name": name, "countries": sorted(locations)}
         if drafts.get_preview(draft_id)["revision"] != revision:
             raise GoogleAdsError("The preview changed after validation. Review it before creating.")
-        response = _request(client, f"customers/{customer}/googleAds:mutate", {**request, "validateOnly": False})
+        response = mutate(client, customer, operations, validate_only=False)
         existing = _verify(client, customer, name, variant, locations, amount)
         if existing:
             return existing

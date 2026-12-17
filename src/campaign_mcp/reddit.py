@@ -353,11 +353,16 @@ def preview_paused_copy(
     Inspect the creative (including inline links in text posts) and the group's targeting.
     Use the revision with create_paused_copy after the advertiser authorizes the copy.
     """
+    saved = prepare_copy(ad_account_id, source_ad_id, name, hook)
+    return saved if managed_file() else saved["preview"]["platforms"]["reddit"]
+
+
+def prepare_copy(ad_account_id, source_ad_id, name, hook=None):
+    """Keep the saved revision for callers that also handle approval and creation."""
     grant = oauth.load_grant("reddit", LOGIN_COMMAND)
     with _ads_client(grant) as client:
         proposal = _copy_preview(client, _resource_id(ad_account_id), source_ad_id, name)
-    saved = drafts.save_proposal("reddit", proposal, hook)
-    return saved if managed_file() else proposal
+    return drafts.save_proposal("reddit", proposal, hook)
 
 
 def _verified_copy(client: httpx.Client, ad_id: str, preview: dict[str, Any]) -> dict[str, Any]:

@@ -101,6 +101,9 @@ def _database():
                 id TEXT PRIMARY KEY, revision TEXT NOT NULL, preview TEXT NOT NULL,
                 approvals TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS pending_ad_actions (
+                draft_id TEXT PRIMARY KEY, revision TEXT NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS image_uploads (
                 id TEXT PRIMARY KEY, data BLOB NOT NULL, image_id TEXT,
                 updated_at INTEGER NOT NULL
@@ -237,15 +240,20 @@ def list_ad_drafts(limit: Annotated[int, Field(ge=1, le=50)] = 20) -> dict:
     """
     drafts = []
     with _database() as connection:
-        rows = connection.execute("SELECT id, revision, preview, approvals FROM drafts ORDER BY rowid DESC LIMIT ?", (limit,))
-        for draft_id, revision, preview, approvals in rows:
+        rows = connection.execute("""
+            SELECT d.id, d.revision, d.preview, d.approvals, a.draft_id
+            FROM drafts d LEFT JOIN pending_ad_actions a ON d.id=a.draft_id AND d.revision=a.revision
+            ORDER BY d.rowid DESC LIMIT ?
+        """, (limit,))
+        for draft_id, revision, preview, approvals, pending in rows:
             view = json.loads(preview)
             proposal = next(iter(view["platforms"].values()))
             headline = (view["brief"]["headline"] if "brief" in view else
-                        proposal.get("create", {}).get("name") or proposal.get("tool"))
+                        proposal.get("headline") or proposal.get("create", {}).get("name") or proposal.get("tool"))
             drafts.append({
                 "draft_id": draft_id, "revision": revision, "headline": headline,
                 "hook": view.get("brief", view).get("hook"),
+                **({"pending_action": proposal["tool"]} if pending else {}),
                 "links": {platform: variant["destination_url"] for platform, variant in view["platforms"].items()
                           if "destination_url" in variant},
                 "platforms": sorted(view["platforms"]), "approved_platforms": json.loads(approvals),
@@ -260,6 +268,9 @@ def save_proposal(platform: Platform, proposal: dict, hook: str | None = None) -
     preview = {"platforms": {platform: proposal}, **({"hook": hook} if hook else {})}
     with _database() as connection:
         connection.execute("INSERT INTO drafts VALUES (?, ?, ?, '[]')", (draft_id, revision, _encode(preview)))
+        # Only fresh actions can be attached to a campaign. Older drafts have no approval history.
+        if "tool" in proposal and "arguments" in proposal:
+            connection.execute("INSERT INTO pending_ad_actions VALUES (?, ?)", (draft_id, revision))
         return _read(connection, draft_id)
 
 
@@ -278,6 +289,11 @@ def prepare_ad(
     Each platform's destination_url comes back with utm tags for the platform, campaign,
     hook and ad, so a signup can be traced to the ad. Use that tagged link for the ad.
     """
+    return save_ad(brief, platforms, draft_id, expected_revision)
+
+
+def save_ad(brief, platforms, draft_id=None, expected_revision=None, *, validate=None):
+    """Build the same private preview for manual and campaign drafts."""
     if not platforms:
         raise DraftError("Select at least one platform.")
     if (draft_id is None) != (expected_revision is None):
@@ -300,6 +316,8 @@ def prepare_ad(
                 str(brief.destination_url), platform, variant.placement.campaign_name, brief.hook, ad_id),
             "delivery_state": "paused",
         }
+        if validate:
+            validate(variants[platform])
     preview = {"brief": brief_data, "platforms": variants}
     encoded_preview = _encode(preview)
 
@@ -330,7 +348,24 @@ def prepare_ad(
         return _read(connection, ad_id)
 
 
-def approve_ad(draft_id: str, revision: str, platforms: list[Platform]) -> dict:
+def variant_at(draft: dict, revision: str, platform: Platform, *, approved=False) -> dict:
+    """Resolve one exact version for review and for both local and hosted execution."""
+    variant = draft["preview"]["platforms"].get(platform)
+    if draft["revision"] != revision or variant is None:
+        raise DraftError("The preview changed. Review the current revision for this platform.")
+    if approved and platform not in draft["approved_platforms"]:
+        raise DraftError("Approve this exact ad preview before running it.")
+    return variant
+
+
+def check_pending_action(draft_id, revision):
+    with _database() as connection:
+        if not connection.execute("SELECT 1 FROM pending_ad_actions WHERE draft_id=? AND revision=?",
+                                  (draft_id, revision)).fetchone():
+            raise DraftError("Choose a fresh account action that has never been approved.")
+
+
+def approve_ad(draft_id: str, revision: str, platforms: list[Platform], *, require_pending=False) -> dict:
     with _database() as connection:
         connection.execute("BEGIN IMMEDIATE")
         draft = _read(connection, draft_id)
@@ -338,6 +373,11 @@ def approve_ad(draft_id: str, revision: str, platforms: list[Platform]) -> dict:
             raise DraftError("The preview changed. Review its latest revision before approving.")
         if not platforms or any(platform not in draft["preview"]["platforms"] for platform in platforms):
             raise DraftError("Approve only platforms in this preview.")
+        # Claim once, including when the first approval came from the CLI instead of the board.
+        claimed = connection.execute("DELETE FROM pending_ad_actions WHERE draft_id=? AND revision=?",
+                                     (draft_id, revision)).rowcount
+        if require_pending and not claimed:
+            raise DraftError("Choose a fresh account action that has never been approved.")
         approvals = sorted(set(platforms) | set(draft["approved_platforms"]))
         connection.execute("UPDATE drafts SET approvals = ? WHERE id = ?", (json.dumps(approvals), draft_id))
         return _read(connection, draft_id)
@@ -348,8 +388,7 @@ def use_approval(draft_id: str, revision: str, platform: Platform) -> dict:
     with _database() as connection:
         connection.execute("BEGIN IMMEDIATE")
         draft = _read(connection, draft_id)
-        if revision != draft["revision"] or platform not in draft["approved_platforms"]:
-            raise DraftError("Approve this exact ad preview before running it.")
+        variant = variant_at(draft, revision, platform, approved=True)
         approvals = [approved for approved in draft["approved_platforms"] if approved != platform]
         connection.execute("UPDATE drafts SET approvals = ? WHERE id = ?", (json.dumps(approvals), draft_id))
-        return draft["preview"]["platforms"][platform]
+        return variant

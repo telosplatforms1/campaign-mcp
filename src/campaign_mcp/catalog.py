@@ -556,6 +556,7 @@ TOOLS = (
     Tool(autopilot.autopilot_landing_page, READ_LOCAL),
     Tool(autopilot.autopilot_brief, SAVE_STATE),
     Tool(autopilot.save_autopilot_draft, SAVE_STATE),
+    Tool(autopilot.prepare_campaign_ad, SAVE_STATE),
     Tool(sales_sources.discover_sales_sources, READ_LOCAL),
     Tool(find_wedge, START_CAMPAIGN, access="managed"),
     Tool(campaign, START_CAMPAIGN, access="managed"),

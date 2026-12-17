@@ -328,6 +328,21 @@ def _verify_ad(client, path, creative_id, campaign, variant):
     }
 
 
+def validate_variant(variant):
+    placement = variant["placement"]
+    account_id = variant["account_id"]
+    group_id = placement["group_id"] or ""
+    if (
+        placement["action"] != "new_campaign" or variant["format"] != FORMAT
+        or variant["audience"] != AUDIENCE or variant["delivery_state"] != "paused"
+        or len(variant["image_ids"]) != 1 or not set(variant["countries"]).issubset(GEO)
+        or not account_id.isascii() or not account_id.isdecimal()
+        or not group_id.isascii() or not group_id.isdecimal()
+    ):
+        raise LinkedInAdsError("The approved LinkedIn proposal must specify one image, US or Canada, and a new campaign in an existing group.")
+    return placement, account_id, group_id
+
+
 def create_paused_ad(draft_id: str, revision: str, submit_for_review: bool = False) -> dict:
     """Create a paused LinkedIn Single Image Ad from the approved preview.
 
@@ -346,17 +361,7 @@ def create_paused_ad(draft_id: str, revision: str, submit_for_review: bool = Fal
     if draft["revision"] != revision or "linkedin" not in draft["approved_platforms"]:
         raise LinkedInAdsError("Approve this exact LinkedIn preview before creating the ad.")
     variant = draft["preview"]["platforms"]["linkedin"]
-    placement = variant["placement"]
-    account_id = variant["account_id"]
-    group_id = placement["group_id"] or ""
-    if (
-        placement["action"] != "new_campaign" or variant["format"] != FORMAT
-        or variant["audience"] != AUDIENCE or variant["delivery_state"] != "paused"
-        or len(variant["image_ids"]) != 1 or not set(variant["countries"]).issubset(GEO)
-        or not account_id.isascii() or not account_id.isdecimal()
-        or not group_id.isascii() or not group_id.isdecimal()
-    ):
-        raise LinkedInAdsError("The approved LinkedIn proposal must specify one image, US or Canada, and a new campaign in an existing group.")
+    placement, account_id, group_id = validate_variant(variant)
 
     grant = oauth.load_grant("linkedin", "campaign-mcp login --provider linkedin")
     if "rw_ads" not in grant.scopes:

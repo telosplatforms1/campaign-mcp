@@ -10,24 +10,13 @@ from zoneinfo import ZoneInfo
 import httpx
 from bs4 import BeautifulSoup
 
-from . import (
-    conversion_tracking,
-    credential_context,
-    editorial_scan,
-    google,
-    telos_sign_in,
-)
+from . import ad_creation, conversion_tracking, editorial_scan, google
 from . import local_research as jobs
-from .storage import managed_file
 
 
 def _client():
-    if (
-        managed_file()
-        or credential_context.uses_reporting_grants()
-        or os.getenv("CAMPAIGN_MCP_REPORTING_ONLY") == "1"
-        or telos_sign_in.grant()
-    ):
+    ad_creation.require_local_account()
+    if os.getenv("CAMPAIGN_MCP_REPORTING_ONLY") == "1":
         raise ValueError("Use a local Google Ads connection with write access.")
     return httpx.Client(headers=google._headers(), timeout=30)
 
@@ -181,16 +170,14 @@ def validate(card):
         if today.isoformat() != card["start"] or _lookup(client, card):
             raise ValueError("Recheck the account date and existing campaigns.")
         geo = google._locations(client, card["account"], [card["country"]])
-        payload = {"mutateOperations": _operations(card, geo[card["country"]]), "partialFailure": False}
-        google._request(
-            client, f"customers/{card['account']}/googleAds:mutate", dict(payload, validateOnly=True)
-        )
-        return payload
+        operations = _operations(card, geo[card["country"]])
+        google.mutate(client, card["account"], operations, validate_only=True)
+        return operations
 
 
 def launch(card, payload):
     with _client() as client:
-        result = google._request(client, f"customers/{card['account']}/googleAds:mutate", payload)
+        result = google.mutate(client, card["account"], payload, validate_only=False)
         resource = result["mutateOperationResponses"][1]["campaignResult"]["resourceName"]
         found = _lookup(client, dict(card, resource=resource))
         if not found or found["status"] != "ENABLED":
@@ -208,11 +195,7 @@ def change(card, enable):
         if enable and (today.isoformat() > card["end"] or _lookup(client, card)["status"] != "PAUSED"):
             raise ValueError("Review campaign dates and current status first.")
         op = {"update": {"resourceName": resource, "status": status}, "updateMask": "status"}
-        google._request(
-            client,
-            f"customers/{card['account']}/googleAds:mutate",
-            {"mutateOperations": [{"campaignOperation": op}], "partialFailure": False},
-        )
+        google.mutate(client, card["account"], [{"campaignOperation": op}], validate_only=False)
         if _lookup(client, card)["status"] != status:
             raise ValueError("Check the campaign status.")
 

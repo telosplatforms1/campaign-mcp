@@ -1,9 +1,7 @@
 import { h, icon } from './dom.js';
 import { sidebar } from './sidebar.js';
-import { dialogForm, field, button, note, strong, bar, row, group, stats, external, select } from './workspace.js';
+import { copy, dialogForm, field, button, note, strong, bar, row, group, stats, external, select } from './workspace.js';
 
-const platforms = { google: 'Google Search', linkedin: 'LinkedIn', reddit: 'Reddit', openai: 'ChatGPT Ads',
-  meta: 'Meta', x: 'X', tiktok: 'TikTok' };
 const modes = { advisory: 'Advisory', supervised: 'Supervised', autonomous: 'Autonomous' };
 const stamp = value => new Date(value).toLocaleString(undefined, {
   timeZone: 'America/Toronto', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
@@ -15,7 +13,8 @@ const labels = {
   review: 'Awaiting review', ready: 'Queued for launch', approved: 'Copy approved',
   changes: 'Changes requested', reject: 'Rejected', handoff: 'Handed off', superseded: 'Superseded',
   launching: 'Launching', uncertain: 'Check delivery', active: 'Active', pausing: 'Pausing',
-  paused: 'Paused', resuming: 'Resuming', ended: 'Ended',
+  submitting: 'Submitting', submitted: 'Action submitted', created_paused: 'Created paused',
+  check_submission: 'Check submission', checked: 'Submission checked', paused: 'Paused', resuming: 'Resuming', ended: 'Ended',
 };
 export const statusLabel = status => labels[status] || status;
 
@@ -30,7 +29,7 @@ function actions(data, request, dialog, onSaved) {
 
 function settings(data, { form, send }, load) {
   if (data.unavailable) return [note('Open your local Distribution Factory board to use Autopilot.')];
-  const { site, settings: cfg, budget, enabled } = data;
+  const { site, settings: cfg, budget, enabled, channels: platforms } = data;
   const money = value => cfg.currency + ' ' + Number(value).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   function setup() {
     const s = cfg || {};
@@ -50,7 +49,7 @@ function settings(data, { form, send }, load) {
       note('Chat prepares drafts on request. A signed-in client uses your plan for scheduled drafts and reviews. It receives public profile details, research, targets, feedback and campaign results.'),
       check('web', 'Use the selected client to search the web for public leads', s.web),
       grid(strong('Channels'), Object.entries(platforms).map(([key, name]) => check(key, name, (s.channels || ['google']).includes(key)))),
-      note('Only Google Search can launch here. Other channels use the regular campaign workflow.'),
+      note('Google Search supports scheduled launches. All other channels require a separate review on the campaign.'),
       grid(field('Currency code', 'currency', s.currency, { max: 3 }),
         amount('Target ROAS (×)', 'target_roas', s.target_roas),
         amount('Monthly limit', 'monthly', s.monthly), amount('Daily limit', 'daily', s.daily),
@@ -181,29 +180,82 @@ function adPreview(data, review, { form, send, request }, placements, drawItem) 
   return preview;
 }
 
+function chooseAction(data, { form, send, request }) {
+  const { campaign: c, workflow: { name } } = data;
+  const prompt = 'Prepare one ' + name + ' account change for campaign ' + c.id + ' on ' + data.site +
+    ' using its reviewed assets and budget. Use prepare_' + c.platform + '_ads_action and attach its draft ID ' +
+    'and revision with prepare_campaign_ad for my review. Do not approve or execute anything.';
+  const choices = h('div', {}, note('Loading Ad drafts…'));
+  let pending = [];
+  form('Choose a saved ' + name + ' action', [
+    choices, note('Need a new action? Give this prompt to your assistant.'), copy(prompt, 'Copy prompt')
+  ], ({ draft_id }) => {
+    const draft = pending.find(d => d.draft_id === draft_id);
+    if (!draft) throw Error('Choose a saved action first.');
+    return send('prepare', { campaign_id: c.id, inputs: { draft_id, revision: draft.revision } });
+  }, 'Attach for review');
+  request('/workspace/ad-drafts').then(({ drafts }) => {
+    pending = drafts.filter(d => d.pending_action && d.platforms.includes(c.platform));
+    choices.replaceChildren(pending.length ? field('Ad drafts', 'draft_id', '', { options: [
+      ['', 'Choose an action'], ...pending.map(d => [d.draft_id,
+        [d.pending_action, d.hook, d.draft_id.slice(0, 8)].filter(Boolean).join(' · ')])
+    ] }) : note('No unapproved ' + name + ' actions in recent drafts.'));
+  }).catch(err => choices.replaceChildren(note(err.message)));
+}
+
+function providerControls(data, actions, canSubmit) {
+  const { form, send } = actions;
+  const { campaign: c, workflow: { kind, name, proposal, stale } } = data;
+  const action = kind === 'action';
+  const reddit = kind === 'copy';
+  const prepare = action ? button(proposal ? 'Change action' : 'Use saved action', () => chooseAction(data, actions)) :
+    button(proposal ? 'Change details' : reddit ? 'Prepare paused copy' : 'Prepare ad', () =>
+      form('Prepare ' + name + (reddit ? ' copy' : ' ad'), [
+        reddit && note('Reddit copies the original post, links and targeting. The draft shown here stays private.'),
+        field('Ad account ID', 'account_id'),
+        c.platform === 'linkedin' && field('Campaign group ID', 'group_id'),
+        reddit && field('Source ad ID', 'source_ad_id')
+      ], inputs => send('prepare', { campaign_id: c.id, inputs }), 'Prepare for review'));
+  const submit = action ? 'Run once' : reddit ? 'Create paused copy' : 'Create paused ad';
+  const review = button(canSubmit ? (action ? 'Review account action' : 'Review submission') : 'View draft', () =>
+    form('Review ' + name, [
+      action ? strong('This action can change delivery or spend outside Autopilot’s limits.') :
+        reddit ? strong('This copies the original Reddit post, links and targeting into the existing ad group.') :
+        strong('The campaign starts paused. If you enable it later, its daily budget has no automatic seven-day stop.'),
+      c.platform === 'linkedin' && note('LinkedIn will receive the creative for review under the paused campaign.'),
+      h('pre', { class: 'provider-review', dir: 'ltr' }, proposal),
+      canSubmit && action && h('label', { class: 'ws-check' }, h('input', { type: 'checkbox', required: true }),
+        'I authorize this exact account change once.')
+    ], () => canSubmit ? send(action ? 'submit_action' : 'submit',
+      { campaign_id: c.id, revision: c.delivery.revision }) : '', canSubmit ? submit : 'Close'), canSubmit);
+  return [stale && note('The saved ad changed. Prepare it again.'), prepare, proposal && review];
+}
+
 function preview(data, actions, saved, onEdit, placements, drawItem) {
   const { form, send } = actions;
-  const { campaign: c, settings: cfg, enabled } = data;
+  const { campaign: c, settings: cfg, enabled, workflow } = data;
+  const search = workflow.kind === 'search';
   const review = ['ready','review','approved'].includes(c.status);
-  const details = [platforms[c.platform], c.bucket === 'proven' ? 'Validated repeat' : 'Experiment', (c.currency || cfg.currency) + ' ' + c.amount + ' total', c.start ? c.start + ' – ' + c.end : '7 days',
-    c.account || cfg.account, c.country || cfg.country].filter(Boolean).join(' · ');
+  const details = [workflow.name, c.bucket === 'proven' ? 'Validated repeat' : 'Experiment', (c.currency || cfg.currency) + ' ' + c.amount + ' total', c.start ? c.start + ' – ' + c.end : '7 days',
+    search && (c.account || cfg.account), c.country || cfg.country].filter(Boolean).join(' · ');
   const act = (action, title, primary = false) => button(title, () => form(title, [
     strong(details), c.url && external(c.url),
     action === 'approve_copy' && note('Approve this ad and landing page copy. Nothing will be published or spent.'),
     ['validate', 'launch', 'resume'].includes(action) && note('Google Search · Exact match “' + c.keyword +
       '” · Presence in selected country · Maximize clicks. Google receives the text ad only.'),
     action === 'validate' && note('Read the landing page and conversion action, then validate the proposal with Google. This does not create an ad.'),
+    action === 'checked' && note('Confirm you checked the provider account. This closes the submission and allows new proposals without retrying this one.'),
     action === 'changes' && field('Requested changes', 'note', '', { rows: 3, max: 500 }),
     ['launch','resume'].includes(action) && note('This turns on live ad delivery and authorizes spending within the displayed total.'),
-    action === 'handoff' && note('Continue in chat. This closes this proposal without launching or reserving money. External campaigns are outside this budget.')
   ], v => send(action, { campaign_id: c.id, note: v.note || '' }), title), primary);
-  const canLaunch = enabled && c.platform === 'google' && cfg.mode !== 'advisory' && cfg.account &&
-    cfg.country && cfg.purchase_action && cfg.test_confirmed && c.url && Number(c.amount) > 0;
+  const canSubmit = enabled && cfg.mode !== 'advisory' && Number(c.amount) > 0;
+  const canLaunch = search && canSubmit && cfg.account && cfg.country && cfg.purchase_action && cfg.test_confirmed && c.url;
   const decisions = bar(review && c.status !== 'approved' && act('approve_copy', 'Approve copy', !canLaunch),
     review && canLaunch && act('validate', 'Check without launching'),
     review && canLaunch && act('launch', 'Approve and launch', true),
+    review && enabled && !search && providerControls(data, actions, canSubmit),
     review && act('changes', 'Request changes'), review && act('reject', 'Reject'),
-    review && c.platform !== 'google' && act('handoff', 'Continue in chat'),
+    c.status === 'check_submission' && act('checked', 'I checked the account'),
     c.status === 'active' && act('pause', 'Pause ad'), enabled && c.status === 'paused' && act('resume', 'Resume ad'));
   const ad = adPreview(data, review, actions, placements, drawItem);
   const landing = review ? landingEditor(c, send, saved, dirty => {
@@ -216,12 +268,15 @@ function preview(data, actions, saved, onEdit, placements, drawItem) {
   const section = (label, ...content) => h('section', { 'aria-label': label }, h('h2', {}, label), content);
   return h('section', { class: 'ap-panel review-panel' },
     h('div', { class: 'review-facts' },
-      section('Budget', bar(strong((c.currency || cfg.currency) + ' ' + amount), note('total · ' + period))),
-      section('Platform', bar(strong(platforms[c.platform]), note(c.country || cfg.country)))),
-    h('div', { class: 'ap-preview' }, section('Ad preview', ad),
+      section('Budget', bar(strong((c.currency || cfg.currency) + ' ' + amount), note((search ? 'total' : 'proposed') + ' · ' + period))),
+      section('Platform', bar(strong(workflow.name), note(c.country || cfg.country)))),
+    h('div', { class: 'ap-preview' }, section('Ad preview',
+      c.delivery && workflow.kind === 'copy' && note('Reddit uses the original post and links. This preview is a concept.'),
+      c.delivery && workflow.kind === 'action' && note('Only the saved account action applies. This preview is a concept.'), ad),
       section('Landing page', landing, c.url && external(c.url, c.url))),
     !review && c.metrics && stats({ Spend: c.currency + ' ' + c.metrics.spend, ROAS: c.metrics.roas == null ? 'Unknown' : Number(c.metrics.roas).toFixed(2) + '×',
       Tracking: c.metrics.tracking, Checked: stamp(c.metrics.at) }),
+    ['submitting', 'check_submission'].includes(c.status) && note('Check the ad account before continuing. Autopilot won’t retry this submission.'),
     decisions);
 }
 
