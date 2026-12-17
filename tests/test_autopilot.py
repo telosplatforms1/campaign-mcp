@@ -402,6 +402,12 @@ def test_account_readback_and_mutation_boundary(monkeypatch):
 
     def mutate(client, path, payload):
         assert not payload["partialFailure"]
+        ad = payload["mutateOperations"][-1]["adGroupAdOperation"]["create"]["ad"]
+        board = ap.campaign_detail(c["id"])["board"]
+        assert ad["finalUrls"] == [board["destination_url"]]
+        assert board["items"][0]["text"] == {
+            key: [asset["text"] for asset in assets] for key, assets in ad["responsiveSearchAd"].items()
+        }
         writes.append(payload.get("validateOnly", False))
         return {"mutateOperationResponses": [{}, {"campaignResult": {"resourceName": resource}}]}
 
@@ -540,13 +546,14 @@ def test_review_creative_reuses_board_images_and_requires_new_approval(tmp_path)
     from tests_support import PNG
     from campaign_mcp import boards
 
-    configure()
+    configure(channels=["linkedin"])
+    proposal = ap.Proposal(**dict(DRAFT, platform="linkedin"))
     path = tmp_path / "creative.png"
     path.write_bytes(PNG)
     media_id = boards.import_media(path)["media_id"]
     with pytest.raises(ValueError, match="Upload this image"):
-        ap.save_autopilot_draft(SITE, status()["version"], ap.Proposal(**DRAFT), image_id="0" * 64)
-    card = ap.save_autopilot_draft(SITE, status()["version"], ap.Proposal(**DRAFT), image_id=media_id)
+        ap.save_autopilot_draft(SITE, status()["version"], proposal, image_id="0" * 64)
+    card = ap.save_autopilot_draft(SITE, status()["version"], proposal, image_id=media_id)
     cid = card["id"]
     assert boards.list_campaigns()[0]["media"] == [{"id": media_id, "type": "image"}]
     assert boards.get_creative_board(cid)["campaign"]["image_id"] == media_id
@@ -562,3 +569,63 @@ def test_review_creative_reuses_board_images_and_requires_new_approval(tmp_path)
     act("reject", campaign_id=cid)
     with pytest.raises(ValueError, match="pending"):
         act("edit_image", campaign_id=cid, image_id=None)
+
+
+def test_search_preview_ignores_legacy_images_and_rejects_media():
+    from campaign_mcp import boards
+
+    configure()
+    with pytest.raises(ValueError, match="media type"):
+        ap.save_autopilot_draft(SITE, status()["version"], ap.Proposal(**DRAFT), image_id="1" * 64)
+    card = draft()
+    with ap._store() as db:
+        state = ap._load(db, SITE)
+        state["campaigns"][0]["image_id"] = "1" * 64
+        ap._save(db, state)
+    assert boards.list_campaigns()[0]["media"] == []
+    detail = boards.get_creative_board(card["id"])
+    assert detail["media"] == {}
+    assert "image_id" not in detail["campaign"]
+    item = detail["board"]["items"][0]
+    assert item["placement"] == "google_search" and item["media_ids"] == []
+    assert item["text"] == {k: DRAFT[k] for k in ("headlines", "descriptions")}
+    with pytest.raises(ValueError, match="media type"):
+        act("edit_image", campaign_id=card["id"], image_id=None)
+
+
+@pytest.mark.parametrize("platform,placements,fields", [
+    ("meta", ["facebook_post", "instagram_post"], ["primary_text", "headline"]),
+    ("linkedin", ["linkedin_post"], ["primary_text", "headline"]),
+    ("x", ["x_post"], ["primary_text", "headline"]),
+    ("reddit", ["reddit_post"], ["headline"]),
+    ("openai", ["chatgpt_card"], ["headline", "description"]),
+    ("tiktok", ["tiktok_video"], ["primary_text"]),
+])
+def test_manual_handoff_uses_placement_fields(platform, placements, fields):
+    configure(channels=[platform])
+    card = draft(platform=platform)
+    detail = ap.campaign_detail(card["id"])
+    assert [item["placement"] for item in detail["board"]["items"]] == placements
+    for item in detail["board"]["items"]:
+        assert item["media_ids"] == []
+        assert item["text"] == {field: DRAFT["headlines" if field == "headline" else "descriptions"][0]
+                                for field in fields}
+
+
+def test_video_preview_uses_video_only(tmp_path):
+    from tests_support import MP4
+    from campaign_mcp import boards
+
+    configure(channels=["tiktok"])
+    path = tmp_path / "ad.mp4"
+    path.write_bytes(MP4)
+    media_id = boards.import_media(path)["media_id"]
+    proposal = ap.Proposal(**dict(DRAFT, platform="tiktok"))
+    with pytest.raises(ValueError, match="media type"):
+        ap.save_autopilot_draft(SITE, status()["version"], proposal, image_id=media_id)
+    card = ap.save_autopilot_draft(SITE, status()["version"], proposal, video_id=media_id)
+    detail = ap.campaign_detail(card["id"])
+    assert detail["media"] == {media_id: {"type": "video"}}
+    assert detail["board"]["items"][0]["media_ids"] == [media_id]
+    act("edit_video", campaign_id=card["id"], video_id=None)
+    assert not ap.campaign_detail(card["id"])["media"]

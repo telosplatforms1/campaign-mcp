@@ -93,11 +93,15 @@ class CreativeBoard extends HTMLElement {
         return await list.load();
       }
       const [{ placements }, data] = await Promise.all([this.request('/placements'), this.request(`/campaigns/${this.boardId}`)]);
+      this.placements = new Map(placements.map((spec) => [spec.key, spec]));
       if (data.kind === 'proposal') {
-        this.watch = campaignDetail(this.page, (path, options) => this.request(path, options), data);
+        this.watch = campaignDetail(this.page, (path, options) => this.request(path, options), data, this.placements,
+          (current, item) => {
+            this.data = current;
+            return h('div', { class: 'on-mobile', 'data-item': item.id }, this.drawing(item));
+          });
         return;
       }
-      this.placements = new Map(placements.map((spec) => [spec.key, spec]));
       this.data = data;
       this.selected = data.board.items[0]?.id;
       this.page.replaceChildren(
@@ -543,6 +547,10 @@ class CreativeBoard extends HTMLElement {
   }
 
   renderCard(item) {
+    if (this.data.kind === 'proposal') {
+      this.page.querySelector(`[data-item="${item.id}"] .stage`)?.replaceWith(this.drawing(item));
+      return;
+    }
     this.grid?.querySelector(`[data-item="${item.id}"]`)?.replaceWith(this.layout === 'list' ? this.row(item) : this.card(item));
     if (this.layout === 'list' && item.id === this.selected) this.panel.querySelector('.stage')?.replaceWith(this.drawing(item));
   }
@@ -580,7 +588,9 @@ class CreativeBoard extends HTMLElement {
       avatar: () => (board.avatar_id ? h('img', { src: this.mediaUrl(board.avatar_id), alt: '' }) : null),
       keepSlide: (position) => { kept.slide = position; },
       nextMix: () => { kept.mix += 1; this.renderCard(item); },
-      media: (index, options) => this.frame(item, spec, media[index], index, options),
+      proposal: this.data.kind === 'proposal',
+      media: (index, options) => this.data.kind === 'proposal' && !media[index] ? null :
+        this.frame(item, spec, media[index], index, options),
     } };
   }
 

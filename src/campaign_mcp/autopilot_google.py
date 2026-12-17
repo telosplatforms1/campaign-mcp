@@ -73,6 +73,16 @@ def _tracking(card):
         raise ValueError("Verify the primary purchase conversion and the latest test event.")
 
 
+def search_ad(card):
+    """The single source for the Google Search preview and create operation."""
+    return {
+        "finalUrls": [card["url"]] if card.get("url") else [],
+        "responsiveSearchAd": {
+            key: [{"text": value} for value in card[key]] for key in ("headlines", "descriptions")
+        },
+    }
+
+
 def _operations(card, geo):
     customer = "customers/" + card["account"]
     budget = customer + "/campaignBudgets/-1"
@@ -135,13 +145,7 @@ def _operations(card, geo):
             {
                 "adGroup": group,
                 "status": "ENABLED",
-                "ad": {
-                    "finalUrls": [card["url"]],
-                    "responsiveSearchAd": {
-                        "headlines": [{"text": s} for s in card["headlines"]],
-                        "descriptions": [{"text": s} for s in card["descriptions"]],
-                    },
-                },
+                "ad": search_ad(card),
             },
         ),
     ]

@@ -105,10 +105,14 @@
   flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start;
   gap: 12px; padding: 18px; background: var(--ground); border-radius: 12px;
 }
-.review-ad img { width: 100%; height: clamp(145px, 19vh, 230px); object-fit: contain; border-radius: 8px; }
-.review-ad strong { font-size: 18px; line-height: 1.3; }
-.workspace .review-ad button { padding: 0; background: transparent; border: none; font-size: 13px; color: var(--accent); }
-.workspace .review-ad button:hover { text-decoration: underline; }
+.review-ad { padding: 0; background: transparent; }
+.review-ad .chat-body:not(:has(.media)) { grid-template-columns: minmax(0, 1fr); }
+.review-ad .stage .more, .workspace .review-ad .ws-bar button {
+  padding: 0; background: transparent; border: none; font-size: 13px; color: var(--accent);
+}
+.workspace .review-ad .ws-bar button:hover { text-decoration: underline; }
+.review-ad .stage .sound { padding: 0; color: white; background: #0009; border: 0; border-radius: 50%; }
+.review-ad .stage .mix { padding: 5px 12px; font-size: 13px; border-radius: 99px; }
 .workspace .landing-copy { background: var(--shell); color: var(--shell-ink); align-content: center; padding: clamp(18px, 2.4vw, 36px); }
 .workspace .ap-panel .ws-bar[hidden] { display: none; }
 .workspace .landing-copy textarea {

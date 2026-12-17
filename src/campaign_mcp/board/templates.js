@@ -129,7 +129,7 @@ function feedCard(context) {
   const headline = headlineOf(context);
   const picture = view.media(0, { ratio: name.replace(':', ' / '), fit: 'cover' });
   let link = h('div', { class: 'link' }, h('span', {}, h('small', {}, domain(board.destination_url)), style.headlineAsTitle ? null : headline), button(text));
-  if (style.headlineOnImage) {
+  if (style.headlineOnImage && picture) {
     picture.append(text.headline ? h('span', { class: 'on-image' }, text.headline) : '');
     link = h('small', { class: 'from' }, `From ${domain(board.destination_url)}`);
   }
@@ -185,7 +185,7 @@ function searchResult(context) {
     h('p', { class: 'result' }, pick(headlines, 3).join(' | ') || 'Add headlines'),
     h('p', { class: 'copy' }, pick(descriptions, 2).join(' ') || 'Add descriptions'),
     h('div', { class: 'lines' }, h('i'), h('i'), h('i')),
-    headlines.length > 3 || descriptions.length > 2
+    view.proposal || headlines.length > 3 || descriptions.length > 2
       ? h('button', { type: 'button', class: 'mix', onclick: (event) => { event.stopPropagation(); view.nextMix(); } }, 'Show another combination') : null);
 }
 

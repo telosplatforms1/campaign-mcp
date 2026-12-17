@@ -250,12 +250,60 @@ def _name(card):
     return card.get("name") or card["headlines"][0]
 
 
+# Use the same placement keys, text fields and media rules as the creative board.
+PLACEMENTS = {
+    "google": ("google_search",), "linkedin": ("linkedin_post",), "reddit": ("reddit_post",),
+    "openai": ("chatgpt_card",), "meta": ("facebook_post", "instagram_post"),
+    "x": ("x_post",), "tiktok": ("tiktok_video",),
+}
+
+
+def _media_type(platform):
+    from . import boards
+
+    return boards._placements()[PLACEMENTS[platform][0]]["media"]["type"]
+
+
+def _preview_media(card):
+    kind = _media_type(card["platform"])
+    media_id = card.get(kind + "_id") if kind != "none" else None
+    return [{"id": media_id, "type": kind}] if media_id else []
+
+
+def _preview_board(site, card):
+    from . import autopilot_google, boards
+
+    media = _preview_media(card)
+    url = card.get("url", "")
+    if card["platform"] == "google":
+        ad = autopilot_google.search_ad(card)
+        text = {k: [asset["text"] for asset in assets] for k, assets in ad["responsiveSearchAd"].items()}
+        url = next(iter(ad["finalUrls"]), "")
+    else:
+        # The first option is the proposed handoff. Other suggestions are alternatives,
+        # not extra copy or an ad button inferred from the landing page.
+        text = {"headline": card["headlines"][0], "primary_text": card["descriptions"][0],
+                "description": card["descriptions"][0]}
+    items = []
+    for key in PLACEMENTS[card["platform"]]:
+        spec = boards._placements()[key]
+        items.append(dict(id=key, placement=key, media_ids=[m["id"] for m in media],
+                          text={k: v for k, v in text.items() if k in spec["text"]}, status=card["status"]))
+    brand = card.get("brand")
+    if not brand:
+        try:
+            brand = _profile(site)[0]["brand"]
+        except ValueError:
+            brand = site
+    return dict(name=_name(card), brand=brand, destination_url=url, items=items)
+
+
 def campaign_rows():
     for state, card in _campaigns():
         status = card["status"]
         yield dict(board_id=card["id"], name=_name(card), kind="proposal", status=status,
                    brand=state["site"], competitor_of="", items=1, ran=0, hooks=[],
-                   media=[{"id": card["image_id"], "type": "image"}] if card.get("image_id") else [],
+                   media=_preview_media(card),
                    platforms=[CHANNEL_NAMES[card["platform"]]], proposed=int(status in ("review", "ready")),
                    approved=int(status == "approved"), changes_requested=int(status == "changes"),
                    updated_at=card.get("updated_at", card["created"]))
@@ -274,7 +322,13 @@ def campaign_detail(campaign_id, *, rename=None):
                 card = _find(state, campaign_id)
                 card.update(name=rename, updated_at=jobs._iso(_clock()))
                 _save(db, state)
-        return dict(board_id=campaign_id, kind="proposal", board={"name": _name(card), "items": []},
+        # Older reviews could attach unrelated artwork to Search and video drafts.
+        card = dict(card)
+        for kind in ("image", "video"):
+            if _media_type(card["platform"]) != kind:
+                card.pop(kind + "_id", None)
+        return dict(board_id=campaign_id, kind="proposal", board=_preview_board(site, card),
+                    media={m["id"]: {"type": m["type"]} for m in _preview_media(card)},
                     site=site, campaign=card, version=state["version"], enabled=state["enabled"],
                     settings=state["settings"], history=[e for e in state["history"] if e["campaign"] == campaign_id])
     raise drafts.DraftError("Campaign not found.")
@@ -301,8 +355,8 @@ def start_autopilot(website: str = "") -> dict:
         autopilot_status(site),
         url=link + "#automation=" + site,
         next="Give the private link to the user. They choose limits, permissions and opt in there. "
-        "Use autopilot_brief to research. Reuse an appropriate brand image or the existing campaign "
-        "creative workflow and pass the uploaded image_id to save_autopilot_draft. Share the detail link "
+        "Use autopilot_brief for research and placement instructions. Attach only media used by that "
+        "placement when calling save_autopilot_draft. Google Search is text only. Share the detail link "
         "from open_creative_board with the draft id. Build the matching page with get_brand_design and the landing page "
         "workflow. Test the CTA, signup, purchase and attribution. Publishing needs separate approval. "
         "Never approve in the user's place, bypass the board, duplicate a launch or change spend via chat.",
@@ -394,8 +448,10 @@ def autopilot_brief(website: str) -> dict:
         version=state["version"],
         recent_decisions=state["history"][:5],
         copy_instructions=COPY_INSTRUCTIONS,
-        creative_instructions="Reuse relevant brand artwork. Pass the image_id from upload_ad_image "
-        "or import-ad-image to save_autopilot_draft for review. Google Search launches send only text.",
+        creative_instructions="Google Search uses all supplied headlines and descriptions with no media. "
+        "Use video_id for TikTok and image_id for image placements only. For manual handoff use "
+        "the reviewed board.items text and media_ids from get_creative_board. Keep the landing CTA separate.",
+        placements={key: PLACEMENTS[key] for key in state["settings"]["channels"]},
     )
 
 
@@ -450,7 +506,7 @@ def _insert(state, proposal, brief, automatic=False, winner=None):
         status="review",
         bucket="proven" if winner else "experiment",
         repeat_of=winner["id"] if winner else None,
-        image_id=winner.get("image_id") if winner else None,
+        brand=brief["profile"]["brand"],
         created=jobs._iso(_clock()),
         sources=brief["sources"][:6],
         questions=brief["buyer_questions"][:3],
@@ -460,6 +516,8 @@ def _insert(state, proposal, brief, automatic=False, winner=None):
         profile=brief["profile_version"],
         settings=digest(state["settings"]),
     )
+    if winner and (media := _preview_media(winner)):
+        card[media[0]["type"] + "_id"] = media[0]["id"]
     if cfg.destination:
         card["url"] = drafts._tagged(
             cfg.destination, proposal.platform, state["site"], proposal.keyword, card["id"]
@@ -490,19 +548,35 @@ def _check_image(image_id):
             raise ValueError("Upload this image before adding it to a campaign.")
 
 
-def save_autopilot_draft(website: str, version: int, proposal: Proposal, image_id: str | None = None) -> dict:
-    """Save a private ad and landing page for review. Supply the uploaded image_id for its creative."""
+def _check_media(kind, media_id):
+    if kind == "image":
+        _check_image(media_id)
+    else:
+        from . import boards
+
+        if not isinstance(media_id, str) or not boards.read_media(media_id)[0].startswith("video/"):
+            raise ValueError("Choose an uploaded video.")
+
+
+def save_autopilot_draft(website: str, version: int, proposal: Proposal, image_id: str | None = None,
+                         video_id: str | None = None) -> dict:
+    """Save a private ad and page. Use no media for Search, video for TikTok, images for feed and chat ads."""
     site = _site(website)
     brief = autopilot_brief(site)
-    if image_id is not None:
-        _check_image(image_id)
+    kind = _media_type(proposal.platform)
+    for supplied, media_id in (("image", image_id), ("video", video_id)):
+        if media_id is not None:
+            if supplied != kind:
+                raise ValueError("This placement does not use that media type.")
+            _check_media(kind, media_id)
     with _store() as db:
         state = _load(db, site)
         _check(state, version)
         if not state["enabled"]:
             raise ValueError("Resume Autopilot before creating a proposal.")
         card = _insert(state, proposal, brief)
-        card["image_id"] = image_id
+        if kind != "none":
+            card[kind + "_id"] = image_id if kind == "image" else video_id
         _save(db, state)
     return card
 
@@ -689,12 +763,15 @@ def _execute(site, cid, action, version, *, lease=None):
 
 
 def board_action(site, version, action, settings=None, campaign_id="", note="", confirmation="",
-                 landing=None, image_id=None):
+                 landing=None, image_id=None, video_id=None):
     """Called by LocalOnly POST only. No MCP or subscription tool grants permissions."""
     site = _site(site)
     _profile(site)
-    if action == "edit_image" and image_id is not None:
-        _check_image(image_id)
+    if action in ("edit_image", "edit_video"):
+        kind = action.removeprefix("edit_")
+        media_id = image_id if kind == "image" else video_id
+        if media_id is not None:
+            _check_media(kind, media_id)
     if action in ("launch", "resume", "pause", "validate"):
         if os.getenv("CAMPAIGN_MCP_REPORTING_ONLY") == "1":
             raise ValueError("Ad changes are unavailable in reporting-only mode.")
@@ -716,13 +793,15 @@ def board_action(site, version, action, settings=None, campaign_id="", note="", 
                 _configure(state, settings)
             elif action == "run" and state["enabled"]:
                 state.update(due=_clock(), next_plan=0)
-            elif action in ("edit_landing", "edit_image"):
+            elif action in ("edit_landing", "edit_image", "edit_video"):
                 card = _find(state, campaign_id)
                 if card["status"] not in ("review", "ready", "approved"):
                     raise ValueError("Only pending drafts can be edited.")
-                if action == "edit_image":
-                    edits = {"image_id": image_id}
-                    reason = "Creative image updated."
+                if action != "edit_landing":
+                    if kind != _media_type(card["platform"]):
+                        raise ValueError("This placement does not use that media type.")
+                    edits = {kind + "_id": media_id}
+                    reason = "Ad " + kind + " updated."
                 else:
                     edits = LandingCopy.model_validate(landing).model_dump()
                     reason = "Landing page copy updated."
@@ -763,7 +842,8 @@ def _suggest(cfg, brief, budget, history):
 Choose the best permitted channel for a high-intent buyer question. For Google use Search with one
 exact keyword of at most ten words, letters, numbers and spaces only. Write three distinct headlines
 of up to 30 characters and two distinct descriptions of up to 90 characters. Draft a matching
-landing page title, body and CTA. Describe the audience, evidence, expected outcome and stop rule.
+landing page title, body and CTA. For non-Search previews put the selected headline and description
+first. Use the first description as the feed post or video caption. Describe the audience, evidence, expected outcome and stop rule.
 Do not invent claims or returns. Use the amount supplied as a decimal string. Keep each other
 field under 500 characters and CTA under 60. Respect recent review feedback. No external actions.
 """

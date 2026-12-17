@@ -142,34 +142,53 @@ function landingEditor(c, send, saved, editing) {
   return editor;
 }
 
-function creative(c, review, { form, send, request }) {
-  const image = c.image_id && h('img', { src: '/api/media/' + c.image_id, alt: 'Campaign creative' });
-  const change = imageId => send('edit_image', { campaign_id: c.id, image_id: imageId });
-  const upload = button(image ? 'Replace image' : 'Add image', () => {
-    form(upload.textContent, [
-      h('label', {}, 'PNG or JPEG', h('input', { name: 'image', type: 'file', accept: 'image/png,image/jpeg', required: true }))
-    ], async ({ image }) => {
-      if (image.size > 8 * 1024 * 1024) throw Error('Choose an image up to 8 MiB.');
-      const media = await request('/media', { method: 'POST', body: image });
-      if (media.type !== 'image') throw Error('Choose a PNG or JPEG.');
-      return change(media.media_id);
-    }, 'Save image');
-  });
-  const remove = button('Remove image', () => form('Remove image', [note('Remove the image from this draft?')],
-    () => change(null), 'Remove'));
-  return h('div', { class: 'review-ad', role: 'group', 'aria-label': 'Ad copy' },
-    image, strong(c.headlines.join(' · ')), h('p', {}, c.descriptions.join(' ')),
-    review && bar(upload, image && remove));
+function adPreview(data, review, { form, send, request }, placements, drawItem) {
+  const c = data.campaign;
+  const items = data.board.items;
+  const preview = h('div', { class: 'review-ad' });
+  const show = item => {
+    const spec = placements.get(item.placement);
+    const kind = spec.media.type;
+    const video = kind === 'video';
+    const search = spec.template === 'search_result';
+    const attached = item.media_ids.length > 0;
+    const change = id => send('edit_' + kind, { campaign_id: c.id, [kind + '_id']: id });
+    const upload = button((attached ? 'Replace ' : 'Add ') + kind, () => {
+      form(upload.textContent, [
+        h('label', {}, video ? 'MP4, MOV or WebM' : 'PNG or JPEG', h('input', { name: 'file', type: 'file',
+          accept: video ? 'video/mp4,video/quicktime,video/webm' : 'image/png,image/jpeg', required: true }))
+      ], async ({ file }) => {
+        const limit = video ? 200 : 8;
+        if (file.size > limit * 1024 * 1024) throw Error('Choose a file up to ' + limit + ' MiB.');
+        const media = await request('/media', { method: 'POST', body: file });
+        if (media.type !== kind) throw Error('Choose a valid ' + kind + ' file.');
+        return change(media.media_id);
+      }, 'Save ' + kind);
+    });
+    const remove = button('Remove ' + kind, () => form('Remove ' + kind,
+      [note('Remove the ' + kind + ' from this draft?')], () => change(null), 'Remove'));
+    const placement = items.length > 1 && select('Placement', items.map(i => [i.id,
+      placements.get(i.placement).platform + ' feed']), item.id,
+      id => show(items.find(i => i.id === id)));
+    preview.replaceChildren(...[placement,
+      video && !attached ? h('p', {}, item.text.primary_text) : drawItem(data, item),
+      search ? note('Google may show a different mix of headlines and descriptions.') :
+        !attached ? note('This placement needs ' + (video ? 'a video.' : 'an image.')) : null,
+      review && kind !== 'none' && bar(upload, attached && remove)
+    ].filter(Boolean));
+  };
+  show(items[0]);
+  return preview;
 }
 
-function preview(data, actions, saved, onEdit) {
+function preview(data, actions, saved, onEdit, placements, drawItem) {
   const { form, send } = actions;
   const { campaign: c, settings: cfg, enabled } = data;
   const review = ['ready','review','approved'].includes(c.status);
   const details = [platforms[c.platform], c.bucket === 'proven' ? 'Validated repeat' : 'Experiment', (c.currency || cfg.currency) + ' ' + c.amount + ' total', c.start ? c.start + ' – ' + c.end : '7 days',
     c.account || cfg.account, c.country || cfg.country].filter(Boolean).join(' · ');
   const act = (action, title, primary = false) => button(title, () => form(title, [
-    strong(details), note(c.headlines.join(' · ')), c.url && external(c.url),
+    strong(details), c.url && external(c.url),
     action === 'approve_copy' && note('Approve this ad and landing page copy. Nothing will be published or spent.'),
     ['validate', 'launch', 'resume'].includes(action) && note('Google Search · Exact match “' + c.keyword +
       '” · Presence in selected country · Maximize clicks. Google receives the text ad only.'),
@@ -186,10 +205,10 @@ function preview(data, actions, saved, onEdit) {
     review && act('changes', 'Request changes'), review && act('reject', 'Reject'),
     review && c.platform !== 'google' && act('handoff', 'Continue in chat'),
     c.status === 'active' && act('pause', 'Pause ad'), enabled && c.status === 'paused' && act('resume', 'Resume ad'));
-  const ad = creative(c, review, actions);
+  const ad = adPreview(data, review, actions, placements, drawItem);
   const landing = review ? landingEditor(c, send, saved, dirty => {
     decisions.hidden = dirty;
-    ad.querySelectorAll('button').forEach(el => { el.disabled = dirty; });
+    ad.querySelectorAll('.ws-bar button, select').forEach(el => { el.disabled = dirty; });
     onEdit(dirty);
   }) : h('div', { class: 'landing-copy' }, strong(c.page_title), h('p', {}, c.page_body), h('b', {}, c.cta));
   const amount = Number(c.amount).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -199,7 +218,7 @@ function preview(data, actions, saved, onEdit) {
     h('div', { class: 'review-facts' },
       section('Budget', bar(strong((c.currency || cfg.currency) + ' ' + amount), note('total · ' + period))),
       section('Platform', bar(strong(platforms[c.platform]), note(c.country || cfg.country)))),
-    h('div', { class: 'ap-preview' }, section('Creatives', ad),
+    h('div', { class: 'ap-preview' }, section('Ad preview', ad),
       section('Landing page', landing, c.url && external(c.url, c.url))),
     !review && c.metrics && stats({ Spend: c.currency + ' ' + c.metrics.spend, ROAS: c.metrics.roas == null ? 'Unknown' : Number(c.metrics.roas).toFixed(2) + '×',
       Tracking: c.metrics.tracking, Checked: stamp(c.metrics.at) }),
@@ -241,7 +260,7 @@ export function automation(request, onSaved, initialSite) {
   return { dialog, open, trigger: button('Automation settings', open) };
 }
 
-export function campaignDetail(page, request, data) {
+export function campaignDetail(page, request, data, placements, drawItem) {
   const notice = h('div', { class: 'ws-notice', role: 'status' });
   const body = h('div', { class: 'ws-content' });
   let editing = false;
@@ -257,7 +276,7 @@ export function campaignDetail(page, request, data) {
     body.replaceChildren(bar(h('h1', {}, data.board.name),
       h('span', { class: 'campaign-status ' + status }, statusLabel(status))),
       preview(data, actions(data, request, dialog, saved), saved,
-        dirty => { editing = dirty; notice.textContent = ''; }));
+        dirty => { editing = dirty; notice.textContent = ''; }, placements, drawItem));
   }
   async function refresh() {
     if (editing || dialog.open || !page.isConnected) return;

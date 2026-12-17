@@ -18,9 +18,10 @@ The scheduled client uses your plan. It receives your public profile, research e
 
 ## Review a campaign
 
-Open **Campaigns** and click a campaign marked **Awaiting review**. Review the budget, platform, creatives and landing page together. Open **Automation settings** from the campaign list to see the activity history.
+Open **Campaigns** and click a campaign marked **Awaiting review**. Review the budget, platform, ad preview and landing page together. Open **Automation settings** from the campaign list to see the activity history.
 
-- Choose **Add image** to attach a PNG or JPEG. Your assistant can also attach an uploaded image when it saves the draft. The Google Search launcher sends text only.
+- Google Search uses the same text assets as the launch request. Choose **Show another combination** to see a different order. Google selects which assets appear each time.
+- Other channels show proposed placements for manual handoff. Switch between Facebook and Instagram for Meta. Attach an image for a feed post or chat card, or a video for TikTok. Review the final placement in the destination platform before launching.
 
 - **Approve copy** saves your review without publishing the page, launching the ad or committing a budget. The campaign shows **Copy approved**.
 
