@@ -123,8 +123,8 @@ export function autopilot(data, ui) {
     ...tabs({
       Campaigns: () => campaigns.length ? campaigns.map(card) : [note(cfg.client === 'chat' ?
         'Ask your assistant to draft an Autopilot campaign for ' + site + '.' : 'Your next completed research pass will propose a campaign.')],
-      Research: () => r ? [note(r.coverage), r.questions.map(q => row(strong(q.question), q.buyer_intent.reason)),
-        r.sources.map(s => row(external(s.url, s.title), s.detail))] : [note('Waiting for the first research pass.')],
+      Research: () => r ? [note(r.coverage), ...r.questions.map(q => row(strong(q.question), q.buyer_intent.reason)),
+        ...r.sources.map(s => row(external(s.url, s.title), s.detail))] : [note('Waiting for the first research pass.')],
       Decisions: () => data.history.map(e => row(strong(e.action + (e.campaign ? ' · ' + e.campaign.slice(0,8) : '')),
         [e.reason, e.expected, e.actual && 'Spend ' + money(e.actual.spend)].filter(Boolean).join(' · '), note(stamp(e.at))))
     })];
