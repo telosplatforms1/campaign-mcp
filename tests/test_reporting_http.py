@@ -86,6 +86,11 @@ class ReportingHttpTests(IsolatedAsyncioTestCase):
                 for name, remote in hosted.items():
                     self.assertEqual(remote["inputSchema"], local[name].inputSchema)
                     self.assertEqual(remote.get("description"), local[name].description)
+                self.assertTrue(hosted["connector_setup_guide"]["_meta"][managed.META])
+                guide = await rpc("tools/call", {"name": "connector_setup_guide",
+                    "arguments": {"provider": "microsoft", "approach": "telos"}},
+                    headers={**BASE_HEADERS, "x-campaign-owner": str(owner)})
+                self.assertEqual(guide["structuredContent"]["guides"][0]["name"], "Microsoft Advertising")
                 args = {"name": "save_brand_design", "arguments": {"brand": "telos", "content": "# Telos"}}
                 self.assertTrue((await rpc("tools/call", args))["isError"])
                 first = await rpc("tools/call", args, headers={**BASE_HEADERS, "x-campaign-owner": str(owner)})

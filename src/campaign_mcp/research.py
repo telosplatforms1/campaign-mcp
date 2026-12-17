@@ -2,6 +2,7 @@
 
 from datetime import datetime
 import os
+from typing import Literal
 
 import httpx
 
@@ -53,12 +54,18 @@ def validate_topic(topic: str) -> str:
     return topic
 
 
-def set_campaign_research_topic(topic: str) -> dict:
-    """Add a Distribution Factory research topic for daily searches at 11 AM and 4 PM Eastern. Call once per topic. Saving the same topic again keeps its search progress."""
+def set_campaign_research_topic(topic: str, source: Literal["providers", "codex", "claude"] | None = None) -> dict:
+    """Add a Distribution Factory research topic for daily searches at 11 AM and 4 PM Eastern. Call once per topic. Saving the same topic again keeps its search progress.
+    For local web leads, select codex or claude only with consent to use that signed-in plan.
+    Omission preserves the current source, defaulting to configured research providers for new topics."""
     topic = validate_topic(topic)
+    if source is not None and source not in ("providers", "codex", "claude"):
+        raise CampaignResearchError("Unknown research source.")
+    if source in ("codex", "claude") and (uses_telos() or managed_file()):
+        raise CampaignResearchError("Personal subscriptions are only available in local research.")
     if uses_telos():
         return _request("PUT", "topic", json={"topic": topic})
-    return local_research.save_topic(topic)
+    return local_research.save_topic(topic, source)
 
 
 def get_campaign_research_topic() -> dict:

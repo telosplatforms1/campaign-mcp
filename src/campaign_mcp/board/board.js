@@ -1,3 +1,4 @@
+import { sidebar, sections } from './sidebar.js';
 import { h, icon } from './dom.js';
 import { check, closestRatio, length, list, ratioOf, textOf } from './checks.js';
 import { draw } from './templates.js';
@@ -51,9 +52,10 @@ class CreativeBoard extends HTMLElement {
     this.views = new Map();
     this.pending = new Map();
     this.saving = Promise.resolve(true);
+    const reveal = () => { this.page.hidden = false; };
     this.attachShadow({ mode: 'open' }).append(
-      h('link', { rel: 'stylesheet', href: new URL('./board.css', import.meta.url).href }),
-      this.page = h('div', { class: 'page' }, h('p', { class: 'status', role: 'status' }, 'Loading…')),
+      h('link', { rel: 'stylesheet', href: new URL('./board.css', import.meta.url).href, onload: reveal, onerror: reveal }),
+      this.page = h('div', { class: 'page', hidden: true }, h('p', { class: 'status', role: 'status' }, 'Loading…')),
     );
     this.load();
   }
@@ -75,6 +77,15 @@ class CreativeBoard extends HTMLElement {
 
   async load() {
     try {
+      const section = location.pathname.slice(1);
+      if (section === 'connectors') {
+        const { connectors } = await import('./connectors.js');
+        return await connectors(this.page, (options, path = '') => this.request('/connectors' + path, options));
+      }
+      if (Object.hasOwn(sections, section)) {
+        const { workspace } = await import('./workspace.js');
+        return await workspace(this.page, section, (path, options) => this.request('/workspace/' + path, options));
+      }
       if (!this.boardId) {
         const list = new CampaignList(this.page, (path, options) => this.request(path, options));
         this.watch = setInterval(() => document.hidden || list.load().catch((error) => { list.notice.textContent = error.message; }), 3000);
@@ -86,8 +97,13 @@ class CreativeBoard extends HTMLElement {
       this.selected = data.board.items[0]?.id;
       this.page.replaceChildren(
         this.heading = h('h1', { class: 'hidden' }),
-        h('header', { class: 'side-bar' }, h('a', { class: 'home', href: data.board.competitor_of ? '/#competitors' : '/' }, icon('back'), data.board.competitor_of ? 'Competitor ads' : 'Campaigns'), this.nav = h('nav', { class: 'nav', 'aria-label': 'Platforms' }),
-          h('p', { class: 'approximate' }, 'Previews are approximate.')),
+        sidebar(this.page, {
+          competitor: !!data.board.competitor_of,
+          extra: h('div', {}, data.board.competitor_of && h('a', { href: '/#competitors', 'aria-current': 'page',
+            title: 'Competitor ads', 'aria-label': 'Competitor ads' }, icon('compare'), h('span', {}, 'Competitor ads')),
+            this.nav = h('div', { class: 'df-folders', role: 'group', 'aria-label': 'Platforms' })),
+          footer: h('p', { class: 'df-foot' }, 'Previews are approximate.'),
+        }).shell,
         h('div', { class: 'bar' }, h('div', { class: 'title' }, this.named = nameField(data.board.name, (name) => name && this.rename(name)),
           this.notice = h('span', { class: 'notice', role: 'status' }), this.approveAll = h('span')), this.bar = h('div', { class: 'controls' })), this.picker = h('div', { class: 'picker', popover: 'auto', role: 'group', 'aria-label': 'Where this campaign launches', onbeforetoggle: () => this.placePicker() }),
         this.grid = h('main', { class: 'grid' }), this.panel = h('aside', { class: 'panel', 'aria-label': 'Selected placement', onfocusin: () => this.showCard() }),
@@ -344,12 +360,13 @@ class CreativeBoard extends HTMLElement {
   renderNav() {
     const platforms = [...new Set(this.launching.map((item) => this.spec(item).platform))];
     this.nav.replaceChildren(...(platforms.length ? ['All', ...platforms] : []).map((platform) => {
-      return h('button', { type: 'button', 'aria-pressed': String(platform === this.platform), onclick: () => {
+      const label = platform === 'All' ? 'All platforms' : platform;
+      return h('button', { type: 'button', 'aria-label': label, title: label, 'aria-pressed': String(platform === this.platform), onclick: () => {
         this.platform = platform;
         this.render();
         this.listScroll = 0;
         this.focusItem(false);
-      } }, platform === 'All' ? 'All platforms' : platform);
+      } }, h('span', { class: 'df-short', 'aria-hidden': 'true' }, platform.slice(0, 2)), h('span', {}, label));
     }));
   }
 

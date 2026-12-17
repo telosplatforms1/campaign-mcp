@@ -7,12 +7,42 @@ choose [how to sign in to ad accounts](#two-ways-to-connect-ad-accounts): locall
 own platform developer apps, or through Telos, which is free and needs
 no developer apps or keys of your own, except an API key for ChatGPT Ads.
 
+## Local app
+
+Run `uv run campaign-mcp board` and use **Website setup** to add the public
+brand, topics and competitors. The sidebar opens the same local reports used
+by the research tools. The site picker switches between saved websites.
+Changing a research profile starts a new visibility series.
+
+- **AEO/GEO** lists questions, engine coverage, recorded answers and citations.
+  Record a completed answer to add its external citations to **Backlinks**.
+  Local models stay separate. Schedule ChatGPT Search in **Monitoring**.
+- **Wallet** shows your shared Telos balance and recent transactions. Use **Add credits**
+  for the same checkout and auto-reload settings you use in Telos.
+- **Backlinks** tracks prospects and verified links. **Article inclusion**
+  shows publisher evidence and can analyze pasted public HTML.
+- **Content** generates briefs and accepts public page snapshots for offline
+  checks. **Competitor research** compares answer coverage, links to audited
+  pages and opens saved competitor ad boards.
+- **Ad drafts**, **Ad performance** and **Research signals** use saved records.
+  Drafts, past ad boards, competitor ad boards and signals span the local
+  profile. Saved ad results are matched by brand.
+- **HARO inbox** stays optional. Opening a report does not access a mailbox,
+  query an engine, publish, send outreach or enable a schedule.
+
+## Article inclusion and link monitoring
+
+Use the [editorial workflow](EDITORIAL.md) to review AI citations and competitor
+links, prepare sourced comparison entries, and track owner decisions and link
+changes. The local reader is optional. No subscription or sending integration is required.
+
 ## Answer visibility (AEO and GEO)
 
-Use the [private browser review](VISIBILITY.md#private-browser-observations)
-to plan due questions, export an offline worksheet, or run optional Playwright
-sessions. See [scheduled browser collection](VISIBILITY.md#scheduled-browser-collection)
-for authorized engines and guided fallback. No subscription is required.
+Automated ChatGPT AEO requires a paid integration because each live search
+uses a provider API. Telos charges the configured provider cost with no markup,
+up to US$0.0015 per completed answer. Local page audits, question generation
+and saved reports remain free. [Set up your wallet](VISIBILITY.md#optional-chatgpt-search-through-telos)
+or see [local tools](VISIBILITY.md#live-ai-browser-adapters) for existing deployments.
 
 Run the [offline walkthrough](VISIBILITY.md) or ask for an answer visibility
 audit during onboarding. Use your existing public website snapshots, topics
@@ -20,6 +50,17 @@ and competitor list. No key or subscription is needed. The audit produces
 content briefs and test questions. Import observed answers to compare engines
 and prioritize citation sources for backlink review. Optional local model
 checks stay separate. Missing measurements remain unknown.
+
+### Buyer intent
+
+Ask the model in your connected chat to score purchase readiness for your product.
+It supplies a score from 0 to 100 and a short reason for each query. Distribution
+Factory validates and sorts those judgments. Queries without an assessment
+stay unscored. No extra model account or API call is required for scoring.
+
+In **AEO/GEO → Questions**, use **Copy scoring request** to ask your agent to
+score the current profile. For a preview without saving, ask the agent to use
+`score_aeo_buyer_intent`. See [scoring and data sources](VISIBILITY.md#buyer-intent-scoring).
 
 ## Website discovery and optional HARO
 
@@ -34,6 +75,12 @@ No ad account, inbox or journalist subscription is required.
   Use your own account to receive digests and submit answers yourself.
   If you already subscribe, confirm that to the assistant. No password,
   forwarding, shared subscription or submission service is involved.
+- **Open the [private HARO inbox](HARO.md)** from the Campaigns sidebar
+  in `campaign-mcp board`, or run `campaign-mcp haro example.com` separately.
+  Connect your free Connectively account to read open HARO questions. Filter
+  by topic and deadline, write your own answer and open the source to submit.
+  Digest import and read-only mailbox checks are optional fallbacks. The
+  [Connectively MCP extension](https://www.connectively.us/mcp) needs no paid plan.
 - **Review my HARO requests** uses your client's authorized Gmail or Outlook
   connector only when requested. Keep private queries out of the public queue.
 - **Enable daily discovery** separately opts this site into one rotating public
@@ -79,20 +126,32 @@ claude mcp add --scope user --transport stdio distribution-factory -- uv --direc
 Open a new chat and start with a brand audit: run the **Get started** prompt
 (`/mcp__distribution-factory__get_started` in Claude Code) or ask **“Audit my website
 https://example.com.”** Once you provide the URL, the assistant reads the public site directly with
-its own web tools and saves five documents for the brand: `PRODUCT.md` (what it
-does and its features), `CLIENTS.md` (who it sells to), `COMPETITION.md`
-(competitors and a feature comparison table), `BRAND.md` (brand type, tone,
-topics and themes) and `RESEARCH.md` (suggested topics to track). It also saves
-a `DESIGN.md` if the brand has none. It then asks you to sign in to your ad accounts,
-through Telos or locally with your own platform apps, and [shows
-the campaigns you already ran](#learn-from-past-ads) with their results. If you would
-rather not sign in, paste results, share an export or skip this. Next it proposes a wedge, the one
-buyer, problem and offer to win first, or asks you for one when the site does
-not make it clear. Once you agree, it is saved in `HYPOTHESIS.md` as [a test](#find-and-test-wedges) and guides later
-campaigns. It then suggests topics that fit the wedge, asks which to track, saves your picks as [research topics](#distribution-factory-research)
-and marks them in `RESEARCH.md`. Saving topics needs no keys; fetching results
-needs your own `XAI_API_KEY` and `PERPLEXITY_API_KEY`.
-The audit itself needs no ad accounts, only an assistant that can browse the web.
+its web tools and saves product, audience, competitor and brand notes. It
+records design details and flags anything it could not verify.
+
+You can specify **Telos** or **Open source** in your opening message. The
+assistant remembers your choice for that website. Change it in **Website
+setup → Edit → Connector preference** or ask the assistant to change it.
+This preference selects setup instructions. Your sign-ins, provider permissions
+and research backend stay unchanged.
+
+The first review covers visibility in AI answers, content ideas, competitors,
+research signals, backlink prospects, article inclusion and optional HARO.
+It also explains private campaigns, drafts, ad performance and Connectors.
+The assistant recommends one concrete improvement. No ad account or paid
+subscription is required for this review.
+
+Website topics generate questions and content briefs. Only topics you
+specifically ask to monitor go into **Research signals**. Daily discovery
+and HARO start off. A page audit cannot measure live AI mentions. Use
+Wallet to set up the optional paid ChatGPT integration. The local competitor
+worker can refresh eligible saved ads while the app runs. The welcome
+reports worker status separately from the initial audit.
+
+If you request an ad campaign, connect the relevant accounts, share an
+export or skip sign-in. The assistant can [review past campaigns](#learn-from-past-ads)
+and propose [a test](#find-and-test-wedges). A private plan never authorizes
+publication, outreach or spending.
 
 ### Pick up where you left off
 
@@ -136,10 +195,10 @@ commands.
 | LinkedIn inventory | A [LinkedIn Advertising API app with native OAuth and PKCE](#connect-linkedin), its client ID, and access to the ad account. |
 | LinkedIn performance reporting | `r_ads_reporting`, requested by default locally and through the [hosted Distribution Factory](#shared-distribution-factory-in-galileo-instinct-and-claude). |
 | New LinkedIn Single Image Ads | `rw_ads` and `w_organization_social`, requested by default locally and through the [hosted Distribution Factory](#shared-distribution-factory-in-galileo-instinct-and-claude), as a LinkedIn member with the required Page role. |
-| Google Ads inventory, reporting, and paused ad creation | The optional `google` dependency, [Google Application Default Credentials with the Ads scope](#connect-google-ads), and access to the ad account. |
+| Google Ads inventory, reporting, and paused ad creation | A desktop OAuth client in an enabled Cloud project, or [Google Application Default Credentials](#connect-google-ads) with the optional `google` dependency. |
 | ChatGPT Ads inventory, reporting and paused ad creation | An [Advertiser API key](#connect-chatgpt-ads) for the ad account. Use a read-only key for reporting or a key with write access for creating ads. |
 | X Ads and Meta Ads through their own Ads MCP servers | [Browser consent for the ad account](#connect-x-ads-and-meta-ads). X needs your own X app in `X_ADS_CLIENT_ID`. Meta needs your own Meta app in `META_ADS_CLIENT_ID`. |
-| Fetching new research or running the local research worker | Your own `XAI_API_KEY` and `PERPLEXITY_API_KEY` in the [research process environment](#run-local-searches-with-your-own-keys). |
+| Fetching new research or running the local research worker | Your own xAI and Perplexity keys in Connectors or the [research process environment](#run-local-searches-with-your-own-keys). |
 | Loading the landing-page design skill | GitHub CLI (`gh`) and network access for the [first Impeccable download](#build-a-landing-page-from-a-reference-site). The verified copy is cached locally. |
 | Ad accounts [through Telos](#two-ways-to-connect-ad-accounts) | A Telos account, plus access to the ad accounts you connect. |
 | Research through the hosted Distribution Factory | A [Telos account and browser OAuth](#instinct-with-telos-managed-storage). The hosted worker uses Telos's provider keys. |
@@ -147,15 +206,60 @@ commands.
 
 ## Two ways to connect ad accounts
 
-A local install connects with your own platform apps and keys. Ask your
-assistant to connect ad accounts and `connect_ad_accounts` returns the steps
-for each platform, such as `campaign-mcp login` or Application Default
-Credentials. Grants stay in your local profile.
+Open **Connectors** in the sidebar of `campaign-mcp board`. The page covers
+all websites in your local profile. Viewing a tab leaves sign-ins unchanged.
+Select **Telos** or **Open source** first, then **Setup guides** or a provider name for direct links, steps, permissions,
+costs and troubleshooting. The same guide is available inside the setup form.
+Use **Copy** to register a displayed redirect URL exactly as shown.
+
+The agent can answer “Where do I get Reddit Ads credentials?” with
+`connector_setup_guide(provider="reddit", approach="open_source")` or explain
+managed consent with `connector_setup_guide(provider="reddit", approach="telos")`.
+Omit the provider for the directory. Looking up help never starts sign-in.
+The local board and the hosted MCP catalog use the same guide definitions.
+
+- **Open source** → **Setup** opens a credential form for your provider.
+  Enter the requested values, choose **Save credentials** and approve browser
+  consent when prompted. **Verify** checks live access. **Manage** replaces or
+  removes saved credentials. **Disconnect** clears just the OAuth sign-in.
+  No terminal or restart is required for these changes.
+- **Telos** → **Sign in to Telos** opens the approval page in one click.
+  After approval, return and select **Refresh**. Connect individual platforms
+  here. For reports choose **Connect → Reporting only → Continue** and
+  select **Refresh** after the provider approves. Signing out on this device returns ad
+  tools to local credentials. Telos keeps its separate platform connections.
+
+The local board uses macOS Keychain, Windows Credential Manager or Linux
+Secret Service through [keyring](https://keyring.readthedocs.io/en/latest/).
+A working, unlocked device store is required for in-app saving. An unavailable
+store stops the save. Entered credentials and OAuth grants for apps configured
+this way stay in the device store. The profile records the field names and
+sign-in markers. The app never shows saved values again. Replacing credentials
+clears the previous app sign-in. Revoke access separately at the provider.
+Existing file-based sign-ins and Telos sign-in storage are unchanged.
+
+The board, local MCP process and local research worker must run as the same OS
+user with the same configuration profile and keyring access. Existing environment
+settings take precedence for the corresponding fields. For headless servers use
+the environment and CLI instructions below. Each user supplies their own developer
+accounts and any provider keys they choose to use.
+
+The board requests reporting access by default. Authorizing ad access still
+leaves the existing ad approval step in place. Under **Other connectors**,
+choose project files and report imports or open GitHub and PostHog setup in
+Telos. Research, AI search and HARO remain independent of ad sign-in.
+
+A local install connects with your own platform apps and keys. The agent’s
+`connect_ad_accounts` tool includes the same in-app steps for each local
+platform. The command-line instructions below remain available for headless
+installations.
 
 Or choose Telos, which uses its own platform apps, so you skip registering yours.
-Open the link your assistant gives you, on the same computer, and approve once. You land on
-the Telos page where you connect the ad accounts you use. Say "done" in the same chat:
-there is nothing to add or restart. The ad account sign-ins stay on Telos's servers, and this
+Open the link your assistant gives you on the same computer. Approve Telos access.
+For reporting, return to **Connectors → Telos → Refresh** and connect the
+selected provider, or ask the agent for the provider's read-only link.
+After provider consent, say “done” in the same chat.
+There is nothing to add or restart. The ad account sign-ins stay on Telos's servers, and this
 machine keeps only a Telos sign-in, which lasts 90 days.
 
 While you are signed in, the ad account, ad draft and ad creation tools use Telos instead of
@@ -165,7 +269,7 @@ your machine. Pictures an ad uses are sent to Telos with its draft. Run
 
 ## Connect TikTok Ads
 
-Use the official TikTok for Business MCP server. In Telos, select TikTok Ads in Ad connections.
+Use the official TikTok for Business MCP server. In Connectors, select Telos, refresh and choose TikTok Ads.
 For an independent local installation run `campaign-mcp login --provider tiktok --read-only`.
 The CLI registers a public OAuth client for its local callback and uses PKCE. A pre-registered
 local client can supply `TIKTOK_ADS_MCP_CLIENT_ID`. Telos uses a separate public MCP client
@@ -372,7 +476,8 @@ Unavailable metrics and ratios with a zero denominator are null.
 
 ## Connect ChatGPT Ads
 
-Create an Advertiser API key in Ads Manager settings and inject it as
+Create an Advertiser API key in Ads Manager settings and save it in
+**Connectors → Open source → ChatGPT Ads → Setup**. For a service, inject it as
 `OPENAI_ADS_API_KEY` into the trusted local Distribution Factory process from your
 secret store. Each key is scoped to one ad account. [OpenAI Ads authentication](https://developers.openai.com/ads/api-reference/authentication)
 
@@ -408,8 +513,14 @@ and edits in Ads Manager. [OpenAI campaign management](https://developers.openai
 
 ### Google Ads in Distribution Factory
 
-For direct Google Ads access, install the optional Google dependency from the
-checkout.
+In **Connectors → Open source → Google Ads → Setup**, enter a desktop OAuth
+client ID and client secret. Google [manages Google Ads API access in the Cloud project](https://developers.google.com/google-ads/api/docs/api-policy/developer-token). Select **Continue to
+Google** and approve access. The board uses Google's [desktop OAuth flow](https://developers.google.com/identity/protocols/oauth2/native-app)
+with a loopback callback. Removing this configuration returns the app to
+external Application Default Credentials if available.
+
+For the external credentials option, install the optional Google dependency
+from the checkout.
 
 ```sh
 uv sync --extra google
@@ -421,6 +532,39 @@ For a production ad account, the project needs Explorer access or higher.
 Make the credentials available to the MCP process and call
 `google_ads_auth_status` to check the connection. [Google Ads credential
 setup](https://developers.google.com/google-ads/api/docs/developer-toolkit/mcp-server)
+
+### Estimate buyer intent for a Google Ads plan
+
+Ask Distribution Factory to rank keywords for a Google Ads campaign in a
+specific market. The read-only `google_ads_buyer_intent` tool uses the existing
+Google Ads connection. It looks up the account currency and requests historical
+metrics from Keyword Planner. This requires a project with [planning access](https://developers.google.com/google-ads/api/docs/api-policy/access-levels).
+The tool neither creates ads nor changes bids or budgets.
+
+```json
+{
+  "customer_id": "1234567890",
+  "keywords": ["invoicing software", "compare invoicing tools", "buy invoicing software"],
+  "geo_target_id": "2124",
+  "language_id": "1000",
+  "assessments": {
+    "invoicing software": {"score": 38, "reason": "Broad category search with no specific need."},
+    "compare invoicing tools": {"score": 69, "reason": "Evaluating vendors but no timeline given."},
+    "buy invoicing software": {"score": 87, "reason": "Explicit purchase goal but product requirements are unclear."}
+  }
+}
+```
+
+Replace the example customer ID. Use 1–100 keywords and one Google geographic
+target ID per call. This example selects Canada and English. The output groups
+close variants that share volume and reports average CPC in account currency
+when available. The calling model supplies assessments before the lookup.
+The highest scored variant represents each group. Other scored variants keep
+their individual assessments. CPC and search volume have no effect on intent.
+Omit assessments for metrics alone. Google receives only the planning inputs.
+Treat scores as planning estimates. Check sales and ROAS before changing spend.
+Keep [Google Ads data](https://support.google.com/adspolicy/answer/6169371)
+within campaign planning. The tool does not save its results to AEO.
 
 ### Official Google MCP server
 
@@ -985,9 +1129,79 @@ provider keys.
 Tell your agent “Track inference pricing and new model releases for campaigns”
 to save both topics. Adding a topic preserves the topics already saved.
 
+### Monitor a website
+
+Open **Website setup → Monitoring** or ask your agent for monitoring during
+onboarding. Select checks per website, then enable monitoring. The existing
+11 AM and 4 PM Toronto schedule picks up the next slot, including daylight
+saving changes. **Run now** queues a check without moving the next slot.
+**Pause** keeps your history. Monitoring is off until requested, independent
+of saved topics, daily discovery, HARO and ad permissions.
+
+| Frequency | Evidence |
+| --- | --- |
+| Both reports | Research and social leads, attributable commentary, matching open HARO requests and deadlines |
+| Daily | Up to six competitor pages and pricing leads, AEO/GEO, twelve rotating publisher candidates for backlinks and article inclusion, ad performance |
+| Weekly | Saved competitor ad signals, up to eight website pages for content briefs and basic HTML checks |
+
+The first report is a baseline. Later reports distinguish changes in the
+sample, fresh and carried evidence, failures and unavailable sources.
+Changes in search results or page text do not establish a price change.
+A missed or blocked link never marks an earned link lost. The competitor
+worker separately refreshes eligible saved creatives. AI inclusion uses
+observed answers only. In **Wallet**, sign in to Telos and authorize ChatGPT.
+Choose **Monitoring → Edit checks → AEO/GEO → ChatGPT Search via Telos**
+and save only after reviewing the recurring API cost. Each batch checks up
+to three due questions. Each answer stays current for seven days.
+Review pauses in **AEO/GEO → Engines** and earlier answers in **History**.
+See [pricing and setup](VISIBILITY.md#optional-chatgpt-search-through-telos).
+The local HARO check needs a running board with the user's connected feed
+and self-managed HARO enabled. It records counts only. No email scanning,
+publishing, outreach, spending or ad changes are triggered.
+
+**Open source** runs public checks and reads saved evidence without keys.
+Leave the local board, MCP server or research worker running. An external
+scheduler can also invoke `campaign-mcp research-due` on the same profile.
+Missed slots coalesce into a single run. The app alone checks website
+reports, while standalone topic and daily discovery jobs use the research
+worker. Live ad reporting is opt-in per local platform and includes **all**
+its connected accounts, grouped by currency. It does not attribute account
+totals to a particular website.
+
+**Optional AI search** uses one signed-in local Codex or Claude Code search
+per report for selected web categories. The client must be on the worker's
+PATH, signed in to a subscription and support web search. It receives
+public website, brand, topics, competitors, date and selected categories.
+These searches use the user's plan limits. Failed sign-in or search leaves
+a coverage gap. There is no fallback to a metered API. Separate topic jobs
+can use `set_campaign_research_topic(topic, source="codex")` or
+`source="claude"`. Each selected topic is a separate search. Existing
+provider jobs keep their settings until explicitly changed. The topic
+source `providers` uses the configuration below.
+
+**Hosted Telos** runs in each owner's state-enabled MCP worker. The
+`managed` source uses Telos research credentials. Choose `public` for
+saved and public evidence alone. Operators can enable the public HTTPS
+reader via `CAMPAIGN_MCP_MANAGED_PUBLIC_READS=1` and separately authorize
+[AI collectors](VISIBILITY.md). Server jobs never use someone's personal
+CLI login, inbox or request-scoped ad grants. The legacy direct Telos
+research API handles topics only. Enable hosted website reports through
+the state-enabled MCP endpoint. Choosing Telos setup on a local board
+does not move that board's reports or credentials to the server.
+
+After Website setup, use `configure_monitoring(website, enabled=True)`
+with optional `categories`, `source`, `engines`, local `platforms` and `run_now`.
+Read `monitoring_report(website, limit=8)` for settings, coverage, sources,
+actions and history. The service keeps the latest 60 reports per site and
+returns up to 30 at once. Unfiltered `list_campaign_opportunities` also
+includes the latest report summary per website in the requested period.
+Reports stay in the owner's workspace.
+
 ### Run local searches with your own keys
 
-Store `XAI_API_KEY` and `PERPLEXITY_API_KEY` in your secret manager or service
+Use **Connectors → Open source → Other connectors** to save the two keys
+individually. The local worker reads them at request time. Alternatively,
+store `XAI_API_KEY` and `PERPLEXITY_API_KEY` in your secret manager or service
 manager and inject them as environment variables only into the trusted
 research process below. Keep the values out of chat, the repository, the
 agent's MCP configuration, and any shell that launches the coding agent.
@@ -1042,8 +1256,7 @@ files from the usual locations.
 A sandbox scheduler can invoke `campaign-mcp research-due` with the same
 setting at 11 AM and 4 PM in `America/Toronto`. The command searches topics
 that are due and skips topics already running. A scheduler that
-runs outside the sandbox can wake it before invoking the command. The command
-still needs a configured research provider connection to collect findings.
+runs outside the sandbox can wake it before invoking the command. Website checks can also run without provider keys. Live web searches need an enabled research source.
 
 ### Instinct with Telos-managed storage
 

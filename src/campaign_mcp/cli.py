@@ -1,6 +1,5 @@
 import argparse
 import json
-import os
 import sys
 import webbrowser
 from getpass import getpass
@@ -10,12 +9,12 @@ from typing import get_args
 import anyio
 from mcp.server.fastmcp import FastMCP
 
-from . import visibility
+from . import monitoring, visibility
 
 from . import competitor_tracking, history_sources, sales_sources
 
-from .catalog import AD_ACCOUNT_TOOLS, AD_CREATIVE_CHECK, CONNECTION_META, CREATIVE_DIRECTION, EXISTING_CONNECTORS, KEEP_HYPOTHESES_CURRENT, LANDING_PAGE_GUIDANCE, PAID_ADS, REPLY_STYLE, ROAS_POLICY, campaign, find_wedge, get_started, register_tools
-from . import ads_mcp, board_server, boards, drafts, instinct, linkedin, local_research, oauth, openai_ads, reddit, research, summary, telos_sign_in
+from .catalog import AD_ACCOUNT_TOOLS, AD_CREATIVE_CHECK, CONNECTION_META, CREATIVE_DIRECTION, EXISTING_CONNECTORS, KEEP_HYPOTHESES_CURRENT, LANDING_PAGE_GUIDANCE, ONBOARDING, REPLY_STYLE, ROAS_POLICY, campaign, find_wedge, get_started, register_tools
+from . import ads_mcp, board_server, connector_guides, connector_store, boards, drafts, instinct, linkedin, local_research, oauth, openai_ads, reddit, research, summary, telos_sign_in
 
 
 class LocalServer(FastMCP):
@@ -72,6 +71,9 @@ class LocalServer(FastMCP):
                 return await super().call_tool(name, arguments)
         if name in AD_ACCOUNT_TOOLS and name not in {tool.name for tool in await super().list_tools()}:
             raise ValueError("This ad tool is unavailable.")
+        if name == "connect_ad_accounts":
+            # The gateway may default to management for a write-capable grant.
+            arguments = {"read_only": True, **(arguments or {})}
         if name in AD_ACCOUNT_TOOLS and (grant := telos_sign_in.grant()):
             needs_write = name == "connect_ad_accounts" and not arguments.get("read_only")
             if not needs_write or telos_sign_in.WRITE_SCOPE in grant.scopes:
@@ -88,13 +90,13 @@ class LocalServer(FastMCP):
 server = LocalServer(
     "Distribution Factory",
     instructions=(
-        f"{REPLY_STYLE} {PAID_ADS}{ROAS_POLICY} "
+        f"{REPLY_STYLE} {ONBOARDING}{ROAS_POLICY} "
         f"{visibility.CONTENT} For AEO/GEO call distribution_setup and answer_visibility_report. "
         "For backlinks and HARO use distribution_setup. The user receives and submits through their own "
         "HARO account. Never route HARO through ad sign-in. "
-        "When the user starts or comes back to Distribution Factory, call get_started before asking them anything and follow it: "
-        "it continues their saved work, or audits a new user's website. They connect ad accounts through "
-        f"Telos or locally with their own platform apps; let them choose. {EXISTING_CONNECTORS} "
+        "Except for connector help, when the user starts or comes back to Distribution Factory, call get_started before asking them anything and follow it: "
+        "it continues their saved work, or audits a new user's website. "
+        f"{EXISTING_CONNECTORS} "
         "Use the same audit when the user asks to audit their website, product or competitors. "
         "During competitor analysis, follow find_competitor_ads sampling instructions and call "
         "review_competitor_sample per provider before saving. Assess every verified ad using current evidence and saved history. "
@@ -106,8 +108,9 @@ server = LocalServer(
         "where permitted. A web search or page fetch cannot verify an ad. Report specific blockers and user_opens links. "
         "When the user wants to work out, change or review who to win first, or what is assumed, proven or disproven, call the find_wedge tool and follow it. "
         f"{KEEP_HYPOTHESES_CURRENT} "
-        "For marketing or campaign requests, first call get_started with any supplied website before asking questions. Follow the returned first step. Use campaign after the audit. "
-        "When someone asks to log in, use connect_ad_accounts to get the sign-in link or steps. "
+        "For marketing or campaign requests, first call get_started with any supplied website before asking questions. Use campaign after the audit only for requested paid campaigns. "
+        f"{connector_guides.INSTRUCTIONS} "
+        "For a requested Telos ad login, use connect_ad_accounts with read_only=true for reports. "
         "Show the links, let the user authorize each account, then call complete_ad_sign_in. "
         "For ChatGPT Ads, use openai_ads_auth_status to verify the Advertiser API key. "
         "Never ask a user to paste app secrets or OAuth tokens in chat. "
@@ -167,9 +170,19 @@ register_interface(server)
 def main() -> None:
     parser = argparse.ArgumentParser(prog="campaign-mcp")
     commands = parser.add_subparsers(dest="command", required=True)
+    from . import editorial_view
+    inbox = commands.add_parser("haro", help="Open the private local HARO question inbox")
+    inbox.add_argument("website")
+    inbox.add_argument("--topic", action="append", help="Match a topic in place of the saved profile (repeatable)")
+    inbox.add_argument("--imap-host", help="Optional read-only IMAP server over TLS")
+    inbox.add_argument("--imap-user", help="IMAP username, with password prompted privately")
+    inbox.add_argument("--port", type=int, default=0)
+    inbox.add_argument("--no-open", action="store_true")
+    editor = editorial_view.add_cli(commands)
     audit = commands.add_parser("visibility", help="Offline AEO/GEO checks and research")
     audit.add_argument("website", help="Brand domain or URL")
-    audit.add_argument("action", choices=["setup", "audit", "import", "report", "briefs", "prompts", "probe", "browser", "worksheet", "collect", "review", "queue"])
+    audit.add_argument("action", choices=["setup", "audit", "import", "report", "briefs", "prompts", "probe", "browser", "worksheet", "collect", "review", "queue", "evidence", "dashboard"])
+    audit.add_argument("--offset", type=int, default=0, help="Starting row of saved evidence")
     audit.add_argument("--config", help="Trusted local collector JSON file")
     audit.add_argument("--every-minutes", type=int, help="Repeat unattended collect runs at this interval")
     audit.add_argument("--resume", action="store_true", help="Resume one paused engine after resolving the problem")
@@ -216,11 +229,27 @@ def main() -> None:
     import_video.add_argument("path", type=Path)
     board = commands.add_parser("board", help="Open your campaigns in the browser")
     board.add_argument("board_id", nargs="?", help="Show this campaign instead of the list")
+    board.add_argument("--haro-topic", action="append", default=[], help="Fallback topic for the inbox when no profile terms are saved")
     approve = commands.add_parser("approve-ad", help="Review and approve a revision for paused ad creation")
     approve.add_argument("draft_id")
     approve.add_argument("revision")
     approve.add_argument("platforms", nargs="+", choices=get_args(drafts.Platform))
     args = parser.parse_args()
+    if args.command == "haro":
+        from . import haro
+        try:
+            haro.run(args)
+        except (OSError, ValueError) as exc:
+            inbox.error(str(exc))
+        return
+
+    if args.command == "editorial":
+        try:
+            print(editorial_view.command(args, sys.stdin))
+        except (ValueError, TypeError, OSError) as exc:
+            editor.error(str(exc))
+        return
+
     if args.command == "visibility":
         try:
             if args.every_minutes is not None:
@@ -234,6 +263,8 @@ def main() -> None:
 
     if args.command in {"serve", "board", "research-worker"}:
         competitor_tracking.start()
+        if args.command != "research-worker":
+            monitoring.start()
     if args.command == "competitor-due":
         print(json.dumps(anyio.run(competitor_tracking.due)))
         return
@@ -245,7 +276,7 @@ def main() -> None:
         return
 
     if args.command == "board":
-        page = board_server.BoardServer()
+        page = board_server.BoardServer(haro_topics=args.haro_topic)
         print(f"Campaigns: {page.link(args.board_id)}\nPress Ctrl+C to stop.", flush=True)
         webbrowser.open(page.link(args.board_id))
         page.run()
@@ -340,13 +371,13 @@ def main() -> None:
         sys.exit(0 if result["status"] == "connected" else 1)
 
     client_id_env = {"linkedin": "LINKEDIN_CLIENT_ID", "reddit": "REDDIT_ADS_CLIENT_ID"}[args.provider]
-    client_id = args.client_id or os.environ.get(client_id_env)
+    client_id = args.client_id or connector_store.get(client_id_env)
     if not client_id:
         sign_in.error(f"set {client_id_env} or pass --client-id")
 
     try:
         if provider is reddit:
-            client_secret = os.environ.get("REDDIT_ADS_CLIENT_SECRET")
+            client_secret = connector_store.get("REDDIT_ADS_CLIENT_SECRET")
             if not client_secret and sys.stdin.isatty():
                 client_secret = getpass("Reddit Ads app secret: ")
             if not client_secret:

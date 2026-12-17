@@ -244,9 +244,18 @@ def worker():
         time.sleep(3600)
 
 
+_worker_thread: threading.Thread | None = None
+
+
+def running():
+    return _worker_thread is not None and _worker_thread.is_alive()
+
+
 def start():
-    if os.getenv("CAMPAIGN_MCP_COMPETITOR_TRACKING", "1") != "0":
-        threading.Thread(target=worker, name="competitor-tracking", daemon=True).start()
+    global _worker_thread
+    if not running() and os.getenv("CAMPAIGN_MCP_COMPETITOR_TRACKING", "1") != "0":
+        _worker_thread = threading.Thread(target=worker, name="competitor-tracking", daemon=True)
+        _worker_thread.start()
 
 
 def record_auction_insights(

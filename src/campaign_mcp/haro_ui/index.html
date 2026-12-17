@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>HARO inbox · Distribution Factory</title>
+<link rel="stylesheet" href="./fonts.css">
+<link rel="stylesheet" href="./app.css">
+<script defer src="./topics.js"></script>
+<script type="module" src="./app.js"></script>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" class="defs" aria-hidden="true">
+  <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M3 13 6.5 5h11L21 13v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM3 13h5l2 3h4l2-3h5"/></symbol>
+  <symbol id="i-drafts" viewBox="0 0 24 24"><path d="M13 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8M17 3l4 4m-3-5 4 4-10 10-5 1 1-5z"/></symbol>
+  <symbol id="i-done" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></symbol>
+  <symbol id="i-expired" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-topics" viewBox="0 0 24 24"><path d="M3 4h9l9 9-8 8-10-10z"/><circle cx="8" cy="9" r="1.2"/></symbol>
+  <symbol id="i-import" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 14v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/></symbol>
+  <symbol id="i-mail" viewBox="0 0 24 24"><rect x="2.5" y="5" width="19" height="14" rx="2"/><path d="m3 6 9 7 9-7"/></symbol>
+  <symbol id="i-clear" viewBox="0 0 24 24"><path d="M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15m-8 5v5m4-5v5"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="M6 18 18 6M7 6h11v11"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V3H5a2 2 0 0 0-2 2v11h2"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="m12 3 8 3v5c0 5-5 9-8 10-3-1-8-5-8-10V6zM9 12l2 2 4-5"/></symbol>
+</svg>
+<main id="app" hidden>
+  <div id="navigation">
+    <div id="site"></div>
+    <nav id="tabs" aria-label="Request folders"></nav>
+    <div class="tools">
+      <button id="topics" title="Topics"><svg aria-hidden="true"><use href="#i-topics"/></svg><span>Topics</span></button>
+      <button id="import" title="Import digest"><svg aria-hidden="true"><use href="#i-import"/></svg><span>Import digest</span></button>
+      <button id="sync" hidden><svg aria-hidden="true"><use href="#i-mail"/></svg><span id="syncText">Check Mail</span></button>
+      <button id="clear" title="Clear session" hidden><svg aria-hidden="true"><use href="#i-clear"/></svg><span>Clear session</span></button>
+    </div>
+    <p class="df-foot">Drafts stay in this tab until you reload or close it.</p>
+  </div>
+  <div class="desk">
+    <header>
+      <h1>HARO inbox</h1>
+      <span id="banner" hidden>Example requests</span>
+      <span id="status" role="status"></span>
+      <div id="feedPanel" hidden>
+        <span id="feedName"></span>
+        <span id="feedInfo" role="status"></span>
+        <a id="loginLink" rel="noopener noreferrer" target="_blank" hidden>Continue sign-in</a>
+        <label id="pollLabel" hidden><input type="checkbox" id="poll"> Refresh every 15 min</label>
+        <button id="logout" class="quiet">Disconnect</button>
+      </div>
+      <div id="feedDock"></div>
+    </header>
+    <section id="welcome">
+      <div class="intro">
+        <svg class="mail-art" viewBox="0 0 104 82" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
+          <path d="m15 33 37-27 37 27v40H15z" fill="var(--tint)"/>
+          <rect x="26" y="12" width="52" height="51" rx="3" fill="var(--control)"/>
+          <path d="M37 24h30M37 32h30M37 40h16"/>
+          <path d="m15 33 37 23 37-23v40H15z" fill="var(--tint)"/>
+          <path d="m15 73 32-21q5-3 10 0l32 21z" fill="var(--ground)"/>
+        </svg>
+        <p id="explain">Import a HARO digest to find questions that match your expertise.</p>
+        <div id="startDock"><button id="feed" class="primary" hidden>Connect</button>
+          <button id="start" class="primary">Import a digest</button>
+          <button id="demo">Try an example</button>
+        </div>
+        <p class="fine">Prefer email? <a href="https://www.helpareporter.com/" target="_blank" rel="noopener noreferrer">Get HARO digests</a></p>
+      </div>
+    </section>
+    <section id="workspace" hidden>
+      <div class="queue">
+        <div class="filters">
+          <label class="find"><svg aria-hidden="true"><use href="#i-search"/></svg>
+            <input id="search" type="search" placeholder="Search questions or outlets" aria-label="Search questions or outlets">
+          </label>
+          <div class="row"><label><input id="match" type="checkbox"> Topic matches</label>
+            <select id="sort" aria-label="Sort questions"><option value="soon">Deadline</option><option value="fit">Best match</option></select>
+          </div>
+        </div>
+        <div id="list"></div>
+      </div>
+      <article id="reader" hidden>
+        <div class="sheet">
+          <button class="quiet" id="back"><svg aria-hidden="true"><use href="#i-back"/></svg><span id="backLabel">Back to Inbox</span></button>
+          <div class="row byline"><strong id="outlet"></strong><button id="done">Mark done</button></div>
+          <div class="details"><span id="deadline"></span><span id="tags"></span></div>
+          <h2 id="title"></h2>
+          <p id="body"></p>
+          <div id="requirements"><p id="rules"></p></div>
+          <div class="editor">
+            <textarea id="draft" rows="6" aria-label="Your answer" aria-describedby="draftNote" autocomplete="off" placeholder="Write your answer in your own words…"></textarea>
+            <div class="row"><span id="count"></span><button id="copy" class="primary"><svg aria-hidden="true"><use href="#i-copy"/></svg>Copy answer</button></div>
+          </div>
+          <p class="fine" id="draftNote">Reloading or closing this tab clears your drafts.</p>
+          <div class="contact"><a id="original" rel="noopener noreferrer" target="_blank" hidden></a>
+            <span id="address"></span><button id="copyAddress" class="quiet">Copy address</button>
+          </div>
+          <p class="fine" id="instruction"></p>
+        </div>
+      </article>
+      <p id="blank" hidden>Select a question to start writing.</p>
+    </section>
+  </div>
+</main>
+<p id="error" role="alert" hidden></p>
+<div role="status" id="toast" hidden></div>
+<dialog id="dialog" aria-labelledby="dialogTitle">
+  <div class="row"><h2 id="dialogTitle"></h2><button id="close" class="quiet" aria-label="Close"><svg aria-hidden="true"><use href="#i-close"/></svg></button></div>
+  <div id="pastePane" hidden>
+    <p>Paste the full email, including each summary, deadline and query.</p>
+    <textarea id="paste" rows="8" placeholder="Paste your HARO digest…" aria-label="Digest text" autocomplete="off"></textarea>
+    <label for="file">Or choose .eml or .txt files under 3 MB each.</label><input type="file" id="file" multiple accept=".eml,.txt">
+  </div>
+  <div id="topicPane" hidden>
+    <select id="sites" aria-label="Use topics from a website" hidden></select>
+    <p>Separate topics and competitor names with commas. Changes apply to this session.</p>
+    <textarea id="terms" aria-label="Topics" rows="4"></textarea></div>
+  <div id="syncPane" hidden><p id="permission"></p>
+    <p>Checks up to 30 HARO emails from the last seven days. Verify the sender before replying.</p>
+    <label><input id="auto" type="checkbox"> Check every 15 minutes while this tab is open</label></div>
+  <div id="feedPane" hidden><p id="authText"></p><p>You review and submit answers on the original site.</p></div>
+  <p id="notice" role="alert"></p>
+  <button id="confirm" class="primary">Import questions</button>
+</dialog>
+</body></html>

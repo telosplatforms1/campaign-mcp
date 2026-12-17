@@ -1,0 +1,18 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "distribution-connectively"
+version = "0.1.0"
+description = "Read-only Connectively MCP source for the Distribution Factory inbox"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+dependencies = ["httpx>=0.28,<1", "mcp>=1.30,<2"]
+
+[project.entry-points."campaign_mcp.plugins"]
+connectively = "distribution_connectively.plugin:PLUGIN"
+
+[project.entry-points."campaign_mcp.request_sources"]
+connectively = "distribution_connectively:Feed"

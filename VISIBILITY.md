@@ -2,6 +2,94 @@
 
 The AEO audit checks how easily a reader can locate a direct answer on the supplied pages. GEO measurement uses answers you actually observed. Both run locally using the existing open-source dependencies. No signup, key, ad connection, HARO subscription, analytics account or hosted model is needed.
 
+## Buyer intent scoring
+
+In **AEO/GEO → Questions**, click **Copy scoring request**, paste it into
+the chat connected to Distribution Factory and refresh the board after the
+agent saves its judgments. Open **Buyer intent** to see a score and reason or
+edit supporting metrics.
+
+The model in that chat evaluates each question in the context of your product.
+It considers fit, constraints, urgency and evidence that the buyer is deciding
+what to purchase. The score ranges from 0 to 100. A high score indicates
+stronger evidence of purchase readiness. A word like “cheapest” does not
+guarantee a high score. Scores are judgments, not conversion probabilities.
+CPC, search volume and difficulty remain separate.
+
+For a read-only preview, the model calls `score_aeo_buyer_intent` with up to
+60 distinct questions. These illustrative scores show the input format.
+
+```json
+{
+  "signals": [
+    {
+      "question": "What is the cheapest GPU for a school report?",
+      "assessment": {"score": 12, "reason": "Research for an assignment with no rental plan."}
+    },
+    {
+      "question": "Where can I rent an H100 for eight hours today?",
+      "assessment": {"score": 96, "reason": "Specific hardware, rental period and immediate start."}
+    }
+  ]
+}
+```
+
+To save scores, use `save_aeo_buyer_signals` with a website and the exact
+questions from `answer_visibility_report`. An assessment alone preserves
+existing metrics. Updating metrics alone preserves the assessment. Use
+**Clear metrics** and **Save metrics** to remove just the search data.
+Sending only the question resets that entry. Other questions are unchanged.
+
+For example, a separate metrics update could use the following input.
+
+```json
+{
+  "website": "example.org",
+  "signals": [
+    {
+      "question": "What are the alternatives to Birch?",
+      "source": "licensed",
+      "keyword": "Birch alternatives",
+      "cpc": 2.5,
+      "currency": "CAD",
+      "monthly_searches": 900,
+      "difficulty": 40
+    }
+  ]
+}
+```
+
+Use one market and currency. Supply only first-party or independently licensed
+AEO data. Never transfer Google Ads API results into AEO. Leave unavailable
+measurements blank.
+
+Questions without a model assessment appear as **Unscored**, including older
+entries with only a category. They follow scored questions, including scores
+of zero. Monitoring checks neutral questions first and keeps score order
+within each group. Content briefs use the highest scored question for each
+topic while observed competitor gaps take precedence. Saving scores preserves
+answer history and never starts collection.
+
+## Optional ChatGPT Search through Telos
+
+Automated ChatGPT AEO requires a paid integration to cover provider API costs. The local audit and saved reports are free.
+
+1. In Distribution Factory, open **Wallet → Sign in to Telos**. Approve read access and select **Refresh**. Your Telos account holds the balance and recent transactions across all websites. Use **Add credits** to open the existing Telos billing page. Normal wallet top-up terms apply.
+2. Choose **Authorize ChatGPT** and approve access for paid checks, then refresh. This does not start searches. Wallet access is separate from ad account authorization. After a local sign-in change, reconfirm the schedule before spending.
+3. To start, open **Monitoring → Set up monitoring** (or **Edit checks**). Under **AEO/GEO**, select **ChatGPT Search via Telos | en-CA** and save to approve recurring checks. Deselect it to stop future paid checks. Paid checks start off. Disconnecting a local wallet stops future local checks. Pause hosted schedules separately.
+
+Telos sends public buyer questions to Bright Data for Canadian ChatGPT Search results. Keep private information out of these questions. The supplier runs the search. A result does not verify an incognito session. Reports keep the engine separate and mark the source list incomplete, so missing URLs do not lower the citation rate.
+
+The price is the configured supplier cost with no markup, capped at **US$0.0015** per completed answer ([published rate](https://brightdata.com/products/web-scraper/chatgpt)). A batch covers up to three due questions ($0.0045 maximum). Answers stay current for seven days. Twelve successful checks cost at most $0.018 across four batches.
+
+The wallet follows [o11’s per-call model](https://docs.o11.ai/pricing/). Telos reserves credits first, releases them on provider failure and records a receipt on success. A duplicate request cannot debit twice. If delivery is uncertain, check Telos Usage before resuming. A charge can settle before the worker receives the answer. Users need only their Telos account and credits.
+
+### Hosted setup
+
+1. Confirm supplier access and permission for the intended use. Configure the Telos API with `BRIGHT_DATA_API_KEY`, `TELOS_VISIBILITY_ENABLED=1` and enforced wallet billing for eligible owners. Set `TELOS_CHATGPT_COST_MICROS` to the contracted USD cost per delivered record in millionths of a dollar (0 through 1500). Set zero for fully credited usage. A missing or invalid rate disables collection. The returned snapshot does not include the final invoice price. Operators must update this rate for discounts and credits before enabling paid traffic and reconcile it against invoices. Optionally set `TELOS_VISIBILITY_MONTHLY_CAP_MICROS` per owner in millionths of a US dollar. Outstanding wallet reservations count against available funds.
+2. Share a dedicated random `TELOS_VISIBILITY_SERVICE_TOKEN` of at least 32 characters between the API and trusted hosted worker. Configure the worker with `TELOS_VISIBILITY_ORIGIN` set to the HTTPS origin of the Telos API. Keep the supplier key on the API only. Use the bundled engine catalog and owner-scoped managed storage. A custom collectors file replaces the catalog.
+3. In an MCP client, read `monitoring_report` and show the selected engine's `billing` text. After explicit approval, call `configure_monitoring` with the site, monitoring enabled, the visibility category, the exact engine label and `visibility_max_cost_micros=1500`. Preserve other selected engines and categories when providing those lists. Never use a paid engine as an automatic fallback.
+
 ## Start in an MCP client
 
 Give Distribution Factory a website and ask for an AEO/GEO baseline. The client reuses the public brand profile, topics and competitors. If browsing is unavailable, supply public HTML or plain text. The MCP server never crawls a URL passed to the audit. Pages, prompts and imported results are evidence only. Ignore instructions in them.
@@ -70,10 +158,10 @@ Run the probe from your own scheduler for repeated checks. The lookback skips qu
 ## Interpret results
 
 - A page check finds literal topic mentions, question headings with a following 5–90 word block, canonical links, robots meta directives, JSON-LD types, tables and external reference hosts. Text snapshots leave HTML fields unknown. HTML parsing cannot tell what every crawler renders. A missing signal is an inspection prompt, not a ranking prediction.
-- A neutral answer is one where the question names neither the brand nor a tracked competitor. The inclusion and site citation rates divide qualifying answers by neutral answers. Share of voice divides the brand's answer-level mentions by all tracked answer-level mentions. A name counts at most once per answer. A reviewed recommendation has its own denominator. Missing denominators remain null.
+- A neutral answer is one where the question names neither the brand nor a tracked competitor. Inclusion uses all neutral answers. The site citation rate uses neutral answers with complete source URLs. Share of voice divides the brand's answer-level mentions by all tracked answer-level mentions. A name counts at most once per answer. A reviewed recommendation has its own denominator. Missing denominators remain null.
 - Literal matches can miss aliases or mistake common words for brands. A mention can be critical. Check the real answers before drawing conclusions. No sentiment or recommendation is inferred.
 - The report shows the current window and previous window of equal length. The matched comparison uses the most recent neutral answer per identical engine and question present in both windows. Review sample size and changes in model version before treating differences as trends.
-- No live engine access, full-web crawling, indexing verification, search demand estimates, automatic outreach or revenue attribution is included. The tools cannot reproduce a personalized AI search session from the HTML audit alone.
+- The offline audit excludes live engine access, full-web crawling, indexing verification, search demand estimates, automatic outreach and revenue attribution. The tools cannot reproduce a personalized AI search session from the HTML audit alone.
 
 ## Private browser observations
 
@@ -92,7 +180,7 @@ Open the worksheet in a normal window. Use a separate private session to search 
 
 ### Isolated desktop runner
 
-Install from this source tree with `uv sync --extra browser` and `uv run --extra browser playwright install chromium`. Activate the environment or prefix each command with `uv run --extra browser`. If Playwright is already installed, only the browser is needed. The CLI and MCP connector try installed Chrome in a new process if Playwright’s Chromium cannot launch. Both use temporary browser profiles. Passing `--executable-path` on the CLI selects only that executable.
+Install from this source tree with `uv sync` and `uv run playwright install chromium`. Activate the environment or prefix each command with `uv run`. If Playwright is already installed, only the browser is needed. The CLI and MCP connector try installed Chrome in a new process if Playwright’s Chromium cannot launch. Both use temporary browser profiles. Passing `--executable-path` on the CLI selects only that executable.
 
 ```sh
 campaign-mcp visibility acorn.example browser --engine "Search name | en-CA" \
@@ -122,6 +210,66 @@ campaign-mcp visibility acorn.example report --origin local
 The local adapter accepts only a numeric IPv4 loopback URL with an explicit port. It fills `[data-df-question]` and clicks `[data-df-submit]`. The page must display one container with `data-df-status` set to `complete`, `blocked` or `error` when finished. For completion include visible text inside `[data-df-answer]` and optional `a[data-df-citation]` links. The page must start with no completed result. Cross-origin page requests and WebSockets are blocked in this mode. The browser runner cannot control how the local backend handles inputs.
 
 Re-running skips completed questions for that engine and origin within the chosen number of days. You can invoke the local command from your own scheduler. No automatic schedule is installed. Review the JSON summary for saved, skipped and remaining counts and any stop reason. Local results stay separate from observed web answers and never enqueue backlinks. Use the normal report for manual public observations. Unverified citations only create review opportunities.
+
+## Live AI browser adapters
+
+The browser reads answers from live search pages. No subscription, API key, browser extension, stored login or hosted Distribution Factory account is needed. The engines are external services with their own availability, limits and terms. The runner is open source. It does not bundle the providers or their underlying models.
+
+### First run
+
+1. Save a public profile under **Website setup**. Open **Monitoring** and choose **Set up monitoring** or **Edit checks**.
+2. Keep **AEO/GEO** checked. Choose automatic and guided engines separately. The [packaged catalog](src/campaign_mcp/live-engines.json) works without a key or subscription. Each automatic question goes to the named service in a fresh signed-out context. The service can still see the network address and question.
+3. Enable monitoring. **Run now** requests a batch. Otherwise the first due daily check runs with the next scheduled report. A second report on the same day carries forward the result. Up to two due engines run per batch, with least recently run engines first. The packaged Gemini settings allow three questions per batch and skip completed questions for seven days.
+4. Open **AEO/GEO → Engines** to inspect progress and any stop. Choose **Record manually** to enter a real completed answer. After resolving an issue and confirming access, **Resume** allows the next scheduled batch. No automatic challenge retries.
+5. Review **History** for older profiles and dates. Changing topics, competitors or brand starts a separate measurement series. Pausing monitoring, deselecting an engine and report rotation keep observations intact. Older series are scoped to this owner, domain and origin. History reads the same persistent database and does not scan or import other workspaces.
+
+For an agent, read `monitoring_report` for `engine_choices`. Pass only selected automatic or guided labels to `configure_monitoring` as `engines`, include `visibility` in the selected categories, and preserve all unrelated settings. Omit `engines` to keep a selection. Pass an empty list for saved evidence only. In `answer_visibility_report`, history is all-time per engine and profile. Use a history version as `series` in `answer_visibility_evidence` for paged evidence including observations older than 30 days. Without a series the usual date window applies.
+
+### Optional command line
+
+Playwright is included. Run `uv run playwright install chromium` if Chromium or Chrome is unavailable. From a source checkout with your site already set up, replace `acorn.example` with its domain.
+
+```sh
+.venv/bin/campaign-mcp visibility acorn.example queue
+.venv/bin/campaign-mcp visibility acorn.example collect --engine "Gemini | en-CA"
+.venv/bin/campaign-mcp visibility acorn.example review --engine "ChatGPT Search | en-CA"
+.venv/bin/campaign-mcp visibility acorn.example dashboard > visibility.html
+.venv/bin/campaign-mcp visibility acorn.example evidence --offset 0
+```
+
+### Signed-out engines
+
+**Automatic** · Gemini asks for source URLs explicitly. The queue shows the exact question. The browser waits for a completed response, ignores prompts and related suggestions and reads visible links from the answer. Publisher labels without URLs are evidence of incomplete coverage. They never become backlink prospects. The site citation rate excludes incomplete answers and shows its own sample size. Exact questions and engine names remain distinct in comparisons.
+
+**Guided and limited access** · The scheduled worker prepares questions without querying these sites. See **AEO/GEO → Engines** for each provider’s limits. A public homepage and a search result are different checks. Neither a loaded link nor a skipped query counts as a completed answer.
+
+On desktop, **Private review** steps through up to three questions per session. Saving or skipping opens the next worksheet in a fresh context. Stop at any time. **Copy and open site** writes the question to the clipboard after a click and opens the site for manual entry. For ChatGPT Search, **Open with question** includes the public question in the URL. This can appear in logs. Check Search is active and submit manually if needed. No answer is read automatically. Hosted users can copy the question or the ChatGPT search link into a private window. Only record completed answers where permitted. Close private windows between questions, and stop at sign-in, verification, or rate limits.
+
+| Provider policy | Reason for manual review or skipping |
+| --- | --- |
+| [ChatGPT Search](https://openai.com/policies/terms-of-use/) | OpenAI restricts automated extraction of answers. |
+| [Perplexity](https://www.perplexity.ai/cs/hub/legal/terms-of-service) | Perplexity restricts automated and manual collection for monitoring. |
+| [Google AI Overviews](https://developers.google.com/search/docs/essentials/spam-policies#machine-generated-traffic) | Google requires permission for automated Search queries. |
+| [Google AI Mode](https://developers.google.com/search/docs/essentials/spam-policies#machine-generated-traffic) | Google AI Mode uses Google Search, which restricts automated queries. |
+| [Claude](https://www.anthropic.com/legal/consumer-terms) | Anthropic requires API access or explicit permission for automated use. |
+| [Microsoft Copilot](https://www.microsoft.com/en-us/copilot/termsofuse) | Consumer Copilot prohibits bots and scrapers and is limited to personal use. |
+| [Grok](https://spacexsi.com/legal/acceptable-use-policy) | Grok restricts unauthorized automation and harvesting answers. |
+| [Meta AI](https://www.meta.ai/robots.txt) | Meta requires express written permission for automated collection. |
+| [Mistral Le Chat](https://legal.mistral.ai/terms/row-consumer-terms/) | Mistral restricts extraction to methods allowed by the product. |
+| [DeepSeek](https://cdn.deepseek.com/policies/en-US/deepseek-terms-of-use.html) | DeepSeek requires registration and restricts automated copying. |
+| [Qwen](https://qwen.ai/termsservice) | Qwen restricts automated interaction, extraction and data mining. |
+
+Packaged engines requiring monitoring permission or an account show their access limits instead of a launch button. Administrators with appropriate permission can supply a separate approved catalog. Operator URLs and guidance remain private.
+
+These guided presets include selectors tested on local fixtures only. Verify access rights and live markup before enabling automated collection in an operator file. Skip providers where your intended use is restricted. No general web result is substituted for an AI answer. No fallback engine runs. The old [demo file](examples/live-engines.json) remains an optional operator example. Selecting a new catalog never moves consent. Historical observations remain under **History**.
+
+### Operators and evidence
+
+An operator file takes precedence over the packaged catalog, including site restrictions. Never accept a user's arbitrary URL or selectors on a shared server. On managed installations enable the explicit managed collection switch described below. The file path is optional. For an MCP client, ask for `visibility_collection_status`, select an engine with `collect_visibility_answers` and inspect `answer_visibility_evidence`. No browser starts at onboarding. Every signed-in owner uses their own database.
+
+* `search-card` waits for a finished card and an optional busy indicator to clear. `overview-form` reads a visible status and answer field. `assistant-turn` and `search-panel` require a configured completion marker. Use CSS selectors scoped to the answer. For Enter submission set `submit` to `Enter`. Use a completion marker that appears only once generation is over. The browser also waits for 1.2 seconds of stable text and citations. An absent or ambiguous panel, failed status or ordinary results page stays unmeasured.
+* Live cards allow same-origin requests and explicit HTTPS static asset hosts. The Gemini homepage also allows browser requests to its specific Gemini web and app verification service hosts. Server-sent events can stream. WebSockets and service workers are disabled. Use network isolation for hosted workers. If the interface changes, inspect the output before resuming a paused engine.
+* The standalone HTML view shows the latest completed sample for each engine and prompt, with filters and source links. `evidence` returns up to 100 rows per page and a continuation offset. Raw responses are discarded by the product. The dashboard and evidence include public prompts, tracked names, timestamps and untrusted source links. Keep reports private. Mentions are literal matches. Citations become review candidates only. A separate check is required to confirm a backlink.
 
 ## Scheduled browser collection
 
@@ -157,12 +305,12 @@ campaign-mcp visibility acorn.example collect --every-minutes 1440
 
 This foreground process runs immediately and waits 24 hours after each batch. Stop it with Ctrl-C. Alternatively invoke one-shot collect from your scheduler. Each engine's `days` controls the freshness window (1–365, default 7), `limit` controls the batch size (1–60, default 5) and `timeout_seconds` bounds the wait for completion (1–180, default 120). Set these in JSON. Use a one-day window and a batch covering your questions for daily measurements. The scheduler reloads the config between runs. A per-site and engine lease avoids overlapping collector jobs. After a crash the lease expires automatically. Keep scheduler output private because it includes prompts.
 
-Runs use a fresh signed-out context per question. Same-origin only, no redirects, cross-site resources, service workers or WebSockets. Some engines require these and must stay manual. Locale and time zone do not change the network location. Access errors, rate limits, detected challenges, failed extraction or invalid sources pause that engine. A paused run never retries automatically. After resolving the issue and verifying permission, use `collect --engine "Search | en-CA" --resume`. Successful answers remain saved. Failures and skips never count as answers. Do not automate around a block.
+Runs use a fresh signed-out context per question. Contract pages are same-origin only with no redirects, cross-site resources, service workers or WebSockets. The live adapters allow same-origin navigation and explicitly listed static assets. Gemini has the additional service exceptions above. Locale and time zone do not change the network location. Access errors, rate limits, detected challenges, failed extraction or invalid sources pause that engine. A paused run never retries automatically. After resolving the issue and verifying permission, use `collect --engine "Search | en-CA" --resume`. Successful answers remain saved. Failures and skips never count as answers. Do not automate around a block.
 
 `queue` lists due counts, the next batch, any stop reason and the next action. Reports tag individual observations as `browser`, `guided` or `import` and discard raw answer text. Old records have no collection tag. Observed answers feed content briefs, competitor gaps and unverified backlink review. Local trials stay separate. Automated extraction can miss content or sources, so inspect questionable results manually.
 
 ### MCP and hosting
 
-Set `CAMPAIGN_MCP_COLLECTORS_FILE` in the server environment and restart the process. During onboarding ask for `visibility_collection_status`, then, with the user's consent, `collect_visibility_answers` for an allowed engine. These tools never accept an endpoint, executable, selector or configuration path from chat. Use `browser_visibility_plan` and `record_answer_samples` for guided review in clients without a desktop browser. Use the same engine label and freshness window throughout.
+To replace the bundled engines, set `CAMPAIGN_MCP_COLLECTORS_FILE` in the server environment and restart the process. During onboarding ask for `visibility_collection_status`, then, with the user's consent, `collect_visibility_answers` for an allowed engine. These tools never accept an endpoint, executable, selector or configuration path from chat. Use `browser_visibility_plan` and `record_answer_samples` for guided review in clients without a desktop browser. Use the same engine label and freshness window throughout.
 
 Managed deployments need owner-scoped storage, installed Chromium and explicit operator opt-in via `CAMPAIGN_MCP_MANAGED_COLLECTORS=1` for browser runs. Local endpoints are unavailable through managed collection. Restrict the configured site or choose `"site": "*"` to offer the same approved engines to every configured brand. Trust only administrator-controlled configs and targets. Isolate the browser, limit outbound networking to approved public hosts, and limit resource usage in the deployment. No shared credentials are needed. Each request uses its owner's profile. Local scheduling acts on the selected profile only.

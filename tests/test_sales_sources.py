@@ -175,7 +175,7 @@ class SalesLookup(IsolatedAsyncioTestCase):
         self.assertNotIn("discover_sales_sources", catalog.AD_ACCOUNT_TOOLS)
         for instructions in (
             cli.server.instructions,
-            catalog.get_started(self.brand),
+            catalog.campaign(website=self.brand),
             catalog._campaign_plan("topic"),
             catalog.find_wedge(),
         ):

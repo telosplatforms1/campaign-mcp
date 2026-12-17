@@ -1,0 +1,47 @@
+{
+  "site": "*",
+  "engines": [
+    {
+      "engine": "ChatGPT | en-CA", "url": "https://chatgpt.com/",
+      "mode": "manual", "authorized": false, "adapter": "assistant-turn", "limit": 1,
+      "locale": "en-CA", "assets": ["cdn.oaistatic.com"],
+      "selectors": {
+        "prompt": "#prompt-textarea",
+        "submit": "button[data-testid='send-button']",
+        "complete": "article:has([data-message-author-role='assistant']):has(button[data-testid='copy-turn-action-button'])",
+        "answer": "[data-message-author-role='assistant'] .markdown",
+        "busy": "button[data-testid='stop-button']",
+        "citations": "a[data-testid='webpage-citation-pill'][href], span[data-state] a[href^='https://']",
+        "blocked": "[data-testid='login-modal'], [data-testid='conversation-turn-error'], [role=alert]"
+      }
+    },
+    {
+      "engine": "Perplexity | en-CA", "url": "https://www.perplexity.ai/",
+      "mode": "manual", "authorized": false, "adapter": "assistant-turn", "limit": 1,
+      "locale": "en-CA", "assets": ["pplx-res.cloudinary.com"],
+      "selectors": {
+        "prompt": "#ask-input, textarea[placeholder*='Ask']",
+        "submit": "Enter",
+        "complete": "main:has(.prose):has(button[aria-label*='Copy'])",
+        "answer": ".prose",
+        "busy": "button[aria-label*='Stop']",
+        "citations": ".prose a[href^='https://'][data-state], .prose a.citation[href]",
+        "blocked": "[role=alert], [data-testid='login-modal']"
+      }
+    },
+    {
+      "engine": "Google AI Overviews | en-CA", "url": "https://www.google.com/",
+      "mode": "manual", "authorized": false, "adapter": "search-panel", "limit": 1,
+      "locale": "en-CA", "assets": ["www.gstatic.com", "ssl.gstatic.com"],
+      "selectors": {
+        "prompt": "textarea[name=q], input[name=q]",
+        "submit": "Enter",
+        "complete": "[data-attrid='SGEAnswers']:has([data-attrid='wa:/description']), [data-attrid='AIOverview']:has([data-attrid='wa:/description'])",
+        "answer": "[data-attrid='wa:/description']",
+        "busy": "[aria-busy='true']",
+        "citations": "a[href^='https://'][data-ved]",
+        "blocked": "#captcha-form, form[action*='consent'], [role=alert]"
+      }
+    }
+  ]
+}

@@ -2,15 +2,15 @@
 
 import hashlib
 import json
-import os
 import re
 from decimal import Decimal
 from typing import Annotated, Any, Literal
 
 import httpx
+
 from pydantic import Field
 
-from . import credential_context, drafts, oauth, reporting, storage
+from . import connector_store, credential_context, drafts, oauth, reporting, storage
 
 API = "https://api.ads.openai.com/v1"
 KEY_ENV = "OPENAI_ADS_API_KEY"
@@ -33,7 +33,7 @@ def _key() -> str:
         grant = credential_context.request_grant("openai")
     except oauth.GrantUnavailable:
         return ""
-    return grant.access_token if grant else os.getenv(KEY_ENV, "").strip()
+    return grant.access_token if grant else connector_store.get(KEY_ENV)
 
 
 def is_configured() -> bool:

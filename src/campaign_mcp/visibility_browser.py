@@ -2,15 +2,19 @@
 
 from datetime import datetime, timezone
 from typing import Literal
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 
 from pydantic import HttpUrl
 
 from . import visibility
 
 GUIDANCE = (
-    "Use visibility_collection_status to find authorized browser collectors. Offer guided review "
-    "for manual engines and unresolved questions. Stop on sign-in, challenges or limits. "
+    "Check review.method and review.reason. Skip engines that require permission or an account. "
+    "A question link sends the prompt in a URL only when opened by the user. Never fetch it to read an answer. "
+    "Use visibility_collection_status to find authorized browser collectors. Offer guided review where permitted "
+    "for manual engines and unresolved questions. In AEO/GEO → Engines open Private review locally, or copy the "
+    "question into a new private window. Choose the named search mode and skip missing overviews. "
+    "Stop on sign-in, challenges or limits. "
     "Use record_answer_samples only for completed answers. Local results stay separate."
 )
 
@@ -25,11 +29,26 @@ def browser_visibility_plan(website: str, engine: str, days: int = 7, limit: int
         raise ValueError("Use an engine label of 1–80 characters and a limit of 1–60.")
     report = visibility.answer_visibility_report(website, days=days, origin=origin)
     pending = [p for p in report["questions"] if engine.casefold() not in p["engines"]]
-    return {"site": report["site"], "engine": engine, "origin": origin, "days": days,
+    # Protect the neutral visibility sample. Keep priority order within each group.
+    pending.sort(key=lambda p: p["prompted"])
+    # The queue, private browser and stored evidence must all show the exact same text.
+    from . import collectors
+    try:
+        preset = next((e for e in collectors._available(website) if e.engine.casefold() == engine.casefold()), None)
+    except ValueError:
+        preset = None
+    if origin == "observed" and preset and preset.request_sources:
+        for p in pending:
+            if len(p["question"] + visibility.SOURCE_REQUEST) <= 400:
+                p["question"] += visibility.SOURCE_REQUEST
+    review = collectors._review_info(preset) if origin == "observed" else {}
+    return {"site": report["site"], "engine": engine, "origin": origin, "days": days, "review": review,
             "total": len(report["questions"]), "due": len(pending),
-            "questions": [{"question": p["question"], "intent": p["intent"]} for p in pending[:limit]],
-            "instructions": GUIDANCE,
-            "local_cli": "campaign-mcp visibility DOMAIN browser --engine LABEL " +
+            "questions": [{"question": p["question"], "intent": p["intent"],
+                           "buyer_intent": p["buyer_intent"]} for p in pending[:limit]],
+            "instructions": review.get("instruction", GUIDANCE),
+            "local_cli": None if review.get("method") in {"account", "permission"} else
+                         "campaign-mcp visibility DOMAIN browser --engine LABEL " +
                          ("--local-page http://127.0.0.1:PORT/" if origin == "local" else "--url HTTPS_HOMEPAGE")}
 
 
@@ -80,18 +99,36 @@ def _local(context, address, question):
     return {"action": "save", "answer": answer, "citations": links}
 
 
-def _guided(context, address, question, engine, index, count):
+def _question_link(address, question, review):
+    # Only pass the visible question. Never include credentials, profile fields or an owner ID.
+    if address == "https://chatgpt.com/" and review.get("method") == "question_link":
+        return address + "?" + urlencode({"q": question, "hints": "search"})
+    return None
+
+
+def _guided(context, address, question, engine, index, count, review=None):
     """The only automation here is on our own offline worksheet."""
     from .visibility_form import FORM
 
     form = context.new_page()
     form.set_content(FORM)
-    form.evaluate("""([url, question, engine, n, count]) => {
+    review = review or {}
+    link = _question_link(address, question, review)
+    form.evaluate("""([url, question, engine, n, count, instruction, link]) => {
       document.querySelector('#engine').textContent=engine;
       document.querySelector('#step').textContent=n+' / '+count;
+      document.querySelector('#mode').textContent = instruction;
       document.querySelector('#prompt').value=question;
-      document.querySelector('#open').href=url;
-    }""", [address, question, engine, index, count])
+      const open = document.querySelector('#open');
+      open.href=url;
+      if (link) {
+        const send = document.createElement('button');
+        send.type='button';
+        send.textContent='Open with question ↗';
+        send.onclick=()=>window.open(link, '_blank', 'noopener,noreferrer');
+        open.after(send);
+      }
+    }""", [address, question, engine, index, count, review.get("instruction", ""), link])
     while True:
         form.wait_for_function("() => window.review != null", timeout=0)
         if form.url != "about:blank":
@@ -120,6 +157,8 @@ def run_browser(args, *, adapter=None, review=False, version=None):
     automatic = not review and (local or adapter is not None)
     origin = "local" if local else "observed"
     plan = browser_visibility_plan(args.website, args.engine or "", args.days, args.limit, origin)
+    if not automatic and plan["review"].get("method") in {"permission", "account"}:
+        raise ValueError(plan["review"]["instruction"])
     summary = {key: plan[key] for key in ("site", "engine", "origin", "total", "due")}
     summary.update(saved=0, skipped=0, new_prospects=0, sessions=0, stopped=None)
     if not plan["due"]:
@@ -127,7 +166,7 @@ def run_browser(args, *, adapter=None, review=False, version=None):
     try:
         from playwright.sync_api import sync_playwright, Error
     except ImportError:
-        raise ValueError("Install the browser extra and run playwright install chromium.") from None
+        raise ValueError("Install the project dependencies and run playwright install chromium.") from None
     try:
         with sync_playwright() as playwright:
             try:
@@ -147,7 +186,7 @@ def run_browser(args, *, adapter=None, review=False, version=None):
                     try:
                         if not automatic:
                             data = _guided(context, address, question, plan["engine"],
-                                           summary["sessions"], len(plan["questions"]))
+                                           summary["sessions"], len(plan["questions"]), plan["review"])
                         elif adapter is not None:
                             data = adapter.capture(context, question)
                         else:
@@ -162,6 +201,8 @@ def run_browser(args, *, adapter=None, review=False, version=None):
                             "engine": plan["engine"], "question": question, "origin": origin,
                             "observed_at": datetime.now(timezone.utc), "answer": data["answer"],
                             "citations": data["citations"],
+                            "source_labels": data.get("source_labels", []),
+                            "citations_complete": data.get("citations_complete", True),
                         })
                         result = visibility._record(args.website, [sample],
                                                     "browser" if automatic else "guided", version)

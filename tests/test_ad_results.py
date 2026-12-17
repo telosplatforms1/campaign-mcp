@@ -176,7 +176,7 @@ class AdResultsTests(unittest.TestCase):
             ad_results.save_ad_results("../telos", [ad("A", 10, 1)])
 
     def test_onboarding_takes_pasted_results_as_well_as_connected_accounts(self):
-        steps = get_started("https://example.com")
+        steps = campaign(website="https://example.com")
         self.assertLess(steps.index("complete_ad_sign_in"), steps.index("pasted results"))
         from campaign_mcp import designs, onboarding
         for doc in onboarding.AUDIT[:-1]:

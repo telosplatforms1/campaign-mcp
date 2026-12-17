@@ -1,0 +1,13 @@
+{
+  "domains": {"Rival": "rival.example"},
+  "products": [
+    {
+      "topic": "data tools",
+      "competitors": ["Rival"],
+      "fact": "Example exports tables as CSV.",
+      "proof": "https://example.org/docs/export",
+      "fit_pending": true,
+      "checks": ["Verify the supported file size and plan availability."]
+    }
+  ]
+}

@@ -62,3 +62,13 @@ def test_queue_and_plan():
     plan = links.backlink_search_plan(SITE, "Example", ["Rival"], ["AI gateways"])
     assert len(plan["queries"]) == 6
     assert plan["recheck"][0]["source"] == SOURCE + "/new"
+
+
+def test_onboarding_domain_matches_full_urls():
+    plan = links.backlink_search_plan("telosplatforms.com", "Telos", [], ["AI"])
+    assert plan["site"] == "telosplatforms.com"
+    links.record_backlink_observations("www.telosplatforms.com", [page()])
+    assert links.backlink_report("https://telosplatforms.com")["actionable"] == 1
+    for site in ("not-a-domain", "me@example.org", "ftp://example.org"):
+        with pytest.raises(ValueError):
+            links.backlink_report(site)

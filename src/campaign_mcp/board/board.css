@@ -1,3 +1,6 @@
+@import "./sidebar.css";
+@import "./workspace.css";
+@import "./connectors.css";
 /* The Telos theme: deep green shell, warm off-white surfaces, green for the main action and the current selection. */
 :host {
   --shell: hsl(185 45% 10%); --shell-raised: hsl(160 28% 16%); --shell-ink: #fff; --shell-soft: hsl(148 20% 76%);
@@ -18,12 +21,12 @@ small, .quiet { font-size: 13px; color: var(--soft); }
 a { color: var(--accent); text-underline-offset: 3px; }
 .icon { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 
-.page { min-height: 100vh; display: grid; grid-template: "side bar panel" auto "side grid panel" 1fr / 216px minmax(0, 1fr) 348px; }
+.page { min-height: 100vh; display: grid; grid-template: "side bar panel" auto "side grid panel" 1fr / var(--df-width) minmax(0, 1fr) 348px; }
 .status { grid-column: 1 / -1; padding: 64px 24px; max-width: 640px; margin: 0 auto; width: 100%; }
 .none { max-width: 46ch; color: var(--soft); }
 
 /* The list of campaigns. */
-.page.listing { grid-template: "side list" 1fr / 216px minmax(0, 1fr); }
+.page.listing { grid-template: "side list" 1fr / var(--df-width) minmax(0, 1fr); }
 .campaigns { grid-area: list; padding: 14px 16px 64px; } .campaigns .title { min-height: 40px; padding: 0 12px; margin-bottom: 8px; } .campaigns .none { padding: 12px; }
 .title { display: flex; align-items: center; gap: 16px; min-height: 36px; } .title h1 { font-size: 20px; line-height: 1.25; letter-spacing: -.02em; }
 .rows { display: grid; column-gap: 16px; grid-template-columns: 28px minmax(160px, 1fr) auto auto auto auto 40px; }
@@ -42,12 +45,7 @@ a { color: var(--accent); text-underline-offset: 3px; }
 .mark { width: 16px; height: 16px; fill: none; stroke: var(--soft); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; } .mark.draft .edge { stroke-dasharray: 2 2.1; stroke-linecap: butt; }
 .mark.review { stroke: var(--accent); } .mark .pie { stroke-width: 4.5; stroke-linecap: butt; transform: rotate(-90deg); transform-origin: center; } .mark.changes { stroke: var(--warn); } .mark.approved .fill { fill: var(--good); stroke: none; } .mark.approved .tick { stroke: var(--ground); }
 
-.side-bar { grid-area: side; position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; gap: 28px; padding: 24px 12px; overflow-y: auto; background: var(--shell); color: var(--shell-ink); }
-.home { display: flex; align-items: center; gap: 6px; margin-bottom: -12px; padding: 8px 12px 8px 8px; border-radius: 8px; color: var(--shell-soft); text-decoration: none; } .home:hover { color: var(--shell-ink); } .home .icon { width: 16px; height: 16px; }
-.nav { display: flex; flex-direction: column; gap: 2px; }
-.nav button { display: flex; justify-content: space-between; align-items: center; gap: 12px; border: 0; background: none; text-align: left; padding: 8px 12px; border-radius: 8px; white-space: nowrap; color: var(--shell-soft); }
-.nav button:hover { color: var(--shell-ink); } .nav button[aria-pressed="true"] { background: var(--shell-raised); color: var(--shell-ink); font-weight: 700; }
-.approximate { margin-top: auto; padding: 0 12px; font-size: 13px; color: var(--shell-soft); }
+.page .df-sidebar { grid-area: side; }
 
 .bar { grid-area: bar; position: sticky; top: 0; z-index: 5; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 14px 28px; background: var(--ground); }
 .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; } .controls:empty { display: none; }
@@ -165,8 +163,7 @@ input.name-field:focus { background: var(--control); border-color: var(--line); 
 @media (max-width: 1080px) {
   .page, .page.focused { grid-template: "side" auto "bar" auto "grid" 1fr / minmax(0, 1fr); }
   .page.listing { grid-template: "side" auto "list" 1fr / minmax(0, 1fr); }
-  .side-bar { position: static; height: auto; padding: 10px 12px; flex-direction: row; gap: 8px; } .home { margin: 0; } .approximate { display: none; }
-  .nav { flex-direction: row; overflow-x: auto; scrollbar-width: none; } .bar { position: static; padding-inline: 24px; }
+  .bar { position: static; padding-inline: 24px; }
   .grid { padding-inline: 24px; justify-content: center; } .open { display: block; padding: 0; }
   .panel { position: static; height: auto; overflow: visible; border-left: 0; padding: 4px 24px 40px; } .page:not(.focused) .panel { display: none; }
   .page.focused { grid-template: "side side" auto "bar bar" auto "grid panel" 1fr / minmax(0, 1fr) 340px; }

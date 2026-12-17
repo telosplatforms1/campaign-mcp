@@ -105,10 +105,11 @@ class SignInTests(unittest.TestCase):
         oauth.save_grant("meta", oauth.Grant("old", time() - 5, META.read_scopes))
         self.assertEqual(META.connection_status()["status"], "expired")
 
-    def test_terminal_sign_in_instructions_for_x(self):
+    def test_device_sign_in_instructions_for_x(self):
         result = connections.connect_ad_accounts(["x"])["connections"]
-        self.assertIn("login --provider x in your terminal", result["x"]["message"])
-        self.assertIn("X_ADS_CLIENT_ID", result["x"]["message"])
+        self.assertIn("Connectors → Open source → X Ads", result["x"]["message"])
+        self.assertIn("X_ADS_CLIENT_ID", result["x"]["guide"]["fields"])
+        self.assertEqual(result["x"]["guide"]["callback"], "http://127.0.0.1:8765/x/callback")
 
 
 class FakeSession:

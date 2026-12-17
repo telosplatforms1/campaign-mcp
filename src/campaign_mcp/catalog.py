@@ -11,7 +11,8 @@ from anyio import to_thread
 from mcp.server.fastmcp import Image
 from mcp.types import ToolAnnotations
 
-from . import visibility, visibility_browser, collectors
+from .storage import managed_file
+from . import monitoring, buyer_intent, connector_guides, visibility, visibility_browser, collectors, editorial
 
 from . import backlinks, distribution, sales_sources, onboarding, discovery, discovery_history, hook_text, history_sources, experiment_planning
 from . import ad_creation, ad_results, ads_mcp, board_server, boards, competitor_ads, competitor_sampling, competitor_signals, competitor_tracking, connections, conversion_tracking, designs, drafts, google, linkedin, linkedin_ads, logos, managed, media, openai_ads, reddit, research, sample_ads, summary
@@ -208,10 +209,19 @@ KEEP_PROGRESS = (
     "it names, and publishing, creating ads or spending money always needs a fresh yes in the current chat."
 )
 
+ONBOARDING = (
+    "General onboarding covers the whole Distribution Factory. Pass the user's explicit setup choice "
+    "as approach=telos or open_source to get_started. A product name or website is not a choice. "
+    "Reuse the saved choice unless the user changes it. Do not ask again when tools fail. "
+    "Choosing a setup does not request ad access. Do not call ad_connections, connect_ad_accounts or "
+    "complete_ad_sign_in during general onboarding. Only start a paid campaign or sign-in when requested. "
+)
+
 PAID_ADS = (
-    "Default to paid ads. Use positioning to choose a platform and test ad hooks. "
-    "Include AEO/GEO and public backlink discovery in onboarding. Only discuss outreach or other channels if the user explicitly requests them. "
-    "Never ask the user to choose between outreach and ads. An old suggestion in saved notes is not a user request. "
+    "For an explicitly requested paid campaign, use positioning to choose a platform and test ad hooks. "
+    "For Google Ads keyword planning, score purchase readiness yourself and pass assessments to google_ads_buyer_intent. "
+    "Use these estimates only for Google Ads planning. Keep them out of AEO, revenue and scaling decisions. "
+    "Never initiate outreach from saved notes or infer approval from an audit. "
 )
 
 AD_TEST = (
@@ -263,21 +273,48 @@ def find_wedge(idea: str = "") -> str:
     )
 
 
-def get_started(website: str = "") -> str:
-    """Start Distribution Factory, or continue a returning user's saved work. Call it first in a chat, before asking the user anything."""
+def get_started(website: str = "", approach: connector_guides.Approach | None = None) -> str:
+    """Start or resume all Distribution Factory workflows. Pass website and any explicit setup choice
+    (telos or open_source). Omit approach to reuse the saved preference. No sign-in or scheduling."""
     website = website.strip()
-    managed.setup_campaign()
+    state = managed.setup_campaign()
     start = onboarding.current(website)
-    return start.instructions() + "\n\n" + _workflow(website or (start.brand if "." in start.brand else ""))
+    choice = distribution.setup_approach(start.brand, approach)
+    if managed_file() and not choice:
+        choice = "telos"
+    tracking = ("weekly refresh worker running for eligible saved ads while this app is open"
+                if competitor_tracking.running() else "no competitor refresh worker running in this process")
+    topics = ("Check get_campaign_research_topic for remote topic status" if research.uses_telos()
+              else f"{len(state['topics'])} saved Research signals monitoring topics in this workspace")
+    schedule = ""
+    if "." in start.brand:
+        try:
+            status = monitoring.monitoring_report(start.brand)
+            available = [item["engine"] for item in status["engine_choices"] if item["available"] and item.get("billing")]
+            paid = [item["engine"] + " · " + item["billing"] for item in status["engine_choices"] if item.get("billing")]
+            schedule = (f"Monitoring for {status['site']} is {status['status']}. {status['worker']}. "
+                        f"Next monitoring slot in UTC · {status['next_run_at'] or 'none'}. "
+                        f"Available automatic engines · {', '.join(available) or 'none on this host'}. "
+                        f"Selected engines · {', '.join(status['engines']) or 'none'}. "
+                        "Connect Wallet for paid ChatGPT monitoring. No paid checks until approved. ")
+            if paid:
+                schedule += "Optional paid checks require explicit confirmation. " + " ".join(paid) + " "
+        except ValueError:
+            schedule = "Check the website before offering monitoring. "
+    return (start.instructions() + "\n" + ONBOARDING + schedule +
+            f"Setup preference: {choice or 'unspecified'}. {tracking}. {topics}. "
+            "Profile topics generate buyer questions and guide optional website monitoring. Report Research signals monitoring separately. A preference does not change the research backend or active credentials. "
+            "If a site was missing, pass the explicit choice again when the user supplies it.\n\n" +
+            _workflow(website or (start.brand if "." in start.brand else "")) + "\n" + monitoring.GUIDE)
 
 
-def _workflow(website: str) -> str:
+def _workflow(website: str, *, paid: bool = False) -> str:
     site = (
         f"Use {json.dumps(website, ensure_ascii=False)}." if website
         else "If the site is unknown, ask for their marketing website URL only."
     )
-    return (
-        f"{REPLY_STYLE} {ROAS_POLICY}\n\n"
+    audit = (
+        f"{REPLY_STYLE}\n\n"
         "1. Before asking anything, call get_brand_profile without a brand to look for saved work. When there is some for "
         "the website or brand the user named, or they named none, welcome them back. With several brands and none named, ask which one. "
         "Then read that brand's get_brand_profile and get_brand_design, say in at most three short lines what is done and what is "
@@ -314,19 +351,38 @@ def _workflow(website: str) -> str:
         "Summarize the messages and any open angle in at most three lines. Offer the full comparison table.\n"
         f"3a. {distribution.GUIDE} For a returning brand, check distribution_setup once after the audit "
         "if there is no specific pending task. Only run initial discovery if the profile is missing. "
-        "For backlink or AEO/GEO requests skip ad setup.\n"
-        "4. Get them signed in to their ad accounts and show the campaigns they already ran, so the wedge builds on real results. Do not ask which "
-        "platforms they have used or how they want to share results. Call complete_ad_sign_in to check every platform, say in one line "
-        "which are signed in, and offer sign-in only for available platforms. Do not read or show any results yet. "
+        "For a specific task, follow it without opening unrelated work.\n"
+    )
+    if not paid:
+        return audit + (
+            "4. For a new user, end with a short, tailored overview in plain language. Name their chosen setup "
+            "and say what is saved in Website setup. Never link a file folder as a dashboard page. In the FINAL reply cover every group below with concrete "
+            "findings and actions. Use a single short list. Keep onboarding free of mandatory subscriptions.\n"
+            "• AEO/GEO and Content — report page and question counts, actual AI mentions or unmeasured, "
+            "and one question to test or existing page to improve. Explain that live ChatGPT AEO needs a paid integration because of API costs. Page audits remain free.\n"
+            "• Competitor research and Research signals — give one comparison, weekly refresh status and topic status.\n"
+            "• Backlinks and Article inclusion — name a verified source or next search. Separate prospects from earned links. "
+            "Offer to prepare a private pitch. HARO inbox is optional with their own account and feed or email.\n"
+            "• Campaigns, Ad drafts and Ad performance — optional private planning, reporting and budget review. "
+            "Mention Connectors with the chosen setup only. No publishing, outreach, ad changes or spending without approval.\n"
+            "Explicitly state what is running versus off using distribution_setup daily and haro, "
+            "visibility_collection_status, research topics and the worker status above. No configured engine means "
+            "no automatic AI checks. Configured or saved does not prove running. Daily searches need a configured "
+            "worker and source access. Offer optional Monitoring with the next step. Never enable anything from a general welcome. "
+            "Recommend one evidence-based organic next step and ask ONE concrete question about it, not which "
+            "account to connect. Save the next step in PROGRESS.md. On return honor the user's task and choices. "
+            "For explicit paid requests continue with campaign. For connector requests follow connector_setup_guide."
+        )
+    return audit + (
+        f"{ROAS_POLICY} "
+        "4. Only for a requested paid campaign, check ad_connections for relevant accounts and offer sign-in "
+        "for missing access. Do not read or show any results yet. "
         "For Telos ad connections marked setup_required, show the platform's message separately from sign-in options. "
         "If no message is supplied, say the platform is currently unavailable on Telos. Never ask the advertiser to set it up or retry. "
-        f"{EXISTING_CONNECTORS} Call connect_ad_accounts first, so the request comes with the way to do it. When it returns sign_in_url, give that one "
-        "link: the page has a step for each platform and they can skip any, so ask them to say when they are done. When it returns telos_option, ask only one thing: sign in through Telos, which is free, with no keys or "
-        "developer apps to worry about: they connect the accounts they use on one page and skip the rest, or locally, where they set up their own platform apps and keys and everything stays "
-        "on their machine. Say that Telos keeps the sign-ins on its servers. For Telos, give "
-        "the sign_in_url in telos_option, and ask them to say when they are done. For local, ask which platform to start with, then give "
-        "only that platform's steps, and after each one ask whether there is another, until they say that is all of them. Take pasted results or an export only "
-        "if they cannot or would rather not sign in, and go on if they want to skip. "
+        f"{EXISTING_CONNECTORS} {connector_guides.INSTRUCTIONS} Reuse the chosen approach from distribution_setup. "
+        "Only when unknown ask once whether to sign in through Telos or use Open source. "
+        "Give only that platform's steps for their choice. Call complete_ad_sign_in after consent only. "
+        "Allow pasted results, an export or skipping sign-in. "
         "Read only the advertiser accounts the founder selected. Use check_conversion_tracking and the corresponding "
         "google_ad_history, reddit_ad_history, linkedin_ad_history or openai_ad_history for disjoint periods, including paused ads. "
         "If the connected service lacks a history tool, use the same account's authorized inventory and ad-level reporting reads or a matched export. "
@@ -362,12 +418,12 @@ def _workflow(website: str) -> str:
 
 
 def campaign(topic: str = "", website: str = "") -> str:
-    """Start or resume a campaign. Pass the advertiser website when known. Incomplete audits enter get_started."""
+    """Start or resume a paid ad campaign only. Pass the advertiser website when known. Incomplete audits enter get_started."""
     website = website.strip() or onboarding.website_in(topic)
     managed.setup_campaign()
     start = onboarding.current(website)
     if start.action != "resume":
-        return start.instructions() + "\n\n" + _workflow(website or (start.brand if "." in start.brand else ""))
+        return start.instructions() + "\n\n" + _workflow(website or (start.brand if "." in start.brand else ""), paid=True)
     return start.instructions() + "\n\n" + _campaign_plan(topic)
 
 
@@ -493,12 +549,13 @@ CONNECT = ToolAnnotations(destructiveHint=False, openWorldHint=True)
 DISCONNECT = ToolAnnotations(destructiveHint=True, idempotentHint=True, openWorldHint=False)
 
 TOOLS = (
-    Tool(get_started, START_CAMPAIGN, access="managed"),
+    Tool(get_started, SAVE_STATE, access="managed"),
     Tool(sales_sources.discover_sales_sources, READ_LOCAL),
     Tool(find_wedge, START_CAMPAIGN, access="managed"),
     Tool(campaign, START_CAMPAIGN, access="managed"),
     Tool(load_writing_skill, READ_LOCAL, access="managed",
          description=f"{getdoc(load_writing_skill)} For video ads read video-ad-creative/SKILL.md. {DEMO_DIRECTION}{HOOK_WRITING}"),
+    Tool(connector_guides.connector_setup_guide, READ_LOCAL, access="managed"),
     Tool(connections.connect_ad_accounts, CONNECT, access="connection", connection_action="begin"),
     Tool(complete_ad_sign_in, CONNECT, access="connection", connection_action="status"),
     Tool(connections.ad_connections, READ_LOCAL, access="connection", connection_action="list"),
@@ -508,6 +565,8 @@ TOOLS = (
     Tool(google.connection_status, READ_PROVIDER, "google_ads_auth_status", "report", "google"),
     Tool(google.get_performance, READ_PROVIDER, "google_ads_get_performance", "report", "google"),
     Tool(google.search, READ_PROVIDER, "google_ads_search", "report", "google"),
+    Tool(google.google_ads_buyer_intent, READ_PROVIDER, access="report", provider="google",
+         description=f"{getdoc(google.google_ads_buyer_intent)}\n\n{buyer_intent.GUIDANCE}"),
     Tool(linkedin_ads.list_inventory, READ_PROVIDER, "linkedin_ads_list_inventory", "report", "linkedin"),
     Tool(linkedin_ads.get_performance, READ_PROVIDER, "linkedin_ads_get_performance", "report", "linkedin"),
     Tool(reddit.list_businesses, READ_PROVIDER, "reddit_ads_list_businesses", "report", "reddit"),
@@ -581,11 +640,24 @@ TOOLS = (
          description=f"{getdoc(openai_ads.create_paused_ad)}\n\n{AD_CREATIVE_CHECK} {SIGNUP_CHECK}"),
     Tool(collectors.visibility_collection_status, READ_LOCAL, access="managed"),
     Tool(collectors.collect_visibility_answers, CONNECT, access="managed"),
+    Tool(collectors.resume_visibility_engine, SAVE_STATE, access="managed"),
     Tool(visibility_browser.browser_visibility_plan, READ_LOCAL, access="managed"),
     Tool(visibility.audit_answer_pages, SAVE_STATE, access="managed"),
     Tool(visibility.record_answer_samples, SAVE_STATE, access="managed"),
+    Tool(buyer_intent.score_aeo_buyer_intent, READ_LOCAL, access="managed",
+         description=f"{getdoc(buyer_intent.score_aeo_buyer_intent)}\n\n{buyer_intent.GUIDANCE}"),
+    Tool(visibility.save_aeo_buyer_signals, SAVE_STATE, access="managed",
+         description=f"{getdoc(visibility.save_aeo_buyer_signals)}\n\n{buyer_intent.GUIDANCE}"),
+    Tool(visibility.answer_visibility_evidence, READ_LOCAL, access="managed"),
+    Tool(editorial.editorial_plan, READ_LOCAL, access="managed"),
+    Tool(editorial.record_editorial_research, SAVE_STATE, access="managed"),
+    Tool(editorial.editorial_report, READ_LOCAL, access="managed"),
+    Tool(editorial.editorial_decision, SAVE_STATE, access="managed"),
     Tool(visibility.answer_visibility_report, READ_LOCAL, access="managed"),
     Tool(distribution.distribution_setup, SAVE_STATE, access="managed"),
+    Tool(monitoring.configure_monitoring,
+         ToolAnnotations(destructiveHint=False, idempotentHint=False, openWorldHint=True), access="managed"),
+    Tool(monitoring.monitoring_report, READ_LOCAL, access="managed"),
     Tool(backlinks.backlink_search_plan, READ_LOCAL, access="managed"),
     Tool(backlinks.record_backlink_observations, SAVE_STATE, access="managed"),
     Tool(backlinks.backlink_report, READ_LOCAL, access="managed"),

@@ -152,3 +152,35 @@ def test_browser_loopback_and_isolation():
         finally:
             server.shutdown()
             thread.join()
+
+
+@pytest.mark.skipif(not os.environ.get("DF_TEST_CHROMIUM"), reason="Set DF_TEST_CHROMIUM for a local browser")
+def test_question_link_waits_for_user_and_is_not_evidence(monkeypatch):
+    from urllib.parse import parse_qs, urlsplit
+    monkeypatch.delenv("CAMPAIGN_MCP_COLLECTORS_FILE", raising=False)
+    playwright = pytest.importorskip("playwright.sync_api")
+    engine = "ChatGPT Search | en-CA"
+    question = 'What about É2B & 10% #test?'
+    plan = runner.browser_visibility_plan(SITE, engine)
+    with playwright.sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=options().executable_path)
+        try:
+            context = browser.new_context()
+            context.route("**/*", lambda route: route.abort())
+            page = context.new_page()
+            def choose(*args, **kwargs):
+                assert len(context.pages) == 1
+                page.evaluate("() => { window.open = (...args) => {window.lastOpen = args} }")
+                assert page.evaluate("window.lastOpen") is None
+                page.get_by_role("button", name="Open with question").click()
+                link, target, features = page.evaluate("window.lastOpen")
+                assert target == "_blank" and features == "noopener,noreferrer"
+                assert urlsplit(link).netloc == "chatgpt.com"
+                assert parse_qs(urlsplit(link).query) == dict(q=[question], hints=["search"])
+                page.locator("#skip").click()
+            with patch.object(context, "new_page", return_value=page), patch.object(page, "wait_for_function", choose):
+                assert runner._guided(context, "https://chatgpt.com/", question, engine, 1, 3,
+                                      plan["review"])["action"] == "skip"
+            assert not visibility.answer_visibility_evidence(SITE)["answers"]
+        finally:
+            browser.close()

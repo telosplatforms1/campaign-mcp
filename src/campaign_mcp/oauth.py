@@ -58,10 +58,16 @@ def save_private_json(path: Path, values: dict) -> None:
 
 
 def save_grant(provider: str, grant: Grant) -> None:
-    save_private_json(credential_path(provider), {
+    from . import connector_store
+
+    record = {
         "access_token": grant.access_token, "expires_at": grant.expires_at, "scopes": grant.scopes,
         "refresh_token": grant.refresh_token, "allow_write": grant.allow_write,
-    })
+    }
+    if provider in connector_store.FIELDS and connector_store.saved(provider):
+        connector_store.save_login(provider, record)
+    else:
+        save_private_json(credential_path(provider), record)
 
 
 class GrantUnavailable(SignInError):
@@ -73,6 +79,15 @@ class GrantUnavailable(SignInError):
 def _read_grant(provider: str, login_command: str) -> Grant:
     try:
         stored = json.loads(credential_path(provider).read_text(encoding="utf-8"))
+        if not isinstance(stored, dict):
+            raise ValueError
+        if stored.get("device_login") is True:
+            from . import connector_store
+
+            try:
+                stored = connector_store.read_login(provider)
+            except connector_store.Unavailable:
+                raise GrantUnavailable("credentials_unreadable", "Unlock the device credential store.") from None
         if stored.get("issuer"):
             # Telos-issued grants stay on Telos's servers; ignore copies saved by older versions.
             raise FileNotFoundError
@@ -168,7 +183,7 @@ def await_authorization(
             self.send_header("Content-Type", "text/plain; charset=utf-8")
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
-            self.wfile.write(b"Sign-in declined. Return to the terminal." if denied else b"Authorization received. Return to the terminal.")
+            self.wfile.write(b"Sign-in declined. Return to Distribution Factory." if denied else b"Authorization received. Return to Distribution Factory.")
 
     with HTTPServer(("127.0.0.1", port), Callback) as server:
         redirect_uri = f"http://127.0.0.1:{server.server_port}{path}"

@@ -1,0 +1,35 @@
+{
+  "site": "*",
+  "engines": [
+    {
+      "engine": "MiniSearch | en-CA",
+      "url": "https://felladrin-minisearch.hf.space/",
+      "mode": "browser", "authorized": true, "adapter": "search-card",
+      "locale": "en-CA", "timezone": "America/Toronto", "days": 7, "limit": 3,
+      "selectors": {
+        "prompt": "textarea.mantine-Textarea-input",
+        "submit": "button[type=submit]:has-text('Search')",
+        "enable": ".mantine-Alert-root:has-text('Enable AI Responses?') button:has-text('Yes, please')",
+        "complete": "[aria-live=polite][aria-busy=false]:has(.mantine-Typography-root)",
+        "busy": "[aria-live=polite][aria-busy=true]",
+        "answer": ".mantine-Typography-root",
+        "citations": "a[href][data-size='compact-xs']",
+        "blocked": "[role=alert]:visible, .mantine-Alert-root:not(:has-text('Enable AI Responses?'))"
+      }
+    },
+    {
+      "engine": "Interfaze AI Search | en-CA",
+      "url": "https://interfaze-ai-ai-search.hf.space/",
+      "mode": "browser", "authorized": true, "adapter": "overview-form",
+      "locale": "en-CA", "timezone": "America/Toronto", "days": 7, "limit": 3,
+      "selectors": {
+        "prompt": "textarea[placeholder='Type your search here...']",
+        "submit": "button#component-15",
+        "enable": "label:has-text('AI Overview') input[type=checkbox]",
+        "complete": "#component-19 textarea",
+        "answer": "#component-20 textarea",
+        "blocked": ".error:visible, .toast-body.error"
+      }
+    }
+  ]
+}

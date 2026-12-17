@@ -21,6 +21,8 @@ from . import drafts, oauth, telos
 
 MCP_URL = "https://api.telosplatforms.com/v1/campaign/mcp"
 WRITE_SCOPE = "campaign:ads"
+WALLET_SCOPE = "campaign:wallet"
+VISIBILITY_SCOPE = "campaign:visibility"
 APPROVAL_SECONDS = 600
 
 
@@ -32,8 +34,19 @@ def mcp_url() -> str:
     return os.getenv("CAMPAIGN_MCP_TELOS_MCP_URL", MCP_URL)
 
 
+def platform_page(page: str) -> str:
+    base = os.getenv("CAMPAIGN_MCP_TELOS_URL", telos.DEFAULT_ORIGIN).rstrip("/")
+    if page == "billing":
+        url = urlsplit(base)
+        if (not url.hostname or url.username is not None or url.password is not None or "\\" in base
+                or url.path or url.query or url.fragment
+                or not (url.scheme == "https" or url.scheme == "http" and url.hostname in ("localhost", "127.0.0.1"))):
+            return ""
+    return base + "/platform/" + page
+
+
 def connections_page() -> str:
-    return os.getenv("CAMPAIGN_MCP_TELOS_URL", telos.DEFAULT_ORIGIN).rstrip("/") + "/platform/ad-connections"
+    return platform_page("ad-connections")
 
 
 def grant() -> oauth.Grant | None:
@@ -43,11 +56,26 @@ def grant() -> oauth.Grant | None:
         return None
 
 
+def wallet_grant() -> oauth.Grant | None:
+    # Connecting a wallet must never change where local ad operations are sent.
+    try:
+        saved = oauth.load_grant("telos-wallet", "Wallet")
+        return saved if WALLET_SCOPE in saved.scopes else None
+    except oauth.GrantUnavailable:
+        return None
+
+
+def disconnect_wallet():
+    oauth.credential_path("telos-wallet").unlink(missing_ok=True)
+
+
 def sign_out() -> bool:
+    wallet_saved = oauth.credential_path("telos-wallet").exists()
+    disconnect_wallet()
     path = oauth.credential_path("telos")
     saved = path.exists()
     path.unlink(missing_ok=True)
-    return saved
+    return saved or wallet_saved
 
 
 async def _settled(future: Future):
@@ -59,7 +87,8 @@ async def _settled(future: Future):
 class _Flow:
     """One approval, from the click on the link to the saved sign-in."""
 
-    def __init__(self, page: "_SignInPage", read_only: bool):
+    def __init__(self, page: "_SignInPage", read_only: bool, wallet=False):
+        self.wallet = wallet
         self.page, self.read_only = page, read_only
         self.url, self.answer, self.saved = Future(), Future(), Future()
 
@@ -79,8 +108,15 @@ class _Flow:
     async def _redirect(self, url: str) -> None:
         parts = urlsplit(url)
         query = dict(parse_qsl(parts.query))
-        if self.read_only:
-            query["scope"] = " ".join(scope for scope in query["scope"].split() if scope != WRITE_SCOPE)
+        requested = query["scope"].split()
+        if self.wallet:
+            scopes = {WALLET_SCOPE} if self.read_only else {WALLET_SCOPE, VISIBILITY_SCOPE}
+            requested = [scope for scope in requested if scope in scopes]
+            if not scopes.issubset(requested):
+                raise TelosError("Update the Telos server before connecting Wallet.")
+        else:
+            requested = [scope for scope in requested if scope not in (WALLET_SCOPE, VISIBILITY_SCOPE)]
+        query["scope"] = " ".join(scope for scope in requested if not self.read_only or scope != WRITE_SCOPE)
         self.page.flows[query["state"]] = self
         self.url.set_result(parts._replace(query=urlencode(query)).geturl())
 
@@ -140,11 +176,11 @@ class _SignInPage:
             def do_GET(self):
                 request = urlsplit(self.path)
                 try:
-                    if request.path in {"/sign-in", "/read-only"}:
-                        if request.path == "/sign-in" and os.getenv("CAMPAIGN_MCP_REPORTING_ONLY") == "1":
+                    if request.path in {"/sign-in", "/read-only", "/wallet", "/wallet-aeo"}:
+                        if request.path in {"/sign-in", "/wallet-aeo"} and os.getenv("CAMPAIGN_MCP_REPORTING_ONLY") == "1":
                             self._say(403, "Only reporting access is available. Use the read-only link.")
                             return
-                        flow = _Flow(page, request.path == "/read-only")
+                        flow = _Flow(page, request.path in {"/read-only", "/wallet"}, request.path.startswith("/wallet"))
                         threading.Thread(target=flow.run, daemon=True).start()
                         self._redirect(flow.url.result(60))
                     elif request.path == "/callback":
@@ -165,13 +201,18 @@ class _SignInPage:
                     return
                 tokens = flow.saved.result(60)
                 scopes = tuple((tokens.scope or "").split())
-                if flow.read_only and WRITE_SCOPE in scopes:
+                if flow.wallet and set(scopes) != ({WALLET_SCOPE} if flow.read_only else {WALLET_SCOPE, VISIBILITY_SCOPE}):
+                    self._say(403, "Wallet permissions were not granted. Return to Distribution Factory.")
+                    return
+                if flow.read_only and (WRITE_SCOPE in scopes or VISIBILITY_SCOPE in scopes):
                     self._say(403, "Unexpected ad write permission. The sign-in was not saved.")
                     return
-                oauth.save_grant("telos", oauth.Grant(
+                oauth.save_grant("telos-wallet" if flow.wallet else "telos", oauth.Grant(
                     tokens.access_token, time.time() + (tokens.expires_in or 3600), scopes))
-                if flow.read_only:
-                    self._say(200, "You are signed in to Telos. Go back to your chat to connect your ad accounts.")
+                if flow.wallet:
+                    self._say(200, "Telos connected. Return to Wallet in Distribution Factory and select Refresh.")
+                elif flow.read_only:
+                    self._say(200, "You are signed in to Telos. Go back to your chat or select Refresh in Distribution Factory’s Connectors page.")
                 else:
                     self._redirect(connections_page())
 
@@ -184,11 +225,13 @@ class _SignInPage:
 _page: _SignInPage | None = None
 
 
-def link(read_only: bool = False) -> str:
+def link(read_only: bool = False, *, wallet: bool = False) -> str:
     """The one link to sign in to Telos. Nothing contacts Telos until the user opens it."""
     global _page
     if _page is None:
         _page = _SignInPage()
+    if wallet:
+        return _page.origin + ("/wallet" if read_only else "/wallet-aeo")
     return f"{_page.origin}/{'read-only' if read_only else 'sign-in'}"
 
 
@@ -228,7 +271,11 @@ async def call_tool(saved: oauth.Grant, name: str, arguments: dict):
         raise
     except (httpx.HTTPError, ExceptionGroup) as error:
         if _unauthorized(error):
-            sign_out()
+            if WALLET_SCOPE in saved.scopes:
+                if wallet_grant() == saved:
+                    disconnect_wallet()
+                raise TelosError("Reconnect Telos in Wallet.") from None
+            oauth.credential_path("telos").unlink(missing_ok=True)
             raise TelosError("The Telos sign-in has ended. Use connect_ad_accounts for a new link.") from None
         raise TelosError("Could not reach Telos. Check the result before repeating a change.") from None
 

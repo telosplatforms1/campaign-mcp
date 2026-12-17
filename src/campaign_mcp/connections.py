@@ -3,12 +3,11 @@
 The hosted Telos Distribution Factory handles these tools itself and keeps every grant on its server.
 """
 
-import os
 import time
 from datetime import datetime, timezone
 from typing import Any
 
-from . import ads_mcp, google, linkedin, oauth, openai_ads, reddit, shared_auth, telos_sign_in
+from . import ads_mcp, connector_guides, connector_store, google, linkedin, oauth, openai_ads, reddit, shared_auth, telos_sign_in
 
 Provider = shared_auth.Provider
 EXPIRY_WARNING_SECONDS = 14 * 86400
@@ -19,61 +18,36 @@ def _selected(platforms: list[Provider] | None) -> tuple[Provider, ...]:
     return tuple(dict.fromkeys(platforms)) if platforms is not None else shared_auth.PROVIDERS
 
 
-def _steps(provider: Provider, read_only: bool) -> dict[str, str]:
-    flag = " --read-only" if read_only else ""
-    if provider == "reddit":
-        return {"status": "local_sign_in", "message": (
-            "Set REDDIT_ADS_CLIENT_ID and REDDIT_ADS_CLIENT_SECRET from your Reddit app, then run "
-            f"campaign-mcp login --provider reddit{flag} in your terminal.")}
-    if provider == "linkedin":
-        return {"status": "local_sign_in", "message": (
-            "Set LINKEDIN_CLIENT_ID from your LinkedIn app, then run "
-            f"campaign-mcp login --provider linkedin{flag} in your terminal.")}
-    if provider == "google":
-        return {"status": "local_sign_in", "message": (
-            "Set up Application Default Credentials with the Google Ads scope for your Google Cloud "
-            "project. Distribution Factory reads them directly.")}
-    if provider == "openai":
-        return {"status": "local_sign_in", "message": (
-            f"Set {openai_ads.KEY_ENV} to an Advertiser API key in the environment that runs Distribution Factory.")}
-    platform = ads_mcp.PLATFORMS[provider]
-    if platform.issuer:
-        return {"status": "local_sign_in", "message": (
-            f"Run {platform.login_command}{flag} in your terminal to sign in to {platform.name} MCP. "
-            "Distribution Factory registers a public client automatically.")}
-    return {"status": "local_sign_in", "message": (
-        f"Set {platform.client_id_env} from your {platform.name} app, then run "
-        f"{platform.login_command}{flag} in your terminal.")}
-
-
-def connect_ad_accounts(platforms: list[Provider] | None = None, read_only: bool = False) -> dict[str, Any]:
+def connect_ad_accounts(platforms: list[Provider] | None = None, read_only: bool = True) -> dict[str, Any]:
     """Connect Reddit, LinkedIn, Google, X, Meta, TikTok and ChatGPT Ads accounts.
 
-    With no platforms supplied, cover every supported platform. Through Telos,
-    this returns sign_in_url, one page with a step for each platform that the
-    user can skip. Put the full link in your reply without opening it, and again
-    in every later reply that still needs the sign-in, then call
-    complete_ad_sign_in when they say they are done. A self-hosted install returns
+    Limit access to the platforms the user requested. With no platforms supplied,
+    cover every supported platform. Share the returned sign_in_url without opening
+    it. Verify only the selected platforms with complete_ad_sign_in after the
+    user confirms platform consent. A self-hosted install returns
     two ways to sign in: telos_option, or connections, the steps for the
-    advertiser's own platform apps. Ask the user to pick one, as equal choices,
-    before giving any steps, then give only the steps for their choice.
+    advertiser's own platform apps. Use connector_setup_guide for direct links,
+    access and troubleshooting. Honor the explicit or saved approach, even
+    after a failure. Only ask when unknown. Give only the chosen steps.
+    For reporting never substitute the hosted management page for consent.
     Call this again whenever the user asks for the sign-in link or the chat was
     reopened: an earlier link or earlier steps in the chat may no longer work.
-    Sign-in requests every permission Distribution Factory can use, including ad
-    writes, LinkedIn reporting and LinkedIn Page posting; changes still need
-    the advertiser's approval. Set read_only only when the user asks for
-    read-only access.
+    Pass read_only=true for reporting unless ad creation was requested.
+    Ad changes still require approval.
     """
+    guides = connector_guides.catalog("open_source")
     return {
-        "connections": {provider: _steps(provider, read_only) for provider in _selected(platforms)},
+        "connections": {key: {
+            "status": "local_sign_in", "read_only": read_only, "guide": guides[key],
+            "message": f"Open Connectors → Open source → {guides[key]['name']}. Enter credentials only in the app.",
+        } for key in _selected(platforms)},
         "telos_option": {"sign_in_url": telos_sign_in.link(read_only), "message": (
             "Sign in through Telos: give this full link. The user opens it on this computer, approves once and "
-            + ("comes back here; then call connect_ad_accounts again with read_only for the links to each platform. " if read_only
+            + ("returns to Connectors → Telos → Refresh before selecting a platform, or comes back to chat for a fresh read_only link for that platform. " if read_only
                else "lands on the page where they connect the ad accounts they use, then says they are done. ")
             + "Nothing needs adding or restarting. It is free to connect, and there are no developer apps or keys "
             "to set up, except that ChatGPT Ads needs its own API key. Telos keeps the sign-ins on its servers. From then on the ad account, "
-            "ad draft and ad creation tools here use Telos instead of platform apps on this machine, and the user approves ads in Telos, until they run "
-            "campaign-mcp logout. Saved audits, designs and boards stay on this machine.")},
+            "ad draft and ad creation tools here use Telos until the user signs out in Connectors. The user approves ads in Telos. Saved audits, designs and boards stay on this machine.")},
     }
 
 
@@ -88,17 +62,26 @@ def complete_ad_sign_in(platforms: list[Provider] | None = None) -> dict[str, An
 
 def _saved(provider: Provider) -> dict[str, Any]:
     if provider == "google":
+        if connector_store.saved(provider):
+            return {"status": "connected", "renews_automatically": True}
         return {"status": "managed_outside", "message": "Google Ads uses Application Default Credentials; manage them with gcloud."}
     if provider == "openai":
-        return {"status": "connected" if os.getenv(openai_ads.KEY_ENV) else "not_connected", "access": "api_key"}
+        return {"status": "connected" if any(connector_store.describe(provider).values()) else "not_connected", "access": "api_key"}
     try:
         grant = oauth._read_grant(provider, "campaign-mcp login")
     except oauth.GrantUnavailable as error:
         return {"status": "not_connected" if error.status == "signed_out" else "reconnect"}
+    if provider in ads_mcp.PLATFORMS:
+        platform = ads_mcp.PLATFORMS[provider]
+        writable = (grant.allow_write if platform.read_scopes == platform.write_scopes
+                    else set(platform.write_scopes).difference(platform.read_scopes).issubset(grant.scopes))
+    else:
+        writable = "adsedit" in grant.scopes if provider == "reddit" else {"rw_ads", "w_organization_social"}.issubset(grant.scopes)
     renews = bool(grant.refresh_token)
     remaining = grant.expires_at - time.time()
     return {
         "status": "connected" if renews or remaining > EXPIRY_WARNING_SECONDS else "expiring" if remaining > 0 else "reconnect",
+        "access": "read_and_write" if writable else "read",
         "scopes": list(grant.scopes), "renews_automatically": renews,
         "expires_at": None if renews else datetime.fromtimestamp(grant.expires_at, timezone.utc).isoformat(),
     }
@@ -128,11 +111,15 @@ def disconnect_ad_account(platform: Provider) -> dict[str, Any]:
     at the platform, the user removes it in that platform's account settings.
     """
     if platform in {"google", "openai"}:
+        if connector_store.saved(platform):
+            return {"platform": platform, "status": "managed_outside",
+                    "message": "Open Connectors → Open source → Manage to remove the saved credentials."}
         return {"platform": platform, "status": "managed_outside", "message": (
             "Revoke Application Default Credentials with gcloud." if platform == "google"
             else f"Remove {openai_ads.KEY_ENV} from the environment that runs Distribution Factory.")}
     path = oauth.credential_path(platform)
     removed = path.exists()
+    connector_store.remove_login(platform)
     path.unlink(missing_ok=True)
     path.with_suffix(".lock").unlink(missing_ok=True)
     return {"platform": platform, "status": "disconnected" if removed else "not_connected"}

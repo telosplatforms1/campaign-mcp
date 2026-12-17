@@ -21,7 +21,8 @@ from starlette.responses import Response
 
 from . import managed, shared_auth
 from .ads_mcp import AdsMCPError
-from .catalog import APPROVE_TOOL, ROAS_POLICY, CONNECTION_META, DRAFT_META, WRITE_META, register_tools
+from . import connector_guides
+from .catalog import APPROVE_TOOL, ONBOARDING, ROAS_POLICY, CONNECTION_META, DRAFT_META, WRITE_META, register_tools
 from .credential_context import ReportingAccessDenied, use_grants
 from .designs import BUILD_DESIGN_TOOL, BuildDesign, DesignSkillError, get_campaign_build_design
 from .drafts import DraftError, Platform, approve_ad, change_hosted_draft
@@ -112,7 +113,7 @@ def create_app(key: str, *, enable_research: bool = False, enable_demo: bool = F
         raise ValueError("CAMPAIGN_REPORTING_SERVICE_KEY must contain at least 32 characters.")
     server = ReportingServer(
         "Campaign Reporting",
-        instructions=ROAS_POLICY,
+        instructions=ONBOARDING + ROAS_POLICY + " " + connector_guides.INSTRUCTIONS,
         stateless_http=True,
         json_response=True,
         # The HTTP interface is server-to-server and requires a service credential.

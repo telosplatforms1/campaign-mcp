@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 from .oauth import credential_path
 from .storage import database, managed_file, sandbox_file
 from .research_batch import collect_and_analyze
-from .research_sources import CampaignResearchError, provider_key
+from .research_sources import CampaignResearchError
 
 EASTERN = "America/Toronto"
 
@@ -94,6 +94,8 @@ def _topic_info(row):
         "topic": row["topic"], "next_run_at": _iso(row["next_run"]),
         "last_success_by_source": json.loads(row["checkpoints"]),
     }
+    if "client" in row.keys() and row["client"]:
+        info["source"] = row["client"]
     if managed_file() and row["manual_status"]:
         info["manual_run"] = {
             "status": row["manual_status"], "requested_at": _iso(row["manual_requested_at"]),
@@ -115,12 +117,16 @@ def _info(rows, topic=None):
     }
 
 
-def save_topic(topic):
+def save_topic(topic, source=None):
     with _db() as db:
         db.execute("""
             INSERT INTO research_topics (topic, next_run) VALUES (?, ?)
             ON CONFLICT (topic) DO NOTHING
         """, (topic, _next_run(_now())))
+        if source is not None:
+            if "client" not in {r[1] for r in db.execute("PRAGMA table_info(research_topics)")}:
+                db.execute("ALTER TABLE research_topics ADD COLUMN client TEXT")
+            db.execute("UPDATE research_topics SET client=? WHERE topic=?", (source, topic))
         return _info(_topics(db), topic)
 
 
@@ -169,16 +175,31 @@ def get_opportunities(since, until, limit, topic=None):
             for item in findings[:limit]
         ]
         result["has_more"] = len(findings) > limit
+        if topic is None:
+            from . import monitoring
+            reports = monitoring.latest(db, *params[:2], limit)
+            if reports:
+                result["monitoring"] = reports
         return result
 
 
-def _store(db, topic, candidates, existing, evidence, now):
+def _client_batch(client, topic, now):
+    from . import subscription
+    findings = subscription.search(client, {"topics": [topic], "categories": ["research"], "date": str(now.date())})
+    return dict(successful_sources=[client], source_errors=[],
+                candidates=[dict(kind="web_lead", title=f["title"], summary=f["detail"], evidence_ids=[i])
+                            for i, f in enumerate(findings)],
+                evidence=[dict(source=client, title=f["title"], url=f["url"], date=f["date"]) for f in findings])
+
+
+def _store(db, topic, candidates, existing, evidence, now, *, client=False):
     by_id = {row["id"]: dict(row) for row in existing}
     by_title = {(row["kind"], row["title"].casefold()): row for row in by_id.values()}
     saved = 0
     for item in candidates:
         kind, title, summary = item.get("kind"), item.get("title"), item.get("summary")
-        if kind not in ("recurring_question", "confirmed_event") or not isinstance(title, str) or not isinstance(summary, str):
+        allowed = ("web_lead",) if client else ("recurring_question", "confirmed_event")
+        if kind not in allowed or not isinstance(title, str) or not isinstance(summary, str):
             continue
         title = title.strip()[:250]
         indices = item.get("evidence_ids")
@@ -223,7 +244,22 @@ def _finish_run(db, topic, lease, now, manual, result):
                    (status, json.dumps(result) if result is not None else None, topic))
 
 
-def run_search(*, due_only=False, fetch=collect_and_analyze, topic=None):
+def run_search(*, due_only=False, fetch=collect_and_analyze, topic=None, monitoring_only=False):
+    from . import monitoring
+    if monitoring_only:
+        return monitoring.run_due()
+    if not due_only or topic is not None:
+        return _search_topics(due_only, fetch, topic)
+    try:
+        result = _search_topics(due_only, fetch, topic)
+    finally:
+        sweeps = monitoring.run_due()
+    if sweeps:
+        return {**(result or {"saved": 0, "source_errors": [], "successful_sources": []}), "reports": sweeps}
+    return result
+
+
+def _search_topics(due_only, fetch, topic):
     with _db() as db:
         topics = [row["topic"] for row in _topics(db, topic)]
     if due_only and topic is None:
@@ -268,7 +304,8 @@ def _run_topic(topic, due_only, fetch):
             db.execute("UPDATE research_topics SET manual_status = 'running' WHERE topic = ?", (topic,))
 
     try:
-        batch = fetch(topic, checkpoints, now, [
+        client = row["client"] if "client" in row.keys() and row["client"] in ("codex", "claude") else None
+        batch = _client_batch(client, topic, now) if client else fetch(topic, checkpoints, now, [
             {key: record[key] for key in ("id", "kind", "title")} for record in existing
         ])
         successful = batch["successful_sources"]
@@ -277,7 +314,7 @@ def _run_topic(topic, due_only, fetch):
             db.execute("BEGIN IMMEDIATE")
             if not db.execute("SELECT 1 FROM research_topics WHERE topic = ? AND lease_id = ?", (topic, lease)).fetchone():
                 return None
-            saved = _store(db, topic, batch["candidates"], existing, batch["evidence"], now)
+            saved = _store(db, topic, batch["candidates"], existing, batch["evidence"], now, client=bool(client))
             result = {"saved": saved, "successful_sources": successful, "source_errors": batch["source_errors"]}
             db.execute("UPDATE research_topics SET checkpoints = ? WHERE topic = ?", (json.dumps(checkpoints), topic))
             _finish_run(db, topic, lease, now, manual, result)
@@ -293,8 +330,6 @@ def _run_topic(topic, due_only, fetch):
 
 
 def run_worker():
-    for key in ("XAI_API_KEY", "PERPLEXITY_API_KEY"):
-        provider_key(key)
     print(f"Watching local campaign research schedule in {_path()}", file=sys.stderr, flush=True)
     while True:
         try:
@@ -302,4 +337,6 @@ def run_worker():
                 print(json.dumps(result), flush=True)
         except CampaignResearchError as error:
             print(str(error), file=sys.stderr, flush=True)
+        except Exception as error:
+            print(f"Research pass failed ({type(error).__name__}). Will retry.", file=sys.stderr, flush=True)
         time.sleep(30)

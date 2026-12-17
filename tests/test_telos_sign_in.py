@@ -1,4 +1,5 @@
 import json
+import os
 import socket
 import stat
 import threading
@@ -39,6 +40,10 @@ def hosted(tmp_path, monkeypatch):
         return {"source": "hosted", "website": website}
 
     @tools.tool()
+    def ad_connections() -> dict:
+        return {"connections": [{"platform": "reddit", "status": "connected", "access": "read"}]}
+
+    @tools.tool()
     def complete_ad_sign_in() -> dict:
         state["calls"].append("complete_ad_sign_in")
         return {"connections": {"reddit": {"status": "connected"}}}
@@ -57,9 +62,25 @@ def hosted(tmp_path, monkeypatch):
     def prepare_ad(brief: dict, platforms: dict) -> dict:
         return {"draft_id": "on-telos"}
 
+    @tools.tool()
+    def get_campaign_wallet() -> dict:
+        return dict(balance_micros=14250000, status="active", auto_reload=True, low_balance=False,
+                    chatgpt_cost_micros=1500, sensitive="private-field",
+                    entries=[dict(entry_type="debit", feature="ai_visibility", created_at="2026-12-16T14:00:00Z",
+                                  amount_usd=-0.0015, usage_event_id="test-receipt"),
+                             dict(entry_type="purchase", created_at="2026-12-15T10:00:00Z", amount_usd=15)])
+
+    @tools.tool()
+    def collect_chatgpt_visibility(request_id: str, prompt: str, max_cost_micros: int) -> dict:
+        from datetime import datetime, timezone
+        from uuid import uuid4
+        state.setdefault("queries", []).append(prompt)
+        return dict(request_id=request_id, charged_micros=1200, receipt_id=str(uuid4()),
+                    observed_at=datetime.now(timezone.utc).isoformat(), answer="Test fixture.", citations=[])
+
     async def resource(request):
         return JSONResponse({"resource": f"{base}/mcp", "authorization_servers": [f"{base}/mcp"],
-                             "scopes_supported": SCOPES.split()})
+                             "scopes_supported": (SCOPES + " campaign:wallet campaign:visibility").split()})
 
     async def server(request):
         return JSONResponse({"issuer": f"{base}/mcp", "authorization_endpoint": f"{base}/authorize",
@@ -89,7 +110,7 @@ def hosted(tmp_path, monkeypatch):
         if scope["type"] == "http" and scope["path"] == "/mcp":
             if dict(scope["headers"]).get(b"authorization") != f"Bearer {state['token']}".encode():
                 refusal = JSONResponse({"detail": "Missing bearer token"}, 401, {
-                    "WWW-Authenticate": f'Bearer resource_metadata="{base}/resource", scope="{SCOPES}"'})
+                    "WWW-Authenticate": f'Bearer resource_metadata="{base}/resource", scope="{SCOPES} campaign:wallet campaign:visibility"'})
                 return await refusal(scope, receive, send)
         await inner(scope, receive, send)
 
@@ -146,7 +167,7 @@ async def test_local_catalog_follows_hosted_sign_in_and_logout(hosted):
 
 @pytest.mark.anyio
 async def test_one_approval_signs_in_this_chat(hosted):
-    option = payload(await cli.server.call_tool("connect_ad_accounts", {}))["telos_option"]
+    option = payload(await cli.server.call_tool("connect_ad_accounts", {"read_only": False}))["telos_option"]
     assert hosted["registered"] == 0  # Offering Telos contacts nobody.
     landed = approve(option["sign_in_url"])
     assert landed.headers["location"] == "https://telos.example/platform/ad-connections"
@@ -181,7 +202,8 @@ async def test_read_only_sign_in_leaves_out_ad_changes_until_asked(hosted):
     found = await cli.server.call_tool("find_competitor_ads", {"name": "Rival", "website": "rival.com"})
     assert payload(found) == {"source": "hosted", "website": "rival.com"}
     assert payload(await cli.server.call_tool("connect_ad_accounts", {"read_only": True})) == {"through": "telos"}
-    assert "telos_option" in payload(await cli.server.call_tool("connect_ad_accounts", {}))
+    assert payload(await cli.server.call_tool("connect_ad_accounts", {})) == {"through": "telos"}
+    assert "telos_option" in payload(await cli.server.call_tool("connect_ad_accounts", {"read_only": False}))
 
 
 def test_declined_or_unknown_approvals_save_nothing(hosted):
@@ -246,3 +268,186 @@ async def test_missing_research_scope_cannot_fall_back_to_a_local_account(monkey
     result = await cli.server.call_tool("find_competitor_ads", {"name": "Rival", "website": "rival.com"})
     assert payload(result)["coverage"]["meta"] == "browser_pending"
     local_grant.assert_not_called()
+
+
+@pytest.mark.anyio
+async def test_board_telos_handoff_round_trip(hosted):
+    from campaign_mcp import board_server, connector_store
+
+    host = "http://127.0.0.1:8123"
+    transport = httpx.ASGITransport(board_server.create_app("test"))
+    async with httpx.AsyncClient(transport=transport, base_url=host, headers={"origin": host}) as board:
+        await board.get("/connectors?key=test")
+        link = await board.post("/api/connectors", json={"action": "telos_login", "read_only": True})
+        assert hosted["registered"] == 0
+        assert approve(link.json()["url"]).status_code == 200
+        response = await board.get("/api/connectors")
+        assert response.json()["telos"]["signed_in"] and not response.json()["telos"]["can_write"]
+        assert hosted["token"] not in response.text
+        assert not any(connector_store.saved(k) for k in connector_store.FIELDS)
+
+
+@pytest.mark.skipif(not os.getenv("DF_TEST_CHROMIUM"), reason="Set DF_TEST_CHROMIUM for the board browser test")
+def test_connectors_in_chrome(hosted, monkeypatch):
+    """Exercise both tabs with an in-memory credential store and the local OAuth provider."""
+    from unittest.mock import Mock
+    from campaign_mcp import board_server, connector_store, reddit
+
+    browser_api = pytest.importorskip("playwright.sync_api")
+    records = {}
+    backend = Mock()
+    backend.get_password.side_effect = lambda service, name: records.get((service, name))
+    backend.set_password.side_effect = lambda service, name, value: records.update({(service, name): value})
+    backend.delete_password.side_effect = lambda service, name: records.pop((service, name))
+    monkeypatch.setattr(connector_store, "_backend", lambda: backend)
+    for key in connector_store.FIELDS["reddit"]:
+        monkeypatch.delenv(key, raising=False)
+    login = Mock(return_value={"status": "connected"})
+    monkeypatch.setattr(reddit, "login", login)
+    board = board_server.BoardServer()
+    thread = threading.Thread(target=board.run, daemon=True)
+    thread.start()
+    try:
+        with browser_api.sync_playwright() as pw:
+            browser = pw.chromium.launch(executable_path=os.environ["DF_TEST_CHROMIUM"])
+            page = browser.new_page()
+            page.set_default_timeout(8000)
+            from campaign_mcp import distribution
+            distribution.distribution_setup("telosplatforms.com", brand="Telos", topics=["AI"], competitors=[], approach="telos")
+            page.goto(board.link().replace("/?key=", "/connectors?key="))
+            browser_api.expect(page.get_by_role("button", name="Telos", exact=True)).to_have_attribute("aria-pressed", "true")
+            assert hosted["registered"] == 0
+            page.goto(board.link(approach="open_source"))
+            browser_api.expect(page.get_by_role("button", name="Open source", exact=True)).to_have_attribute("aria-pressed", "true")
+            row = page.locator("tbody tr").filter(has_text="Reddit Ads")
+            page.get_by_role("button", name="Setup guides").click()
+            provider = page.get_by_label("Provider guide")
+            provider.select_option("reddit")
+            guide = page.locator(".cx-guide")
+            browser_api.expect(guide.locator("ol li").first).to_contain_text("Connectors → Open source")
+            browser_api.expect(guide.locator("ol li").last).to_contain_text("opens automatically")
+            browser_api.expect(guide.locator("code")).to_have_text("http://127.0.0.1:8765/reddit/callback")
+            page.get_by_role("button", name="Open setup").click()
+            browser_api.expect(guide.get_by_text("Reddit Developer Portal")).to_have_attribute(
+                "href", "https://ads.reddit.com/business/developer-applications")
+            guide.get_by_text("Step-by-step instructions").click()
+            browser_api.expect(guide.locator("ol")).to_be_visible()
+            page.get_by_label("Client ID").fill("test-app")
+            page.get_by_label("Client secret").fill("test-secret")
+            page.get_by_text("Save credentials", exact=True).click()
+            page.get_by_text("Continue", exact=True).click()
+            browser_api.expect(page.locator(".cx-notice")).to_contain_text("Access verified")
+            login.assert_called_once_with("test-app", "test-secret", write=False)
+            page.reload()
+            row.get_by_text("Manage").click()
+            browser_api.expect(page.get_by_label("Client secret")).to_have_value("")
+            page.get_by_text("Remove credentials", exact=True).click()
+            page.get_by_text("Remove", exact=True).click()
+            browser_api.expect(page.locator(".cx-notice")).to_contain_text("credentials removed")
+            assert not records
+            page.goto(board.link(approach="telos"))
+            page.get_by_role("button", name="Microsoft Advertising", exact=True).click()
+            browser_api.expect(provider).to_have_value("microsoft")
+            browser_api.expect(guide.locator("code")).to_have_count(0)
+            browser_api.expect(guide.locator('a[href*="/platform/ad-connections"]')).to_have_count(0)
+            browser_api.expect(guide.locator("ol")).to_contain_text("Reporting only → Continue")
+            browser_api.expect(guide.locator("ol")).to_contain_text("Refresh")
+            page.get_by_role("button", name="Close", exact=True).click()
+            with page.expect_popup() as popup:
+                page.get_by_text("Sign in to Telos", exact=True).click()
+            browser_api.expect(popup.value.locator("body")).to_contain_text("You are signed in to Telos")
+            assert popup.value.evaluate("window.opener === null")
+            popup.value.close()
+            page.get_by_text("Refresh", exact=True).click()
+            browser_api.expect(row).to_contain_text("Connected")
+            browser_api.expect(page.get_by_text("Manage in Telos", exact=True)).to_have_count(0)
+            assert hosted["registered"] == 1 and "campaign:ads" not in hosted["scope"]
+            browser.close()
+    finally:
+        board.server.should_exit = True
+        thread.join(5)
+
+
+def test_wallet_and_local_schedule(hosted):
+    from campaign_mcp import distribution, monitoring, telos_visibility as tv, collectors
+    site = "telosplatforms.com"
+    distribution.distribution_setup(site, "Telos", ["AI agent memory", "sandbox", "MCP", "AI gateway"], ["Mem0"])
+    assert approve(telos_sign_in.link(wallet=True, read_only=True)).status_code == 200
+    assert hosted["scope"] == "campaign:wallet"
+    assert not tv.available()
+    assert approve(telos_sign_in.link(wallet=True)).status_code == 200
+    assert hosted["scope"] == "campaign:wallet campaign:visibility"
+    assert not telos_sign_in.grant()
+    assert tv.available()
+    with pytest.raises(ValueError):
+        monitoring.configure_monitoring(site, True, ["visibility"], engines=[tv.ENGINE])
+    config = monitoring.configure_monitoring(site, True, ["visibility"], engines=[tv.ENGINE],
+                                            visibility_max_cost_micros=1500, run_now=True)
+    assert "wallet_binding" not in config and not hosted.get("queries")
+    monitoring.run_due()
+    report = monitoring.monitoring_report(site)["reports"][0]
+    assert len(hosted["queries"]) == 3, str(report)
+    assert "$0.0036" in str(report)
+    grant = telos_sign_in.wallet_grant()
+    oauth.save_grant("telos-wallet", oauth.Grant("other", grant.expires_at, grant.scopes))
+    assert "sign-in changed" in collectors._run(site, collectors._load(site, engine=tv.ENGINE)[0])["stopped"]
+    telos_sign_in.disconnect_wallet()
+    assert not tv.available() and len(hosted["queries"]) == 3
+
+
+@pytest.mark.skipif(not os.getenv("DF_TEST_CHROMIUM"), reason="Set DF_TEST_CHROMIUM to test the wallet")
+def test_wallet_browser(hosted):
+    from campaign_mcp import board_server
+    pw = pytest.importorskip("playwright.sync_api")
+    board = board_server.BoardServer()
+    thread = threading.Thread(target=board.run, daemon=True)
+    thread.start()
+    try:
+        with pw.sync_playwright() as p:
+            browser = p.chromium.launch(executable_path=os.environ["DF_TEST_CHROMIUM"])
+            page = browser.new_page()
+            page.set_default_timeout(8000)
+            page.goto(board.link().replace("/?key=", "/wallet?key="))
+            page.get_by_text("Connect your wallet", exact=True).wait_for()
+            price = page.locator(".wallet-price")
+            pw.expect(price.locator("div").first).to_have_text("AEO search")
+            pw.expect(price).to_contain_text("Up to $0.0045 per batch of 3")
+            for action in ("Sign in to Telos", "Authorize ChatGPT"):
+                with page.expect_popup() as popup:
+                    page.get_by_role("button", name=action).click()
+                popup.value.get_by_text("Telos connected.", exact=False).wait_for()
+                popup.value.close()
+                page.get_by_role("button", name="Refresh").click()
+                page.get_by_text("$14.25", exact=True).wait_for()
+            page.get_by_role("link", name="Monitoring", exact=True).last.wait_for()
+            page.get_by_text("-$0.0015", exact=True).wait_for()
+            assert page.get_by_role("link", name="Add credits").get_attribute("href") == "https://telos.example/platform/billing"
+            assert "private-field" not in page.request.get(page.url.replace("/wallet", "/api/workspace/wallet")).text()
+            for width in (1280, 390):
+                page.set_viewport_size({"width": width, "height": 820})
+                assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+                if out := os.getenv("DF_WALLET_PREVIEW"):
+                    page.screenshot(path=f"{out}/wallet-{width}.png", full_page=True)
+            from campaign_mcp import distribution, monitoring, telos_visibility as tv
+            site = "telosplatforms.com"
+            distribution.distribution_setup(site, "Telos", ["AI agent memory"], ["Mem0"])
+            page.set_viewport_size({"width": 1280, "height": 820})
+            page.get_by_role("link", name="Monitoring", exact=True).last.click()
+            page.get_by_role("button", name="Set up monitoring").click()
+            check = page.get_by_role("checkbox", name="ChatGPT Search via Telos", exact=False)
+            assert not check.is_checked()
+            assert next(e["limit"] for e in monitoring.monitoring_report(site)["engine_choices"] if e["engine"] == tv.ENGINE) == 3
+            assert not page.get_by_role("checkbox", name="Gemini", exact=False).count()
+            check.check()
+            page.get_by_role("button", name="Enable monitoring").click()
+            page.get_by_role("button", name="Edit checks").wait_for()
+            saved = monitoring.monitoring_report(site)
+            assert saved["engines"] == [tv.ENGINE] and saved["visibility_max_cost_micros"] == 1500
+            assert not hosted.get("queries")
+            page.get_by_role("link", name="Wallet", exact=True).first.click()
+            page.get_by_role("button", name="Disconnect wallet").click()
+            page.get_by_text("Connect your wallet", exact=True).wait_for()
+            browser.close()
+    finally:
+        board.server.should_exit = True
+        thread.join(4)

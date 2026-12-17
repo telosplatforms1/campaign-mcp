@@ -91,3 +91,40 @@ def test_provider_failure_isolated():
     with patch.object(research_sources, "_post", side_effect=research_sources.CampaignResearchError("failed")):
         distribution.run_due()
     assert setup(SITE)["last_run"] == "search failed"
+
+
+def test_setup_preference_is_site_and_owner_scoped(tmp_path):
+    from campaign_mcp import cli, competitor_tracking
+    with patch.object(competitor_tracking, "running", return_value=False):
+        welcome = catalog.get_started(SITE, approach="open_source")
+        assert "no competitor refresh worker" in welcome
+        assert "Setup preference: open_source" in welcome
+        assert "Setup preference: open_source" in catalog.get_started("example.org/pricing")
+    assert setup(SITE)["approach"] == "open_source"
+    assert setup(SITE, **PROFILE, daily=True, haro="signup")["approach"] == "open_source"
+    with use_campaign_file(tmp_path / "second.db"):
+        assert setup(SITE)["approach"] is None
+        assert "Setup preference: telos" in catalog.get_started(SITE)
+        assert not setup(SITE)["daily"]
+    assert setup("another.org")["approach"] is None
+    assert "Setup preference: telos" in catalog.get_started(SITE, approach="telos")
+    saved = setup(SITE)
+    assert saved["daily"] and saved["haro"] == "signup" and saved["profile"] == PROFILE
+    assert saved["approach"] == "telos"
+    with pytest.raises(ValueError):
+        catalog.get_started(SITE, approach="bogus")
+    assert setup(SITE)["approach"] == "telos"
+    assert "Do not call ad_connections" in cli.server.instructions
+
+
+@pytest.mark.parametrize("hosted", [False, True])
+def test_catalog_onboarding_choices(hosted):
+    server = FastMCP("test")
+    catalog.register_tools(server, hosted=hosted, state_enabled=True)
+    tools = {t.name: t for t in asyncio.run(server.list_tools())}
+    assert "approach" in tools["get_started"].inputSchema["properties"]
+    for mode in ("telos", "open_source"):
+        result = asyncio.run(server.call_tool("get_started", {"website": SITE, "approach": mode}))
+        assert f"Setup preference: {mode}" in str(result)
+        assert setup(SITE)["approach"] == mode
+        assert not setup(SITE)["daily"] and setup(SITE)["haro"] == "off"

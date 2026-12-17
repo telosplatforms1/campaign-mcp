@@ -1,0 +1,345 @@
+{
+  "site": "*",
+  "engines": [
+    {
+      "engine": "Gemini | en-CA",
+      "url": "https://gemini.google.com/",
+      "mode": "browser",
+      "authorized": true,
+      "adapter": "gemini",
+      "request_sources": true,
+      "assets": [
+        "www.gstatic.com",
+        "gemini.gstatic.com",
+        "fonts.gstatic.com",
+        "lh3.googleusercontent.com",
+        "ssl.gstatic.com",
+        "www.google.com"
+      ],
+      "days": 7,
+      "limit": 3,
+      "locale": "en-CA",
+      "timezone": "America/Toronto",
+      "selectors": {
+        "busy": "button[aria-label*='Stop']",
+        "prompt": "rich-textarea [contenteditable=true][role=textbox]",
+        "submit": "button[aria-label=\"Send message\"]",
+        "complete": "model-response:has(message-actions button[aria-label=\"Copy\"])",
+        "answer": ".model-response-text .markdown",
+        "citations": "a[href^=\"https://\"]",
+        "blocked": "form[action*=\"signin\"], mat-snack-bar-container, [role=alertdialog], [data-test-id=\"error-message\"]"
+      },
+      "timeout_seconds": 100
+    },
+    {
+      "engine": "ChatGPT Search | en-CA",
+      "url": "https://chatgpt.com/",
+      "mode": "manual",
+      "authorized": false,
+      "adapter": "assistant-turn",
+      "limit": 3,
+      "locale": "en-CA",
+      "assets": [
+        "cdn.oaistatic.com"
+      ],
+      "selectors": {
+        "prompt": "#prompt-textarea",
+        "submit": "button[data-testid='send-button']",
+        "complete": "article:has([data-message-author-role='assistant']):has(button[data-testid='copy-turn-action-button'])",
+        "answer": "[data-message-author-role='assistant'] .markdown",
+        "busy": "button[data-testid='stop-button']",
+        "citations": "a[data-testid='webpage-citation-pill'][href], span[data-state] a[href^='https://']",
+        "blocked": "[data-testid='login-modal'], [data-testid='conversation-turn-error'], [role=alert]",
+        "enable": "button[aria-label=\"Search\"],button[aria-label=\"Search the web\"]"
+      },
+      "timezone": "America/Toronto",
+      "review": {
+        "method": "question_link",
+        "reason": "OpenAI restricts automated extraction of answers.",
+        "instruction": "The search link shares the public question in the URL. Confirm Search is active and submit if needed. Review the answer yourself.",
+        "policy": "https://openai.com/policies/terms-of-use/"
+      }
+    },
+    {
+      "engine": "Perplexity | en-CA",
+      "url": "https://www.perplexity.ai/",
+      "mode": "manual",
+      "authorized": false,
+      "adapter": "assistant-turn",
+      "limit": 1,
+      "locale": "en-CA",
+      "assets": [
+        "pplx-res.cloudinary.com"
+      ],
+      "selectors": {
+        "prompt": "#ask-input, textarea[placeholder*='Ask']",
+        "submit": "Enter",
+        "complete": "main:has(.prose):has(button[aria-label*='Copy'])",
+        "answer": ".prose",
+        "busy": "button[aria-label*='Stop']",
+        "citations": ".prose a[href^='https://'][data-state], .prose a.citation[href]",
+        "blocked": "[role=alert], [data-testid='login-modal']"
+      },
+      "timezone": "America/Toronto",
+      "review": {
+        "method": "permission",
+        "reason": "Perplexity restricts automated and manual collection for monitoring.",
+        "instruction": "Skip this source unless Perplexity has authorized your monitoring use.",
+        "policy": "https://www.perplexity.ai/cs/hub/legal/terms-of-service"
+      }
+    },
+    {
+      "engine": "Google AI Overviews | en-CA",
+      "url": "https://www.google.com/",
+      "mode": "manual",
+      "authorized": false,
+      "adapter": "search-panel",
+      "limit": 3,
+      "locale": "en-CA",
+      "assets": [
+        "www.gstatic.com",
+        "ssl.gstatic.com"
+      ],
+      "selectors": {
+        "prompt": "textarea[name=q], input[name=q]",
+        "submit": "Enter",
+        "complete": "[data-attrid='SGEAnswers']:has([data-attrid='wa:/description']), [data-attrid='AIOverview']:has([data-attrid='wa:/description'])",
+        "answer": "[data-attrid='wa:/description']",
+        "busy": "[aria-busy='true']",
+        "citations": "a[href^='https://'][data-ved]",
+        "blocked": "#captcha-form, form[action*='consent'], [role=alert]"
+      },
+      "timezone": "America/Toronto",
+      "review": {
+        "method": "guided",
+        "reason": "Google requires permission for automated Search queries.",
+        "instruction": "Run the search yourself. Record only a displayed AI Overview and its sources. Skip ordinary results.",
+        "policy": "https://developers.google.com/search/docs/essentials/spam-policies#machine-generated-traffic"
+      }
+    },
+    {
+      "engine": "Google AI Mode | en-CA",
+      "url": "https://www.google.com/",
+      "mode": "manual",
+      "authorized": false,
+      "adapter": "search-panel",
+      "limit": 3,
+      "locale": "en-CA",
+      "assets": [
+        "www.gstatic.com",
+        "ssl.gstatic.com"
+      ],
+      "selectors": {
+        "prompt": "textarea[name=q], input[name=q]",
+        "submit": "Enter",
+        "complete": "[data-attrid=\"AIAnswer\"]:has(button[aria-label*=\"Copy\"])",
+        "answer": "[data-attrid=\"wa:/description\"]",
+        "citations": "a[href^=\"https://\"][data-ved]",
+        "busy": "button[aria-label*=\"Stop\"], [aria-busy=true]",
+        "blocked": "[role=alert], [role=alertdialog], [data-testid*=\"login-modal\"], form[action*=\"login\"]",
+        "enable": "a[aria-label=\"AI Mode\"],button[aria-label=\"AI Mode\"]"
+      },
+      "timezone": "America/Toronto",
+      "review": {
+        "method": "guided",
+        "reason": "Google AI Mode uses Google Search, which restricts automated queries.",
+        "instruction": "Select AI Mode and submit the question yourself. Skip if AI Mode is unavailable or requires login.",
+        "policy": "https://developers.google.com/search/docs/essentials/spam-policies#machine-generated-traffic"
+      }
+    },
+    {
+      "engine": "Claude | en-CA",
+      "url": "https://claude.ai/",
+      "mode": "manual",
+      "authorized": false,
+      "adapter": "assistant-turn",
+      "limit": 3,
+      "locale": "en-CA",
+      "assets": [
+        "claude.ai",
+        "assets.anthropic.com"
+      ],
+      "selectors": {
+        "prompt": "[data-testid=\"chat-input\"][contenteditable=true], div.ProseMirror[contenteditable=true]",
+        "submit": "Enter",
+        "complete": "[data-is-streaming=false]:has(.font-claude-response):has(button[aria-label*=\"Copy\"])",
+        "answer": ".font-claude-response",
+        "citations": "a[data-testid*=\"citation\"][href], .font-claude-response a[href^=\"https://\"]",
+        "busy": "button[aria-label*=\"Stop\"], [aria-busy=true]",
+        "blocked": "[role=alert], [role=alertdialog], [data-testid*=\"login-modal\"], form[action*=\"login\"]"
+      },
+      "timezone": "America/Toronto",
+      "review": {
+        "method": "guided",
+        "reason": "Anthropic requires API access or explicit permission for automated use.",
+        "instruction": "Use the consumer site manually only where allowed. Skip any sign-in screen.",
+        "policy": "https://www.anthropic.com/legal/consumer-terms"
+      }
+    },
+    {
+      "engine": "Microsoft Copilot | en-CA",
+      "url": "https://copilot.microsoft.com/",
+      "mode": "manual",
+      "authorized": false,
+      "adapter": "assistant-turn",
+      "limit": 1,
+      "locale": "en-CA",
+      "assets": [
+        "cdn.bing.com",
+        "r.bing.com"
+      ],
+      "selectors": {
+        "prompt": "textarea#userInput,textarea[name=message]",
+        "submit": "Enter",
+        "complete": "[data-content=\"ai-message\"]:has(button[aria-label*=\"Copy\"])",
+        "answer": "[data-testid=\"message-content\"], .ac-textBlock",
+        "citations": "a[href^=\"https://\"][data-citation], a.citation[href], [data-testid*=\"citation\"] a[href]",
+        "busy": "button[aria-label*=\"Stop\"], [aria-busy=true]",
+        "blocked": "[role=alert], [role=alertdialog], [data-testid*=\"login-modal\"], form[action*=\"login\"]"
+      },
+      "timezone": "America/Toronto",
+      "review": {
+        "method": "permission",
+        "reason": "Consumer Copilot prohibits bots and scrapers and is limited to personal use.",
+        "instruction": "Skip business monitoring unless your Microsoft agreement permits this use.",
+        "policy": "https://www.microsoft.com/en-us/copilot/termsofuse"
+      }
+    },
+    {
+      "engine": "Grok | en-CA",
+      "url": "https://grok.com/",
+      "mode": "manual",
+      "authorized": false,
+      "adapter": "assistant-turn",
+      "limit": 1,
+      "locale": "en-CA",
+      "assets": [
+        "assets.grok.com"
+      ],
+      "selectors": {
+        "prompt": "textarea[aria-label*=\"Grok\"], .ProseMirror[contenteditable=true]",
+        "submit": "Enter",
+        "complete": ".message-bubble:has(.response-content-markdown):has(button[aria-label*=\"Copy\"])",
+        "answer": ".response-content-markdown",
+        "citations": "a[href^=\"https://\"][data-citation], a.citation[href], [data-testid*=\"citation\"] a[href]",
+        "busy": "button[aria-label*=\"Stop\"], [aria-busy=true]",
+        "blocked": "[role=alert], [role=alertdialog], [data-testid*=\"login-modal\"], form[action*=\"login\"]"
+      },
+      "timezone": "America/Toronto",
+      "review": {
+        "method": "permission",
+        "reason": "Grok restricts unauthorized automation and harvesting answers.",
+        "instruction": "Skip monitoring unless your access permits collecting answers.",
+        "policy": "https://spacexsi.com/legal/acceptable-use-policy"
+      }
+    },
+    {
+      "engine": "Meta AI | en-CA",
+      "url": "https://www.meta.ai/",
+      "mode": "manual",
+      "authorized": false,
+      "adapter": "assistant-turn",
+      "limit": 3,
+      "locale": "en-CA",
+      "assets": [
+        "static.xx.fbcdn.net"
+      ],
+      "selectors": {
+        "prompt": "[role=textbox][contenteditable=true]",
+        "submit": "Enter",
+        "complete": "[role=article]:has([aria-label*=\"Copy\"])",
+        "answer": "[data-testid=\"message-text\"]",
+        "citations": "a[href^=\"https://\"][data-citation], a.citation[href], [data-testid*=\"citation\"] a[href]",
+        "busy": "button[aria-label*=\"Stop\"], [aria-busy=true]",
+        "blocked": "[role=alert], [role=alertdialog], [data-testid*=\"login-modal\"], form[action*=\"login\"]"
+      },
+      "timezone": "America/Toronto",
+      "review": {
+        "method": "guided",
+        "reason": "Meta requires express written permission for automated collection.",
+        "instruction": "Use the public site manually where permitted. Skip sign-in and verification screens.",
+        "policy": "https://www.meta.ai/robots.txt"
+      }
+    },
+    {
+      "engine": "Mistral Le Chat | en-CA",
+      "url": "https://chat.mistral.ai/",
+      "mode": "manual",
+      "authorized": false,
+      "adapter": "assistant-turn",
+      "limit": 3,
+      "locale": "en-CA",
+      "assets": [],
+      "selectors": {
+        "prompt": "textarea[name=message],.ProseMirror[contenteditable=true]",
+        "submit": "Enter",
+        "complete": "[data-message-author-role=\"assistant\"]:has(button[aria-label*=\"Copy\"])",
+        "answer": ".prose",
+        "citations": "a[href^=\"https://\"][data-citation], a.citation[href], [data-testid*=\"citation\"] a[href]",
+        "busy": "button[aria-label*=\"Stop\"], [aria-busy=true]",
+        "blocked": "[role=alert], [role=alertdialog], [data-testid*=\"login-modal\"], form[action*=\"login\"]"
+      },
+      "timezone": "America/Toronto",
+      "review": {
+        "method": "guided",
+        "reason": "Mistral restricts extraction to methods allowed by the product.",
+        "instruction": "Use the site’s own controls where permitted. Stop if access is denied or login is required.",
+        "policy": "https://legal.mistral.ai/terms/row-consumer-terms/"
+      }
+    },
+    {
+      "engine": "DeepSeek | en-CA",
+      "url": "https://chat.deepseek.com/",
+      "mode": "manual",
+      "authorized": false,
+      "adapter": "assistant-turn",
+      "limit": 1,
+      "locale": "en-CA",
+      "assets": [
+        "cdn.deepseek.com"
+      ],
+      "selectors": {
+        "prompt": "textarea#chat-input",
+        "submit": "Enter",
+        "complete": "div.ds-message:has(.ds-markdown):has([aria-label*=\"Copy\"])",
+        "answer": ".ds-markdown",
+        "citations": "a[href^=\"https://\"][data-citation], a.citation[href], [data-testid*=\"citation\"] a[href]",
+        "busy": "button[aria-label*=\"Stop\"], [aria-busy=true]",
+        "blocked": "[role=alert], [role=alertdialog], [data-testid*=\"login-modal\"], form[action*=\"login\"]"
+      },
+      "timezone": "America/Toronto",
+      "review": {
+        "method": "account",
+        "reason": "DeepSeek requires registration and restricts automated copying.",
+        "instruction": "Skip signed-out checks. Do not mix signed-in answers with incognito observations.",
+        "policy": "https://cdn.deepseek.com/policies/en-US/deepseek-terms-of-use.html"
+      }
+    },
+    {
+      "engine": "Qwen | en-CA",
+      "url": "https://chat.qwen.ai/",
+      "mode": "manual",
+      "authorized": false,
+      "adapter": "assistant-turn",
+      "limit": 1,
+      "locale": "en-CA",
+      "assets": [],
+      "selectors": {
+        "prompt": "textarea#chat-input",
+        "submit": "Enter",
+        "complete": "[id^=\"response-message-\"]:has(button[aria-label*=\"Copy\"])",
+        "answer": ".markdown-prose",
+        "citations": "a[href^=\"https://\"][data-citation], a.citation[href], [data-testid*=\"citation\"] a[href]",
+        "busy": "button[aria-label*=\"Stop\"], [aria-busy=true]",
+        "blocked": "[role=alert], [role=alertdialog], [data-testid*=\"login-modal\"], form[action*=\"login\"]"
+      },
+      "timezone": "America/Toronto",
+      "review": {
+        "method": "permission",
+        "reason": "Qwen restricts automated interaction, extraction and data mining.",
+        "instruction": "Skip monitoring unless your access permits collecting answers.",
+        "policy": "https://qwen.ai/termsservice"
+      }
+    }
+  ]
+}

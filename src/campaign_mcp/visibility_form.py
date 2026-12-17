@@ -28,8 +28,9 @@ hr{border:0;border-top:1px solid #e0e8e5;margin:16px 0}.hint{font-size:13px;font
 <section>
 <label for="prompt">1. Ask this question in a new tab</label>
 <textarea readonly id="prompt" rows="2"></textarea>
-<div class="row"><button id="copy">Copy question</button><a target="_blank" rel="noopener noreferrer" id="open">Open search site ↗</a></div>
-<p>Paste the question there, submit it yourself and return here. Stop if you hit a sign-in screen, verification challenge or rate limit.</p>
+<div class="row"><button id="copy">Copy question</button><a target="_blank" rel="noopener noreferrer" id="open">Copy and open site ↗</a></div>
+<p id="mode"></p>
+<p>Stay signed out. Confirm the exact question, submit it if needed and return here. Stop if you hit a sign-in screen, verification challenge or rate limit.</p>
 <hr>
 <form>
 <label for="answer">2. Paste the completed answer</label>
@@ -44,9 +45,15 @@ hr{border:0;border-top:1px solid #e0e8e5;margin:16px 0}.hint{font-size:13px;font
 </main><script>
 const $ = id => document.getElementById(id);
 window.review=null;
-$('copy').onclick=()=>{
+function copyQuestion(){
   $('prompt').select();
-  $('copy').textContent=document.execCommand('copy')?'Copied':'Copy selected text manually';
+  const ok=document.execCommand('copy');
+  $('copy').textContent=ok?'Copied':'Copy selected text manually';
+  return ok;
+}
+$('copy').onclick=copyQuestion;
+$('open').onclick=()=>{
+  if(!copyQuestion()) $('notice').textContent='Copy the selected question manually before submitting.';
 };
 $('skip').onclick=()=>{window.review={action:'skip'}};
 $('stop').onclick=()=>{window.review={action:'stopped by user'}};

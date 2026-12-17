@@ -2,18 +2,18 @@
 
 import asyncio
 import json
-import os
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from typing import Annotated
 from urllib.parse import urlsplit
 
 import httpx
+
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 from pydantic import Field
 
-from . import drafts, oauth
+from . import connector_store, drafts, oauth
 
 CALLBACK_PORT = 8765
 
@@ -70,7 +70,7 @@ class AdsMCP:
 
     @property
     def client_id(self) -> str | None:
-        configured = os.environ.get(self.client_id_env)
+        configured = connector_store.get(self.client_id_env)
         if configured or not self.issuer:
             return configured
         try:

@@ -8,7 +8,7 @@ from typing import Any, Literal
 
 import httpx
 
-from . import credential_context, drafts, oauth, reporting, shared_auth
+from . import buyer_intent, connector_store, credential_context, drafts, oauth, reporting, shared_auth
 
 API = "https://googleads.googleapis.com/v26"
 SCOPE = shared_auth.GOOGLE_SCOPE
@@ -27,6 +27,27 @@ class GoogleAdsError(ValueError):
     """A Google Ads API error safe to report in MCP."""
 
 
+_TOKEN_URL = "https://oauth2.googleapis.com/token"
+
+
+def _client(values):
+    return {"client_id": values["GOOGLE_ADS_CLIENT_ID"], "client_secret": values["GOOGLE_ADS_CLIENT_SECRET"]}
+
+
+def authorize_desktop(values):
+    """Only save after consent. Use fixed Google endpoints and the existing state-checked loopback callback."""
+    verifier, challenge = oauth.pkce_pair()
+    code, redirect = oauth.await_authorization("https://accounts.google.com/o/oauth2/v2/auth", {
+        "client_id": values["GOOGLE_ADS_CLIENT_ID"], "scope": SCOPE, "prompt": "consent",
+        "code_challenge": challenge, "code_challenge_method": "S256", "access_type": "offline",
+    })
+    grant = oauth.exchange_code(_TOKEN_URL, {**_client(values), "code": code, "code_verifier": verifier,
+        "grant_type": "authorization_code", "redirect_uri": redirect}, platform="Google Ads", requested_scopes=(SCOPE,))
+    if not grant.refresh_token or SCOPE not in grant.scopes:
+        raise oauth.SignInError("Google Ads consent is incomplete.")
+    return {**values, "refresh_token": grant.refresh_token}
+
+
 def _headers() -> dict[str, str]:
     provided = credential_context.request_grant("google")
     if provided is not None:
@@ -34,6 +55,13 @@ def _headers() -> dict[str, str]:
         if developer_token := os.environ.get("GOOGLE_ADS_DEVELOPER_TOKEN"):
             headers["developer-token"] = developer_token
         return headers
+    try:
+        if values := connector_store.read("google"):
+            grant = oauth.exchange_code(_TOKEN_URL, {**_client(values), "grant_type": "refresh_token",
+                "refresh_token": values["refresh_token"]}, platform="Google Ads")
+            return {"Authorization": f"Bearer {grant.access_token}"}
+    except (KeyError, connector_store.Unavailable, oauth.SignInError):
+        raise GoogleAdsError("Check Google Ads access in Connectors.") from None
     try:
         import google.auth
         from google.auth.exceptions import GoogleAuthError
@@ -157,6 +185,70 @@ def search(customer_id: str, query: str, page_token: str | None = None) -> dict[
         payload["pageToken"] = page_token
     with httpx.Client(headers=_headers(), timeout=60) as client:
         return _request(client, f"customers/{customer}/googleAds:search", payload)
+
+
+def google_ads_buyer_intent(customer_id: str, keywords: list[str], geo_target_id: str,
+                            language_id: str = "1000",
+                            assessments: dict[str, buyer_intent.Assessment] | None = None) -> dict[str, Any]:
+    """Rank up to 100 Google Ads keywords using your assessments keyed by exact keyword.
+    Supply {score, reason} for each term before looking up metrics. Without assessments this is
+    a metrics-only lookup. CPC and searches are reported separately. Read-only campaign planning
+    for one market (e.g. 2124 Canada, 1000 English). Never copy results to AEO or use as ROAS.
+    """
+    customer = _customer_id(customer_id)
+    if not all(v.isascii() and v.isdigit() and 1 <= len(v) <= 12 and int(v) > 0
+               for v in (geo_target_id, language_id)):
+        raise GoogleAdsError("Supply numeric Google Ads geographic and language target IDs.")
+    if not 1 <= len(keywords) <= 100:
+        raise GoogleAdsError("Supply 1–100 Google Ads keywords.")
+    unique = {}
+    for keyword in keywords:
+        text = " ".join(keyword.split())
+        if not text or len(text) > 80 or len(text.split()) > 10:
+            raise GoogleAdsError("Each keyword needs 1–10 words and at most 80 characters.")
+        unique.setdefault(text.casefold(), text)
+    judgments = {}
+    for keyword, assessment in (assessments or {}).items():
+        key = " ".join(keyword.split()).casefold()
+        if key not in unique or key in judgments:
+            raise GoogleAdsError("Use one assessment per submitted keyword.")
+        judgments[key] = buyer_intent.Assessment.model_validate(assessment)
+    payload = {"keywords": list(unique.values()), "geoTargetConstants": ["geoTargetConstants/" + geo_target_id],
+               "language": "languageConstants/" + language_id, "keywordPlanNetwork": "GOOGLE_SEARCH",
+               "historicalMetricsOptions": {"includeAverageCpc": True}}
+    with httpx.Client(headers=_headers(), timeout=60) as client:
+        account = _query(client, customer, "SELECT customer.currency_code FROM customer")
+        if not account or not account[0].get("customer", {}).get("currencyCode"):
+            raise GoogleAdsError("Google Ads did not return the account currency.")
+        currency = account[0]["customer"]["currencyCode"]
+        response = _request(client, f"customers/{customer}:generateKeywordHistoricalMetrics", payload)
+    # A result can cover multiple submitted close variants. Never count their volume twice.
+    groups = []
+    seen = set()
+    for result in response.get("results", []):
+        names = [result["text"], *result.get("closeVariants", [])]
+        keys = list(dict.fromkeys(name.casefold() for name in names if name.casefold() in unique))
+        keys = [k for k in keys if k not in seen]
+        if keys:
+            groups.append((keys, result.get("keywordMetrics") or {}))
+            seen.update(keys)
+    groups.extend(([key], {}) for key in unique if key not in seen)
+    rows = []
+    for keys, metrics in groups:
+        cpc = metrics.get("averageCpcMicros")
+        volume = metrics.get("avgMonthlySearches")
+        values = buyer_intent.Metrics(cpc=int(cpc) / 1_000_000 if cpc is not None else None,
+                                      monthly_searches=int(volume) if volume is not None else None)
+        # Share metrics once, while preserving each variant's independent judgment.
+        keys.sort(key=lambda k: buyer_intent.order(buyer_intent.result(judgments.get(k))))
+        rows.append(dict(keyword=unique[keys[0]], close_variants=[unique[k] for k in keys[1:]],
+                         variant_assessments={unique[k]: judgments[k].model_dump() for k in keys[1:] if k in judgments},
+                         cpc=values.cpc, monthly_searches=values.monthly_searches,
+                         buyer_intent=buyer_intent.result(judgments.get(keys[0]))))
+    rows.sort(key=lambda r: buyer_intent.order(r["buyer_intent"]))
+    return dict(source="google_ads_keyword_planner", purpose="google_ads_campaign_planning",
+                geo_target_id=geo_target_id, language_id=language_id, currency=currency, keywords=rows,
+                note="Estimates for Google Search. Close variants share one result. Highest scored variant leads each group. Missing judgments remain unscored.")
 
 
 def get_performance(

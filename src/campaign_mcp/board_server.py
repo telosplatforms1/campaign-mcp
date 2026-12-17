@@ -16,7 +16,7 @@ from starlette.responses import FileResponse, JSONResponse, RedirectResponse, Re
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from . import boards
+from . import board_connectors, board_inbox, board_research, boards, connector_guides
 from .drafts import DraftError
 
 PAGE = Path(__file__).with_name("board")
@@ -159,9 +159,12 @@ async def _page(request: Request) -> Response:
     return FileResponse(PAGE / "index.html")
 
 
-def create_app(token: str) -> LocalOnly:
+def create_app(token: str, *, haro_topics=()) -> LocalOnly:
     return LocalOnly(Starlette(routes=[
         Route("/", _page),
+        board_inbox.routes(haro_topics),
+        *board_research.routes(_page),
+        *board_connectors.routes(_page),
         Route("/campaigns/{board_id}", _page),
         Route("/api/placements", _json(_read_placements)),
         Route("/api/campaigns", _json(_list_campaigns)),
@@ -178,13 +181,18 @@ def create_app(token: str) -> LocalOnly:
 class BoardServer:
     """Serve the page on a free local port."""
 
-    def __init__(self):
+    def __init__(self, *, haro_topics=()):
         self.token = secrets.token_urlsafe(32)
         self.socket = socket.socket()
         self.socket.bind(("127.0.0.1", 0))
-        self.server = uvicorn.Server(uvicorn.Config(create_app(self.token), access_log=False, log_config=None, log_level="warning"))
+        app = create_app(self.token, haro_topics=haro_topics)
+        self.server = uvicorn.Server(uvicorn.Config(app, access_log=False, log_config=None, log_level="warning"))
 
-    def link(self, board_id: str | None = None) -> str:
+    def link(self, board_id: str | None = None, *, approach: connector_guides.Approach | None = None) -> str:
+        if approach is not None and (board_id or approach not in ("telos", "open_source")):
+            raise ValueError("Choose a campaign or one supported Connectors tab.")
+        if approach:
+            return f"http://127.0.0.1:{self.socket.getsockname()[1]}/connectors?key={self.token}#{approach}"
         path = f"/campaigns/{board_id}" if board_id else "/"
         return f"http://127.0.0.1:{self.socket.getsockname()[1]}{path}?key={self.token}"
 
@@ -196,20 +204,29 @@ _running: BoardServer | None = None
 _starting = threading.Lock()
 
 
-def open_creative_board(board_id: str | None = None) -> dict[str, str]:
-    """Get the link to a campaign's page on this computer, or to the list of every campaign.
+def open_creative_board(board_id: str | None = None,
+                        approach: connector_guides.Approach | None = None) -> dict[str, str]:
+    """Get a private link on this computer. For Connectors supply approach=telos or open_source
+    without a board_id to open that setup tab. A board_id always opens the requested campaign.
+    Only an explicit user action starts consent.
+    Omit both arguments for Campaigns.
 
     Give the user the link. Omit the ID for the list, where they can open or rename any
-    campaign. A campaign's page shows each graphic as its platform would, including
+    campaign or choose HARO inbox to review journalist requests privately.
+    A campaign's page shows each graphic as its platform would, including
     text that is cut off and pictures that are cropped. The user can edit copy, swap media,
     approve each item and skip platforms or formats they are not launching. Then call
     wait_for_board_review to continue when they finish. Ads that already ran are shown with
     their results and need no review. The link works while this server is running.
     """
     global _running
+    if board_id:
+        approach = None
     name = boards.get_creative_board(board_id)["board"]["name"] if board_id else "Campaigns"
+    if approach:
+        name = "Connectors → " + ("Telos" if approach == "telos" else "Open source")
     with _starting:
         if _running is None:
             _running = BoardServer()
             threading.Thread(target=_running.run, name="creative-board", daemon=True).start()
-    return {"url": _running.link(board_id), "name": name}
+    return {"url": _running.link(board_id, approach=approach), "name": name}

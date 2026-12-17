@@ -13,13 +13,15 @@ from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
 
-from . import visibility, visibility_browser as browser
+from . import telos_visibility, visibility, visibility_browser as browser
 from .local_research import _path
 from .storage import database, managed_file
 
 
 class Selectors(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True, str_min_length=1)
+    enable: str | None = None
+    busy: str | None = None
     prompt: str = "[data-df-question]"
     submit: str = "[data-df-submit]"
     complete: str = "[data-df-status=complete]"
@@ -28,12 +30,24 @@ class Selectors(BaseModel):
     blocked: str = "[data-df-status=blocked], [data-df-status=error]"
 
 
+class Review(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True, str_min_length=1)
+    method: Literal["guided", "question_link", "permission", "account"]
+    reason: str
+    instruction: str
+    policy: str = Field(pattern=r"^https://")
+
+
 class Engine(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     engine: str = Field(min_length=1, max_length=80, pattern=r"^[^\x00-\x1f]+$")
     url: str
-    mode: Literal["manual", "browser", "local"] = "manual"
+    mode: Literal["manual", "browser", "local", "telos"] = "manual"
     authorized: StrictBool = False
+    request_sources: StrictBool = False
+    review: Review | None = None
+    adapter: Literal["gemini", "contract", "search-card", "overview-form", "assistant-turn", "search-panel"] = "contract"
+    assets: list[str] = Field(default_factory=list, max_length=12)
     days: int = Field(default=7, ge=1, le=365)
     limit: int = Field(default=5, ge=1, le=60)
     locale: str | None = None
@@ -46,6 +60,10 @@ class Engine(BaseModel):
         self.url = browser._address(self.url, self.mode == "local")
         if self.mode == "browser" and not self.authorized:
             raise ValueError("Browser collection requires explicit authorization.")
+        if self.adapter != "contract" and self.mode == "local":
+            raise ValueError("Use the loopback page contract for local trials.")
+        if any(not re.fullmatch(r"[a-z0-9][a-z0-9.-]*[a-z0-9]", host) for host in self.assets):
+            raise ValueError("Use exact HTTPS asset hostnames.")
         return self
 
     @property
@@ -53,6 +71,9 @@ class Engine(BaseModel):
         return "local" if self.mode == "local" else "observed"
 
     def capture(self, context, question):
+        if self.adapter != "contract":
+            from .engine_ui import capture
+            return capture(self, context, question)
         return _capture(self, context, question)
 
 
@@ -62,14 +83,13 @@ class Config(BaseModel):
     engines: list[Engine] = Field(min_length=1, max_length=20)
 
 
-def _load(website, filename=None, engine=None):
-    filename = filename or os.getenv("CAMPAIGN_MCP_COLLECTORS_FILE")
-    if not filename:
-        return []
+def _definitions(website, filename, engine=None):
     try:
         config = Config.model_validate_json(Path(filename).expanduser().read_text())
     except (ValueError, OSError):
         raise ValueError("Check collector JSON, addresses and authorization. See examples/collectors.json.") from None
+    if any(e.mode == "telos" or e.engine.casefold() == telos_visibility.ENGINE.casefold() for e in config.engines):
+        raise ValueError("Telos metering is reserved for the managed worker.")
     if config.site != "*" and visibility._site(config.site) != visibility._site(website):
         if engine:
             raise ValueError("No collector configured for this site and engine.")
@@ -77,6 +97,68 @@ def _load(website, filename=None, engine=None):
     if len({e.engine.casefold() for e in config.engines}) != len(config.engines):
         raise ValueError("Use distinct engine labels including the locale and market.")
     return [e for e in config.engines if engine is None or engine.casefold() == e.engine.casefold()]
+
+
+def _available(site):
+    # An operator file replaces the packaged catalog, even when it excludes this site.
+    filename = os.getenv("CAMPAIGN_MCP_COLLECTORS_FILE") or Path(__file__).with_name("live-engines.json")
+    items = _definitions(site, filename)
+    if not os.getenv("CAMPAIGN_MCP_COLLECTORS_FILE") and telos_visibility.available():
+        items.append(Engine(engine=telos_visibility.ENGINE, mode="telos", url="https://chatgpt.com/",
+                            limit=3, locale="en-CA", timeout_seconds=130))
+    return items
+
+
+def _review_info(item):
+    # Keep operator-specific instructions and URLs private, including on managed workers.
+    if (item and item.mode == "manual" and item.review
+            and not os.getenv("CAMPAIGN_MCP_COLLECTORS_FILE")):
+        return item.review.model_dump()
+    return {}
+
+
+def options(site):
+    """Safe public choices. An administrator controls destinations and browser permissions."""
+    try:
+        choices = []
+        for item in _available(site):
+            if item.mode == "local":
+                continue
+            review = _review_info(item)
+            guided = item.mode == "manual"
+            available = _enabled(item) and not guided
+            reason = review.get("reason", "Guided review only") if guided else (
+                "" if available else "Browser collection disabled by host")
+            choices.append(dict(engine=item.engine, days=item.days, limit=item.limit,
+                                guided=guided, available=available, review=review, reason=reason))
+            if item.mode == "telos":
+                choices[-1].update(unit_micros=telos_visibility.UNIT_MICROS, billing=telos_visibility.LABEL)
+        return choices
+    except ValueError:
+        return []
+
+
+def _load(website, filename=None, engine=None):
+    if filename:
+        return _definitions(website, filename, engine)
+    site = visibility._site(website)
+    config = {}
+    if _path().exists():
+        with database(_path()) as db:
+            if db.execute("SELECT 1 FROM sqlite_master WHERE name='sweep_settings'").fetchone():
+                row = db.execute("SELECT config FROM sweep_settings WHERE site=?", (site,)).fetchone()
+                if row:
+                    config = json.loads(row[0])
+    selected = config.get("engines")
+    if not selected and not os.getenv("CAMPAIGN_MCP_COLLECTORS_FILE"):
+        return []
+    items = _available(site)
+    if selected is not None:
+        items = [item for item in items if item.engine in selected or item.mode == "local"]
+    for item in items:
+        if item.engine in config.get("guided_engines", []) and item.mode == "browser":
+            item.mode, item.authorized = "manual", False
+    return [item for item in items if engine is None or engine.casefold() == item.engine.casefold()]
 
 
 def _state(site, item, *, claim=None, finish=None, reason=None, resume=False):
@@ -108,13 +190,16 @@ def _status(site, item):
     plan = browser.browser_visibility_plan(site, item.engine, item.days, item.limit, item.origin)
     manual = bool(stopped or item.mode == "manual")
     return {**{k: plan[k] for k in ("engine", "origin", "total", "due", "days", "questions")},
-            "mode": item.mode, "last_run": last, "stopped": stopped,
+            "mode": item.mode, "adapter": item.adapter, "last_run": last, "stopped": stopped,
+            "review": _review_info(item),
             "next": ("running" if busy else "current" if not plan["due"] else
                      "review" if manual else "collect")}
 
 
 def _run(site, item, *, review=False, resume=False, executable=None):
     before = _status(site, item)
+    if review and before["review"].get("method") in {"permission", "account"}:
+        raise ValueError(before["review"]["instruction"])
     result = dict(saved=0, sessions=0, new_prospects=0)
     if not before["due"] or (not review and item.mode == "manual"):
         return {**before, **result}
@@ -129,9 +214,14 @@ def _run(site, item, *, review=False, resume=False, executable=None):
                                url=None if item.mode == "local" else item.url,
                                locale=item.locale, timezone=item.timezone, executable_path=executable)
         try:
-            run = browser.run_browser(args, adapter=item, review=review, version=version)
+            if item.mode == "telos":
+                run = telos_visibility.run(site, version, before["questions"])
+            else:
+                run = browser.run_browser(args, adapter=item, review=review, version=version)
             result = {key: run[key] for key in result}
             result["skipped"] = run["skipped"]
+            if item.mode == "telos":
+                result.update(charged_micros=run["charged_micros"], receipts=run["receipts"])
             if review:
                 result["review_stopped"] = run["stopped"]
             else:
@@ -146,8 +236,8 @@ def _run(site, item, *, review=False, resume=False, executable=None):
 
 
 def visibility_collection_status(website: str) -> dict:
-    """List allowed engines and due prompts for this owner. No external calls.
-    With no configured collectors, offer browser_visibility_plan or the offline worksheet."""
+    """List active engines, available choices, due prompts and any pause reason. No external calls.
+    Offer available choices via configure_monitoring with explicit consent or use guided review."""
     site = visibility._site(website)
     items = _load(site)
     statuses = []
@@ -157,24 +247,74 @@ def visibility_collection_status(website: str) -> dict:
         status = _status(site, item)
         if not _enabled(item) and status["next"] == "collect":
             status.update(next="review", stopped="Automatic collection disabled on this host")
+        status["can_resume"] = bool(status["stopped"] and _enabled(item)
+                                    and item.mode in ("browser", "telos") and status["next"] == "review")
+        status["private_review"] = (not managed_file() and item.mode not in ("local", "telos")
+                                    and status["review"].get("method") not in {"permission", "account"})
+        if item.mode != "telos" and not os.getenv("CAMPAIGN_MCP_COLLECTORS_FILE"):
+            # Only expose packaged public homepages, never operator URLs.
+            status["home"] = item.url
+            if status["questions"]:
+                link = browser._question_link(item.url, status["questions"][0]["question"], status["review"])
+                if link:
+                    status["question_link"] = link
         statuses.append(status)
-    return {"site": site, "engines": statuses,
+    choices = options(site)
+    for choice in choices:
+        if choice["available"] and any(e["mode"] == "manual" and e["engine"] == choice["engine"] for e in statuses):
+            choice.update(available=False, guided=True, reason="Guided until reselected")
+    return {"site": site, "engines": statuses, "choices": choices,
             "fallback": "browser_visibility_plan", "setup": "VISIBILITY.md#scheduled-browser-collection"}
 
 
 def _enabled(item):
+    if item.mode == "telos":
+        return telos_visibility.available()
     return not managed_file() or (item.mode != "local" and
                                   os.getenv("CAMPAIGN_MCP_MANAGED_COLLECTORS") == "1")
 
 
-async def collect_visibility_answers(website: str, engine: str) -> dict:
-    """With consent, submit due public prompts to one operator-configured engine using clean sessions.
-    No credentials, URLs or selectors from chat. Use guided review after any stop."""
+def resume_visibility_engine(website: str, engine: str) -> dict:
+    """After user confirmation that the stop is resolved and access is allowed, clear one pause.
+    Never bypass a challenge or rate limit. Performs no browser calls. Next due batch runs as scheduled."""
     site = visibility._site(website)
     items = _load(site, engine=engine)
-    if not items or not _enabled(items[0]):
+    if len(items) != 1 or not _enabled(items[0]) or items[0].mode not in ("browser", "telos"):
+        raise ValueError("Choose an enabled, authorized browser engine.")
+    item = items[0]
+    _, busy, reason, _ = _state(site, item)
+    if reason and not busy:
+        with database(_path()) as db:
+            cleared = db.execute("""UPDATE visibility_runs SET stopped=NULL
+                WHERE site=? AND engine=? AND origin=? AND stopped=? AND token IS NULL""",
+                (site, item.engine.casefold(), item.origin, reason)).rowcount
+            if cleared:
+                return {"engine": item.engine, "status": "resumed"}
+    raise ValueError("Only a paused browser engine can be resumed.")
+
+
+async def collect_visibility_answers(website: str, engine: str) -> dict:
+    """With consent, submit due public prompts to one operator-configured engine using clean sessions.
+    ChatGPT AEO requires a paid Telos integration for API costs. Check Wallet on failure. No automatic fallback."""
+    site = visibility._site(website)
+    items = _load(site, engine=engine)
+    if not items or items[0].mode == "manual" or not _enabled(items[0]):
         raise ValueError("No enabled collector for this engine. Offer browser_visibility_plan.")
     return await asyncio.to_thread(_run, site, items[0])
+
+
+def private_review(website, engine):
+    """User-launched local worksheet. No arbitrary destinations, profiles or executables."""
+    if managed_file() or not isinstance(engine, str) or not engine.strip():
+        raise ValueError("Use the local app for private review.")
+    site = visibility._site(website)
+    items = _load(site, engine=engine)
+    if len(items) != 1 or items[0].mode == "local":
+        raise ValueError("Choose a selected public engine in Monitoring.")
+    run = _run(site, items[0], review=True)
+    if run.get("error"):
+        raise ValueError("Private browser unavailable. Use Copy question and Record manually.")
+    return {"saved": run["saved"], "due": run["due"], "next": run["next"]}
 
 
 def command(args):
@@ -191,9 +331,13 @@ def command(args):
         else:
             if args.action == "review" and not args.engine and _status(site, item)["next"] != "review":
                 continue
+            if args.action == "review" and _review_info(item).get("method") in {"permission", "account"}:
+                results.append(_status(site, item))
+                continue
             result = _run(site, item, review=args.action == "review", resume=args.resume,
                           executable=args.executable_path)
-            if args.action == "collect" and args.guided and result["next"] == "review":
+            if (args.action == "collect" and args.guided and result["next"] == "review"
+                    and _review_info(item).get("method") not in {"permission", "account"}):
                 result["review"] = _run(site, item, review=True, executable=args.executable_path)
         results.append(result)
     return {"site": site, "engines": results}

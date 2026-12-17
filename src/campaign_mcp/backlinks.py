@@ -4,15 +4,27 @@ import json
 import sqlite3
 from collections import Counter
 from datetime import datetime, timezone
-from typing import Literal
+from typing import Annotated, Literal
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, HttpUrl, validate_call
+from pydantic import AwareDatetime, BaseModel, BeforeValidator, ConfigDict, Field, HttpUrl, validate_call
 
 from .local_research import _path
 from .storage import database
 
 Channel = Literal["journalist", "competitor", "roundup", "mention", "directory", "guest", "citation"]
+
+
+def _website(value):
+    if isinstance(value, str) and "://" not in value:
+        value = value.strip()
+        if "." not in value.split("/", 1)[0] or "@" in value.split("/", 1)[0]:
+            raise ValueError("Supply a public domain or URL without credentials.")
+        return "https://" + value
+    return value
+
+
+Website = Annotated[HttpUrl, BeforeValidator(_website)]
 
 
 def _url(value):
@@ -94,7 +106,8 @@ def _record(db, site, item, now):
     return row
 
 
-def record_backlink_observations(website: HttpUrl, observations: list[Observation]) -> dict:
+@validate_call
+def record_backlink_observations(website: Website, observations: list[Observation]) -> dict:
     """Save 1–100 public prospects or page checks atomically. Use found only for an inspected direct
     link and absent only after inspecting a complete page. Blocked pages are unavailable. Never
     include private reporter details. Supply review to shortlist or dismiss a source."""
@@ -111,7 +124,8 @@ def record_backlink_observations(website: HttpUrl, observations: list[Observatio
     return {"site": site, "saved": len(rows), "states": dict(Counter(row["state"] for row in rows))}
 
 
-def backlink_report(website: HttpUrl, limit: int = 50, offset: int = 0) -> dict:
+@validate_call
+def backlink_report(website: Website, limit: int = 50, offset: int = 0) -> dict:
     """List review items by deadline, then tracked pages. Counts cover all pages, including dismissed
     and expired ones. Live means last confirmed. Recheck unavailable pages. Visits are per-page snapshots."""
     if not 1 <= limit <= 100 or offset < 0:
@@ -148,7 +162,7 @@ def backlink_report(website: HttpUrl, limit: int = 50, offset: int = 0) -> dict:
 
 
 @validate_call
-def backlink_search_plan(website: HttpUrl, brand: str, competitors: list[str], topics: list[str]) -> dict:
+def backlink_search_plan(website: Website, brand: str, competitors: list[str], topics: list[str]) -> dict:
     """Build public search queries and a recheck queue for a research agent. Search with the
     client's web tool, inspect pages and save evidence with record_backlink_observations."""
     if not brand.strip() or not topics or any(

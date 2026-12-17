@@ -8,13 +8,18 @@ from urllib.parse import urlsplit, urlunsplit
 
 import httpx
 
+from . import connector_store
+
 
 class CampaignResearchError(RuntimeError):
     """An error safe to surface in an agent or terminal."""
 
 
 def provider_key(name):
-    key = os.getenv(name, "").strip()
+    try:
+        key = connector_store.get(name)
+    except connector_store.Unavailable as exc:
+        raise CampaignResearchError(str(exc)) from None
     if not key:
         raise CampaignResearchError(f"Set {name} in the local research worker environment.")
     return key

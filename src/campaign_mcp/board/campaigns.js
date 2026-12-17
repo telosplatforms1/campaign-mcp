@@ -1,3 +1,4 @@
+import { sidebar } from './sidebar.js';
 import { h, icon, progress } from './dom.js';
 
 const day = (value) => value && new Date(value).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
@@ -50,8 +51,10 @@ export class CampaignList {
   constructor(page, request) {
     Object.assign(this, { page, request, view: location.hash in views ? location.hash : '', campaigns: [] });
     page.classList.add('listing');
-    page.replaceChildren(
-      h('header', { class: 'side-bar' }, this.nav = h('nav', { class: 'nav', 'aria-label': 'Campaigns' })),
+    this.nav = h('div');
+    const { shell, home } = sidebar(page, { extra: this.nav });
+    this.home = home;
+    page.replaceChildren(shell,
       h('main', { class: 'campaigns' }, h('div', { class: 'title' }, this.heading = h('h1'), this.notice = h('span', { class: 'notice', role: 'status' })),
         this.list = h('div', { onkeydown: (event) => this.move(event) })),
     );
@@ -73,12 +76,13 @@ export class CampaignList {
     // A competitor's board is named after it, so what tells those apart is whose competitor it is.
     this.ownerOf = (campaign) => campaign.competitor_of || campaign.brand;
     this.owners = new Set(shown.map(this.ownerOf)).size;
-    this.nav.replaceChildren(...Object.entries(views).filter(([key]) => !key || inView(key).length).map(([key, { label }]) =>
-      h('button', { type: 'button', 'aria-pressed': String(this.view === key), onclick: () => {
+    this.home.setAttribute('aria-current', this.view ? 'false' : 'page');
+    this.nav.replaceChildren(...Object.entries(views).filter(([key]) => key && inView(key).length).map(([key, { label }]) =>
+      h('button', { type: 'button', title: label, 'aria-label': label, 'aria-pressed': String(this.view === key), onclick: () => {
         this.view = key;
-        history.replaceState(null, '', key || location.pathname);
+        history.replaceState(null, '', key);
         this.render();
-      } }, label)));
+      } }, icon(key === '#past' ? 'past' : 'compare'), h('span', {}, label))));
     this.heading.textContent = document.title = views[this.view].label;
     this.list.replaceChildren(shown.length ? h('div', { class: 'rows', role: 'table', 'aria-label': this.heading.textContent }, this.headers(), shown.map((campaign) => this.row(campaign)))
       : h('p', { class: 'none' }, views[this.view].empty));
