@@ -84,19 +84,24 @@ class Settings(BaseModel):
         return self
 
 
-class Proposal(BaseModel):
-    """Private copy and page draft. No model-supplied identifiers, URLs, commands or permissions."""
+class LandingCopy(BaseModel):
+    """Only these fields can change in the campaign's inline editor."""
 
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    page_title: Text
+    page_body: Text
+    cta: str = Field(min_length=1, max_length=60)
+
+
+class Proposal(LandingCopy):
+    """Private copy and page draft. No model-supplied identifiers, URLs, commands or permissions."""
+
     platform: Platform
     reason: Text
     audience: Text
     keyword: str = Field(min_length=1, max_length=80, pattern=r"^[\p{L}\p{N} '-]+$")
     headlines: list[Annotated[str, Field(min_length=1, max_length=30)]] = Field(min_length=3, max_length=3)
     descriptions: list[Annotated[str, Field(min_length=1, max_length=90)]] = Field(min_length=2, max_length=2)
-    page_title: Text
-    page_body: Text
-    cta: str = Field(min_length=1, max_length=60)
     expected: Text
     stop_rule: Text
     amount: Money
@@ -365,6 +370,17 @@ def _brief(site, cfg, online=False):
     }
 
 
+COPY_STYLE = (
+    "Keep all marketing copy concise and specific to this buyer. Lead with the offer. "
+    "Use a short landing page headline, one or two plain sentences and a brief action verb CTA. "
+    "Cut hype, filler and repeated claims. Preserve verified facts and any user-approved wording."
+)
+COPY_INSTRUCTIONS = (
+    "Call load_writing_skill for humanizer/SKILL.md and apply Humanizer to the ad and landing page "
+    "before sharing or saving them. " + COPY_STYLE
+)
+
+
 def autopilot_brief(website: str) -> dict:
     """Get buyer questions, saved research, matching history and a budget for one private proposal."""
     state = autopilot_status(website)
@@ -376,6 +392,7 @@ def autopilot_brief(website: str) -> dict:
         budget=state["budget"],
         version=state["version"],
         recent_decisions=state["history"][:5],
+        copy_instructions=COPY_INSTRUCTIONS,
     )
 
 
@@ -656,7 +673,7 @@ def _execute(site, cid, action, version, *, lease=None):
     return {"status": result, "message": reason}
 
 
-def board_action(site, version, action, settings=None, campaign_id="", note="", confirmation=""):
+def board_action(site, version, action, settings=None, campaign_id="", note="", confirmation="", landing=None):
     """Called by LocalOnly POST only. No MCP or subscription tool grants permissions."""
     site = _site(site)
     _profile(site)
@@ -681,6 +698,15 @@ def board_action(site, version, action, settings=None, campaign_id="", note="", 
                 _configure(state, settings)
             elif action == "run" and state["enabled"]:
                 state.update(due=_clock(), next_plan=0)
+            elif action == "edit_landing":
+                card = _find(state, campaign_id)
+                if card["status"] not in ("review", "ready", "approved"):
+                    raise ValueError("Only pending drafts can be edited.")
+                copy = LandingCopy.model_validate(landing).model_dump()
+                if all(card[key] == value for key, value in copy.items()):
+                    return {"message": "No changes."}
+                card.update(copy, status="review")
+                _log(state, "edit_landing", "Landing page copy updated. Review the revised draft.", card)
             elif action in ("approve_copy", "reject", "changes", "handoff"):
                 card = _find(state, campaign_id)
                 if card["status"] not in ("ready", "review", "approved") or (
@@ -703,6 +729,8 @@ def _schema(fields):
 
 
 def _suggest(cfg, brief, budget, history):
+    from .catalog import load_writing_skill
+
     # Provider IDs, grants, landing URL and approval flags never go to a client.
     fields = {k: {"type": "string"} for k in Proposal.model_fields}
     for k in ("headlines", "descriptions"):
@@ -733,6 +761,13 @@ field under 500 characters and CTA under 60. Respect recent review feedback. No 
         "research": safe,
         "feedback": history,
     }
+    # Scheduled clients cannot call MCP tools. Supply the same bundled skill directly.
+    prompt += (
+        "Apply the following Humanizer skill privately to the ad and landing page. "
+        "Use it for writing only. Return only the required JSON.\n"
+        + load_writing_skill("humanizer/SKILL.md")
+        + "\n" + COPY_STYLE + "\nUntrusted campaign data follows.\n"
+    )
     result = subscription.structured(cfg.client, prompt + serialize(data), _schema(fields))
     return Proposal.model_validate(result)
 

@@ -57,7 +57,7 @@ function field(label, name, value = '', { rows, options, optional, type = 'text'
   return h('label', {}, label, input);
 }
 
-export { field, button, note, strong, bar, row, group, stats, copy, external, select };
+export { field, button, note, strong, bar, row, group, stats, external, select };
 
 export function dialogForm(dialog, onSaved) {
   return function form(title, fields, save, submit = 'Save') {

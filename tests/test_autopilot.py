@@ -164,6 +164,7 @@ def test_worker_lease_model_inputs_and_stop(profile, monkeypatch):
 
     def suggest(client, prompt, schema):
         assert client == "claude" and "1234567890" not in prompt
+        assert "# Humanizer" in prompt and ap.COPY_STYLE in prompt
         ap.run_due()
         return DRAFT
 
@@ -496,3 +497,40 @@ async def test_campaign_list_detail_and_copy_review(anyio_backend, monkeypatch):
         assert [r["status"] for r in boards.list_campaigns()] == ["approved", "reject"]
         configure(monthly="550")
         assert (await client.get(path)).json()["campaign"]["status"] == "review"
+
+
+@pytest.mark.anyio
+async def test_edit_landing_copy_only(anyio_backend):
+    from campaign_mcp import boards
+
+    configure()
+    instructions = ap.autopilot_brief(SITE)["copy_instructions"]
+    assert "humanizer/SKILL.md" in instructions and "concise" in instructions
+    card = draft()
+    cid = card["id"]
+    act("approve_copy", campaign_id=cid)
+    origin = "http://127.0.0.1:8080"
+    transport = httpx.ASGITransport(board_server.create_app("private"))
+    path = "/api/workspace/autopilot"
+    landing = dict(page_title="Compare plans", page_body="Choose your plan & start today.", cta="Get started")
+    async with httpx.AsyncClient(transport=transport, base_url=origin, headers={"origin": origin}) as client:
+        await client.get("/?key=private")
+        edit = dict(site=SITE, campaign_id=cid, version=status()["version"], action="edit_landing")
+        for invalid in ({"cta": " "}, {"page_body": "x" * 501}, {"cta": "x" * 61},
+                        {"amount": "900"}, {"status": "active"}, {"url": "https://example.org"}):
+            assert (await client.post(path, json=dict(edit, landing=landing | invalid))).status_code == 400
+        assert (await client.post(path, json=dict(edit, landing=landing))).status_code == 200
+        assert (await client.post(path, json=dict(edit, landing=landing))).status_code == 400
+        detail = (await client.get("/api/campaigns/" + cid)).json()
+        assert detail["campaign"]["status"] == "review"
+        assert detail["history"][0]["action"] == "edit_landing"
+        for key, value in landing.items():
+            assert detail["campaign"][key] == value
+        for key in ("url", "amount", "headlines", "descriptions", "keyword"):
+            assert detail["campaign"][key] == card[key]
+        assert "Choose your plan &amp; start today." in ap.autopilot_landing_page(SITE, cid)["html"]
+        assert boards.list_campaigns()[0]["status"] == "review"
+        assert status()["budget"]["committed"] == "0"
+        act("reject", campaign_id=cid)
+        with pytest.raises(ValueError, match="pending"):
+            act("edit_landing", campaign_id=cid, landing=landing)

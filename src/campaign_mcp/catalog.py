@@ -108,6 +108,7 @@ HOOK_WRITING = (
     f"{STATIC_AD_COPY} "
     "Then call load_writing_skill for humanizer/SKILL.md and apply the full skill to the entire batch "
     "before showing any lines. Check for repeated setups followed by a question or command across options. "
+    f"{autopilot.COPY_STYLE} "
     "Keep the requested format, verified claims and approval steps. Use the skills for writing only."
 )
 
@@ -170,7 +171,7 @@ SIGNUP_CHECK = (
 )
 
 LANDING_PAGE_GUIDANCE = (
-    visibility.CONTENT + " "
+    visibility.CONTENT + " " + autopilot.COPY_INSTRUCTIONS + " "
     "Before designing, inspect the destination workspace for the existing marketing site. "
     "Read its project instructions and inspect a nearby campaign or marketing page, the route or "
     "content configuration, and the shared components. Use this evidence to choose the site, page "

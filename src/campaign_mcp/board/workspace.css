@@ -96,9 +96,23 @@
 .ap-panel dl { margin: 4px 0; }
 .ap-panel progress { width: 100%; height: 10px; }
 .ap-preview { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr)); gap: 12px; }
-.ap-preview > div { display: grid; align-content: start; gap: 8px; padding: 18px; background: var(--ground); border-radius: 10px; }
+.ap-preview > div, .workspace .landing-copy { min-width: 0; display: grid; align-content: start; gap: 8px; padding: 18px; background: var(--ground); border-radius: 10px; }
 .ap-preview strong { font-size: 18px; line-height: 1.3; }
 .ap-preview b { color: var(--accent); }
+.workspace .ap-panel .ws-bar[hidden] { display: none; }
+.workspace .landing-copy textarea {
+  field-sizing: content; width: 100%; min-width: 0; resize: none; background: transparent;
+  font: 400 15px/1.5 Lato, system-ui, sans-serif; padding: 3px 6px; border: 1px dashed var(--line);
+}
+.workspace .landing-copy textarea:hover, .workspace .landing-copy textarea:focus {
+  border-color: var(--accent); background: var(--control);
+}
+.workspace .landing-copy [name=page_title] { font-size: 18px; font-weight: 700; line-height: 1.3; }
+.workspace .landing-copy [name=cta] { color: var(--accent); font-weight: 700; }
+@supports not (field-sizing: content) {
+  .workspace .landing-copy textarea { min-height: 3.5em; resize: vertical; }
+  .workspace .landing-copy [name=page_body] { min-height: 9em; }
+}
 @media (max-width: 760px) {
   .ap-panel { padding: 14px; }
   .ap-panel dd { font-size: 19px; }

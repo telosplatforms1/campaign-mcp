@@ -23,7 +23,8 @@ Open **Campaigns** and click a campaign marked **Awaiting review**. Its detail p
 - **Approve copy** saves your review without publishing the page, launching the ad or committing a budget. The campaign shows **Copy approved**.
 
 - **Request changes** leaves feedback for the next draft. **Reject** closes the proposal.
-- **Download page draft** saves private, standalone HTML. It uses a readable brand color when available and links to your homepage. **Copy page request** gives your agent the instructions to [build the page in your site](campaigns.md#build-a-landing-page-from-a-reference-site). Connect the real signup path, carry click IDs and campaign tags through signup and test purchase attribution with consent. Approve publication separately.
+- Click the landing page headline, body or button text to edit it. **Save changes** returns the draft to review. Your edits stay private until you [build the page in your site](campaigns.md#build-a-landing-page-from-a-reference-site) and approve publication.
+- New ads and landing pages use the bundled Humanizer skill to keep the copy concise. You can edit the result without an automatic rewrite.
 - **Continue in chat** closes the proposal for manual execution through existing campaign tools. This is how you use other ad networks. Their spend is outside Autopilot's limits.
 - **Check without launching** checks the public page, purchase event and Google Ads validation. It creates no ad. **Approve and launch** submits a live campaign. **Pause ad** stops delivery. Resuming requires confirmation.
 

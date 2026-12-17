@@ -1,6 +1,6 @@
 import { h, icon } from './dom.js';
 import { sidebar } from './sidebar.js';
-import { dialogForm, field, button, note, strong, bar, row, group, stats, copy, external, select } from './workspace.js';
+import { dialogForm, field, button, note, strong, bar, row, group, stats, external, select } from './workspace.js';
 
 const platforms = { google: 'Google Search', linkedin: 'LinkedIn', reddit: 'Reddit', openai: 'ChatGPT Ads',
   meta: 'Meta', x: 'X', tiktok: 'TikTok' };
@@ -106,8 +106,44 @@ function settings(data, { form, send }, load) {
         strong(e.action.replaceAll('_', ' ')), e.reason, note(stamp(e.at)))))];
 }
 
-function preview(data, { form, send }) {
-  const { campaign: c, site, settings: cfg, enabled } = data;
+function landingEditor(c, send, saved, editing) {
+  const error = h('p', { role: 'alert' });
+  const input = (name, label, maxLength = 500) => h('textarea', {
+    name, 'aria-label': label, rows: 1, required: true, maxLength, spellcheck: true,
+  }, c[name]);
+  const fields = [input('page_title', 'Landing page headline'), input('page_body', 'Landing page body'),
+    input('cta', 'Button text', 60)];
+  const save = h('button', { type: 'submit', class: 'ws-primary' }, 'Save changes');
+  const cancel = button('Cancel', () => { editor.reset(); update(); });
+  const controls = bar(save, cancel);
+  function update() {
+    error.textContent = '';
+    const dirty = fields.some(f => f.value !== f.defaultValue);
+    controls.hidden = !dirty;
+    editing(dirty);
+    fields.forEach(f => f.setCustomValidity(f.value.trim() ? '' : 'Enter some text.'));
+  }
+  const editor = h('form', { class: 'landing-copy', 'aria-label': 'Landing page copy', oninput: update,
+    onsubmit: async e => {
+      e.preventDefault();
+      if (controls.hidden || save.disabled) return;
+      const landing = Object.fromEntries(new FormData(editor));
+      for (const el of editor.elements) el.disabled = true;
+      try {
+        await send('edit_landing', { campaign_id: c.id, landing });
+        fields.forEach(f => { f.defaultValue = f.value = f.value.trim(); });
+        update();
+        await saved('Landing page saved.');
+      } catch (err) { error.textContent = err.message; }
+      finally { for (const el of editor.elements) el.disabled = false; }
+    }
+  }, fields, error, controls);
+  controls.hidden = true;
+  return editor;
+}
+
+function preview(data, { form, send }, saved, onEdit) {
+  const { campaign: c, settings: cfg, enabled } = data;
   const review = ['ready','review','approved'].includes(c.status);
   const details = [platforms[c.platform], c.bucket === 'proven' ? 'Validated repeat' : 'Experiment', (c.currency || cfg.currency) + ' ' + c.amount + ' total', c.start ? c.start + ' – ' + c.end : '7 days',
     c.account || cfg.account, c.country || cfg.country].filter(Boolean).join(' · ');
@@ -121,9 +157,16 @@ function preview(data, { form, send }) {
   ], v => send(action, { campaign_id: c.id, note: v.note || '' }), title), primary);
   const canLaunch = enabled && c.platform === 'google' && cfg.mode !== 'advisory' && cfg.account &&
     cfg.country && cfg.purchase_action && cfg.test_confirmed && c.url && Number(c.amount) > 0;
+  const decisions = bar(review && c.status !== 'approved' && act('approve_copy', 'Approve copy', !canLaunch),
+    review && canLaunch && act('validate', 'Check without launching'),
+    review && canLaunch && act('launch', 'Approve and launch', true),
+    review && act('changes', 'Request changes'), review && act('reject', 'Reject'),
+    review && act('handoff', 'Continue in chat'),
+    c.status === 'active' && act('pause', 'Pause ad'), enabled && c.status === 'paused' && act('resume', 'Resume ad'));
   const preview = h('div', { class: 'ap-preview' },
-    h('div', {}, note(platforms[c.platform] + ' · ' + c.keyword), strong(c.headlines.join(' · ')), h('p', {}, c.descriptions.join(' '))),
-    h('div', {}, note('Landing page draft'), strong(c.page_title), h('p', {}, c.page_body), h('b', {}, c.cta)));
+    h('div', { role: 'group', 'aria-label': 'Ad copy' }, strong(c.headlines.join(' · ')), h('p', {}, c.descriptions.join(' '))),
+    review ? landingEditor(c, send, saved, dirty => { decisions.hidden = dirty; onEdit(dirty); }) :
+      h('div', { role: 'group', 'aria-label': 'Landing page copy' }, strong(c.page_title), h('p', {}, c.page_body), h('b', {}, c.cta)));
   return h('section', { class: 'ap-panel' },
     bar(h('span', { class: 'campaign-status ' + c.status }, statusLabel(c.status)), note(details)),
     preview,
@@ -131,19 +174,8 @@ function preview(data, { form, send }) {
     c.metrics && stats({ Spend: c.currency + ' ' + c.metrics.spend, ROAS: c.metrics.roas == null ? 'Unknown' : Number(c.metrics.roas).toFixed(2) + '×',
       Tracking: c.metrics.tracking, Checked: stamp(c.metrics.at) }),
     c.resource && note(c.resource),
-    review && note(canLaunch ? 'Google Search only · Exact keyword · Presence in selected country · Maximize clicks. We check the page and recent primary purchases before launch.' :
-      Number(c.amount) === 0 ? 'Draft only. No budget allocated. Approving copy won’t launch an ad.' :
-      'Draft only. Check the budget, account, tested page and purchase tracking in Automation settings.'),
-    bar(review && c.status !== 'approved' && act('approve_copy', 'Approve copy', !canLaunch),
-      review && canLaunch && act('validate', 'Check without launching'),
-      review && canLaunch && act('launch', 'Approve and launch', true),
-      review && act('changes', 'Request changes'), review && act('reject', 'Reject'),
-      review && act('handoff', 'Continue in chat'),
-      c.status === 'active' && act('pause', 'Pause ad'), enabled && c.status === 'paused' && act('resume', 'Resume ad'),
-    ),
-    group('Landing page files', 'Connect signup and tracking before publishing.',
-      bar(h('a', { href: '/api/workspace/autopilot-page?' + new URLSearchParams({site, campaign: c.id}), download: 'landing-page-draft.html' }, 'Download page draft'),
-      copy('Use Autopilot proposal ' + c.id + ' for ' + site + '. Read autopilot_landing_page and adapt it with my brand design and actual signup path in my project, test tracking and show me the preview. Keep it private.', 'Copy page request'))));
+    review && canLaunch && note('Google Search only · Exact keyword · Presence in selected country · Maximize clicks. We check the page and recent primary purchases before launch.'),
+    decisions);
 }
 
 /** Site-level settings stay on Campaigns. Individual decisions live on the campaign. */
@@ -184,7 +216,8 @@ export function automation(request, onSaved, initialSite) {
 export function campaignDetail(page, request, data) {
   const notice = h('div', { class: 'ws-notice', role: 'status' });
   const body = h('div', { class: 'ws-content' });
-  const saved = async message => { await refresh(); notice.textContent = message; };
+  let editing = false;
+  const saved = async message => { if (await refresh()) notice.textContent = message; };
   const { dialog, trigger } = automation(request, saved, data.site);
   page.classList.add('listing');
   page.replaceChildren(sidebar(page).shell, h('main', { class: 'workspace' },
@@ -194,7 +227,8 @@ export function campaignDetail(page, request, data) {
     const c = data.campaign;
     document.title = data.board.name + ' · Campaigns';
     const opened = new Set([...body.querySelectorAll('details[open]')].map(el => el.querySelector('strong').textContent));
-    body.replaceChildren(h('h1', {}, data.board.name), preview(data, actions(data, request, dialog, saved)),
+    body.replaceChildren(h('h1', {}, data.board.name), preview(data, actions(data, request, dialog, saved), saved,
+        dirty => { editing = trigger.disabled = dirty; notice.textContent = ''; }),
       h('section', { class: 'ap-panel' }, h('h2', {}, 'Research'),
         strong(c.audience), h('p', {}, c.reason),
         c.questions?.length > 0 && group('Buyer questions', c.coverage,
@@ -209,13 +243,15 @@ export function campaignDetail(page, request, data) {
     body.querySelectorAll('details').forEach(el => { el.open = opened.has(el.querySelector('strong').textContent); });
   }
   async function refresh() {
-    if (dialog.open || !page.isConnected) return;
+    if (editing || dialog.open || !page.isConnected) return;
     try {
       const next = await request('/campaigns/' + data.board_id);
-      if (dialog.open || next.version <= data.version) return;
+      if (editing || dialog.open) return;
+      if (next.version <= data.version) return true;
       data = next;
       notice.textContent = '';
       render();
+      return true;
     } catch (err) { notice.textContent = err.message; }
   }
   render();
