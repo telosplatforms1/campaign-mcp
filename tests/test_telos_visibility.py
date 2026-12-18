@@ -142,3 +142,86 @@ def test_uncapped_schedule_waits_for_approval_and_next_slot(hosted, monkeypatch)
     clock = clock.replace(hour=20)
     managed.run_due(path)
     assert len(calls) == 2
+
+
+@pytest.mark.parametrize("budget, expected", [(80000, 4), (120000, 6)])
+def test_shared_cap_independent_cadence(hosted, monkeypatch, budget, expected):
+    path, _ = hosted
+    monkeypatch.setenv("TELOS_VISIBILITY_MULTIMODEL", "1")
+    report = monitoring.monitoring_report(SITE)
+    assert not report["engines"]
+    assert [e["engine"] for e in report["engine_choices"] if e.get("recommended")] == tv.DEFAULTS
+    assert len([e for e in report["engine_choices"] if e.get("billing")]) == 9
+    calls = []
+
+    def collect(url, *, json, **kwargs):
+        engine = json.get("engine", "chatgpt")
+        calls.append((engine, json["request_id"]))
+        return httpx.Response(200, json=dict(request_id=json["request_id"], receipt_id=str(uuid4()),
+            engine=engine, charged_micros=20000, observed_at=datetime.now(timezone.utc).isoformat(),
+            answer="Telos", citations=["https://example.org/page"]))
+
+    monkeypatch.setattr(httpx, "post", collect)
+    monitoring.configure_monitoring(SITE, True, engines=tv.DEFAULTS, aeo_only=True,
+        visibility_max_cost_micros=20000, aeo_budget_micros=budget, aeo_frequency="weekly", run_now=True)
+    managed.run_due(path)
+    assert len({key for _, key in calls}) == len(calls) == expected
+    assert {name for name, _ in calls} == {"chatgpt", "gemini"}
+    assert monitoring.monitoring_report(SITE)["aeo_usage"]["used_micros"] == budget
+    assert visibility.answer_visibility_report(SITE)["current"]["answers"] == expected
+    monitoring.configure_monitoring(SITE, True, run_now=True)
+    managed.run_due(path)
+    assert len(calls) == expected
+
+
+def test_pay_per_use_without_schedule(hosted, monkeypatch):
+    import asyncio
+    monkeypatch.setenv("TELOS_VISIBILITY_MULTIMODEL", "1")
+    calls = []
+    def collect(url, *, json, **kwargs):
+        calls.append(json)
+        return httpx.Response(200, json=dict(request_id=json["request_id"], receipt_id=str(uuid4()),
+            engine=json.get("engine", "chatgpt"), charged_micros=8100, observed_at=datetime.now(timezone.utc).isoformat(),
+            answer="Telos", citations=["https://example.org/page"]))
+    monkeypatch.setattr(httpx, "post", collect)
+    question = visibility.answer_visibility_report(SITE)["questions"][0]["question"]
+    ticket = str(uuid4())
+
+    def run(engines=tv.DEFAULTS, maximum=40000):
+        return asyncio.run(collectors.run_ai_research_once(SITE, question, engines, ticket, maximum))
+
+    with pytest.raises(ValueError, match="maximum"):
+        run(maximum=20000)
+    with pytest.raises(ValueError, match="available"):
+        run(engines=[tv.ENGINE, tv.ENGINE])
+    assert not calls
+    result = run()
+    assert result["charged_micros"] == 16200 and result["saved"] == 2
+    assert run() == result
+    with pytest.raises(ValueError, match="another approval"):
+        run(engines=[tv.ENGINE], maximum=20000)
+    assert len(calls) == 2 and calls[0]["request_id"] != calls[1]["request_id"]
+    status = monitoring.monitoring_report(SITE)
+    assert not status["enabled"] and not status["engines"] and not status.get("aeo_budget_micros")
+
+
+def test_one_time_partial_failure_retains_confirmed_cost(hosted, monkeypatch):
+    monkeypatch.setenv("TELOS_VISIBILITY_MULTIMODEL", "1")
+    question = visibility.answer_visibility_report(SITE)["questions"][0]["question"]
+    ticket = str(uuid4())
+    calls = []
+
+    def collect(url, *, json, **kwargs):
+        calls.append(json)
+        if len(calls) > 1:
+            return httpx.Response(502)
+        return httpx.Response(200, json=dict(request_id=json["request_id"], receipt_id=str(uuid4()),
+            charged_micros=9000, observed_at=datetime.now(timezone.utc).isoformat(),
+            answer="Telos", citations=["https://example.org/page"]))
+
+    monkeypatch.setattr(httpx, "post", collect)
+    for _ in range(2):
+        result = tv.purchase_once(SITE, question, list(tv.ENGINES)[:3], ticket, 60000)
+        assert result["completed"] == [tv.ENGINE] and result["charged_micros"] == 9000
+        assert result["stopped"] and len(result["receipts"]) == 1
+    assert len(calls) == 2

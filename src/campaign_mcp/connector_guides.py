@@ -216,11 +216,11 @@ def _common():
         "ai_search": _entry([("Telos billing", "https://app.telosplatforms.com/platform/billing"),
                               ("OpenAI pricing", "https://developers.openai.com/api/docs/pricing/")], [
             "Open Wallet, sign in to Telos to see your existing credit balance.",
-            "Add credits in Telos if needed. Choose Authorize GPT-5 Search in Wallet, then refresh.",
-            "Open Monitoring, select AEO/GEO and GPT-5 Search via Telos. Review the recurring cost and save."],
-            "Automated GPT-5 Search requires a paid integration because OpenAI charges for API calls. No personal API key is needed.",
+            "Add credits in Telos if needed. Choose Authorize AI checks in Wallet, then refresh.",
+            "Open AEO/GEO, choose Run once and review the question, engines and maximum charge. Scheduling is optional."],
+            "Pay per use. Telos charges up to US$0.02 per cited answer, or $0.04 for one question on both default engines. No personal API key is needed.",
             "If collection stops, check Wallet and the last report before resuming. Saved results and page audits remain free.",
-            "Wallet charges up to US$0.02 per completed answer and $0.06 per batch. No automatic paid fallback."),
+            "Wallet charges up to US$0.02 per cited answer per engine. No automatic paid fallback."),
         "haro": _entry([HARO, FEED], [
             "Register as a source using your own email, then confirm your subscription.",
             "Open HARO inbox and choose Topics. Connect Connectively for the feed or choose Import digest for email.",

@@ -39,6 +39,9 @@
 .workspace dialog::backdrop { background: rgb(3 18 16 / 62%); }
 .workspace form, .workspace label:not([hidden]) { display: grid; gap: 6px; min-width: 0; font-weight: 700; font-size: 14px; }
 .workspace form { gap: 14px; }
+.workspace dialog form, .workspace dialog label { grid-template-columns: minmax(0, 1fr); }
+.workspace dialog select { width: 100%; min-width: 0; text-overflow: ellipsis; }
+.workspace .ws-question { margin: 0; overflow-wrap: anywhere; font-weight: 400; }
 .workspace form .ws-note { font-weight: 400; }
 .workspace form .ws-bar { justify-content: end; }
 .workspace [role=alert] { color: var(--warn); }

@@ -7,7 +7,7 @@ For AI application programming in this project, use the installed `galileo` skil
 Use `get_started(website, approach)` when the user supplies a domain. Pass
 `telos` or `open_source` only when they choose it. Reuse saved preferences on
 return and keep the setup choice separate from sign-in and scheduling.
-A website name alone never selects Telos.
+A website name alone never selects Telos or starts research. Only run checks the user requests. For one public report use run_public_report_once. A single request never enables monitoring, subscription research, automatic reviews or Autopilot.
 
 Show what Website setup saved. Cover AEO/GEO, content, competitors, research
 signals, backlinks, article inclusion, optional HARO, campaigns, ad drafts,
@@ -34,20 +34,20 @@ switch clients, invoke a paid fallback or transfer credentials to Telos.
 Hosted Telos uses the owner's worker. Read its public page availability.
 HARO feed access, browser collection and ad reporting are separate choices.
 
-For new live AEO monitoring, offer only ChatGPT Search via Telos.
-Explain to both Telos and open-source users that this requires a paid
-integration because Bright Data charges for API calls. Page audits,
-question generation and saved evidence remain free. Use Wallet to sign in,
-check the rate and add credits through Telos billing. Authorize ChatGPT
-separately. A sign-in does not start recurring searches.
+For new paid AEO monitoring suggest only ChatGPT and Gemini via Telos.
+Use available recommended engine_choices. Other API engines are opt-in.
+Explain that page audits and saved results are free. Paid checks cost up to
+US$0.02 per cited answer per engine, or $0.04 for one question on both
+defaults. Offer pay-per-use research first. After the user approves the
+question, engines and total, use run_ai_research_once with a fresh UUID.
+Reuse that UUID for retries. No subscription or schedule is required. Show the public prompts and selected providers. API results can
+differ from the consumer apps. Wallet authorization alone never starts checks.
 
-Read `monitoring_report` and `visibility_collection_status`. Disclose the
-public prompts sent, provider and API price before enabling monitoring.
-The ceiling is US$0.0015 per completed answer, up to $0.0045 per batch
-of three. After explicit recurring approval, use the exact engine label
-and pass `unit_micros` as `visibility_max_cost_micros` to
-`configure_monitoring`. Preserve earlier selections and history. Never
-substitute a different engine or manual queue. Check the last receipt
+Read monitoring_report and visibility_collection_status. After explicit
+recurring approval, pass exact approved engine labels, visibility_max_cost_micros
+of 20000, aeo_budget_micros for the shared monthly cap and aeo_frequency
+to configure_monitoring. Preserve existing selections unless asked to edit.
+Never substitute another engine or manual queue. Check the last receipt
 and the pause reason before resuming. Only complete source URLs count
 toward citation coverage. Show the current neutral answer
 count, mentions, citations and any coverage gaps. Use `history` and the

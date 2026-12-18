@@ -33,7 +33,7 @@ export async function connectors(page, request) {
     h('div', { class: 'ws-top' }, h('h1', {}, 'Connectors'), h('div', { class: 'cx-actions' }, browse)), content, dialog);
   page.classList.add('listing');
   page.replaceChildren(main);
-  content.append(h('div', { class: 'ws-tabs', role: 'group', 'aria-label': 'Ad account setup' }, localTab, telosTab), notice, panel);
+  content.append(h('div', { class: 'ws-tabs', role: 'group', 'aria-label': 'Ad account setup' }, telosTab, localTab), notice, panel);
 
   let names, data, hosted, remote, busy = false;
   // The tab is a display preference only. A deep link must never start consent.
@@ -71,7 +71,7 @@ export async function connectors(page, request) {
       let site;
       try { site = sessionStorage.getItem('distribution-factory.site'); } catch { /* Private tab. */ }
       const mode = preferences[site] || (sites.length === 1 && preferences[sites[0]]);
-      hosted = mode ? mode === 'telos' : data.telos.signed_in;
+      hosted = mode !== 'open_source';
     }
     remote = null;
     checks.clear();
@@ -355,6 +355,8 @@ export async function connectors(page, request) {
     };
     const setup = (key) => telos.origin && external(data.guides.telos[key].links[0].url, 'Open in Telos');
     return h('section', { class: 'cx-sources', 'aria-label': 'Other connectors' },
+      hosted && telos.signed_in && telos.can_write && !data.reporting_only && telos.manage_url &&
+        external(telos.manage_url, 'Manage in Telos'),
       hosted && telos.origin && external(telos.origin + '/platform/connectors', 'All Telos connectors'),
       hosted ? details('github', setup('github'))
         : details('github', button('Setup', () => guideDialog('github')), 'Project files'),
@@ -367,21 +369,19 @@ export async function connectors(page, request) {
   }
 
   function render() {
-    const { signed_in, can_write, manage_url } = data.telos;
+    const { signed_in } = data.telos;
     localTab.setAttribute('aria-pressed', String(!hosted));
     telosTab.setAttribute('aria-pressed', String(hosted));
     const title = hosted ? (signed_in ? 'Signed in to Telos' : 'Connect through Telos') : 'Ad accounts on this device';
     const level = levelSelect(true);
-    const controls = hosted && h('div', { class: 'cx-actions' },
-      signed_in && button('Sign out', () => forget()),
-      signed_in && !can_write && !data.reporting_only && button('Allow ads', () => telosLogin(false)),
-      !signed_in && !data.reporting_only && level,
-      signed_in && can_write && !data.reporting_only && manage_url ? external(manage_url, 'Manage in Telos') : !signed_in && button('Sign in to Telos', () => telosLogin(level.value === 'read'), true));
+    const controls = hosted && !signed_in && h('div', { class: 'cx-actions' },
+      !data.reporting_only && level,
+      button('Sign in to Telos', () => telosLogin(level.value === 'read'), true));
     const headers = ['Platform', 'Status', 'Access', 'Sign-in', 'Actions'];
     const providers = hosted ? remote || [...data.local, { platform: 'microsoft' }] : data.local;
-    panel.replaceChildren(...[hosted && h('div', { class: 'cx-intro' },
-      signed_in && h('strong', {}, can_write ? 'Reporting and ads' : 'Reporting only'), controls),
-      !hosted && signed_in && h('p', { role: 'status' }, 'Telos is active. Sign out to use local credentials.'),
+    panel.replaceChildren(...[controls,
+      !hosted && signed_in && h('div', { class: 'cx-intro' },
+        note('Telos is active. Sign out to use local credentials.'), button('Sign out', () => forget())),
       hosted && !signed_in
         ? h('ul', { class: 'cx-providers' }, providers.map(({ platform }) => h('li', {}, guideButton(platform))))
         : h('table', { 'aria-label': title }, h('thead', {}, h('tr', {}, headers.map(label => h('th', { scope: 'col' }, label)))),

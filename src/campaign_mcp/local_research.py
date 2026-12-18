@@ -35,10 +35,53 @@ def _path():
     return sandbox_file() or credential_path("research").with_suffix(".sqlite3")
 
 
+def _retire_setup_jobs(db):
+    """Remove only defaults installed by the old local website provisioner."""
+    if managed_file() or not db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='sweep_settings'").fetchone():
+        return
+    legacy = """SELECT site,config FROM sweep_settings
+                WHERE json_extract(config,'$.automatic')=1
+                AND json_extract(config,'$.profile_version') IS NOT NULL
+                AND json_extract(config,'$.monitoring_opt_in') IS NULL"""
+    if not db.execute(legacy).fetchone():
+        return
+    from .monitoring import SECTIONS
+    db.execute("BEGIN IMMEDIATE")
+    tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    for site, raw in db.execute(legacy).fetchall():
+        config = json.loads(raw)
+        previous_source = config["source"]
+        # Board saves set connected_reports=False. Keep edited checks and paid approvals.
+        implicit = (config.get("connected_reports") is True and not config.get("engines")
+                    and not config.get("platforms") and not config.get("aeo_budget_micros")
+                    and set(config["categories"]) == set(SECTIONS))
+        if implicit:
+            config.update(enabled=False, source="public", automatic=False, connected_reports=False)
+            db.execute("UPDATE sweep_settings SET due=NULL,request=NULL,lease=NULL,expires=NULL WHERE site=?", (site,))
+        config["monitoring_opt_in"] = config["enabled"]
+        db.execute("UPDATE sweep_settings SET config=? WHERE site=?", (json.dumps(config), site))
+        if "comparison_automation" in tables:
+            db.execute("UPDATE comparison_automation SET client='',lease=0 WHERE site=? AND client=?",
+                       (site, previous_source))
+        if "autopilot" in tables:
+            from . import autopilot
+            state = autopilot._load(db, site)
+            settings = state["settings"] or {}
+            if (state["enabled"] and settings.get("mode") == "advisory"
+                    and settings.get("objective", "").startswith("Test the strongest buyer question for ")
+                    and settings.get("channels") == ["google"] and not float(settings["monthly"])
+                    and sum(h["action"] == "configured" for h in state["history"]) <= 1):
+                state.update(enabled=False, due=None, lease=None, expires=None)
+                autopilot._save(db, state)
+    db.commit()
+
+
 @contextmanager
 def _db():
     with database(_path()) as connection:
         connection.row_factory = sqlite3.Row
+        _retire_setup_jobs(connection)
         if connection.execute("SELECT 1 FROM sqlite_master WHERE name = 'research_topics'").fetchone():
             yield connection
             return

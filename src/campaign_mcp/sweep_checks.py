@@ -273,7 +273,7 @@ class Checks:
         if archived:
             summary += f" {archived} earlier-profile answers retained separately."
         if not runs:
-            summary += " GPT-5 Search needs a paid integration for API costs. Connect Wallet, then opt in under Monitoring."
+            summary += " Telos AI checks cost up to US$0.02 per cited answer. Connect Wallet, then opt in under Monitoring."
         if self.client:
             local = vis.answer_visibility_report(self.site, origin="local")["current"]["answers"]
             summary += f" Local trials in 30 days: {local}."
@@ -293,7 +293,7 @@ class Checks:
             state = "partial" if m["answers"] else "unmeasured"
             action = "Review each engine’s access limits in AEO/GEO → Engines. Record completed answers only where permitted."
         if any(run.get("method") == "telos" and run.get("needs_review") for run in runs):
-            action = "Check Wallet and the last receipt before resuming ChatGPT in AEO/GEO."
+            action = "Check Wallet and the last receipt before resuming paid checks in AEO/GEO."
         return result(summary, state,
                       [link(s["url"], "Cited source") for s in report["citation_sources"][:4]],
                       action,

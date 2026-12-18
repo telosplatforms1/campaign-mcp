@@ -29,13 +29,13 @@ SECTIONS = {
 }
 GUIDE = (
     "Include Monitoring in onboarding. Read monitoring_report for this site. Distinguish the latest saved report, "
-    "the next scheduled time and worker availability. Local website setup queues public checks at 11 AM and "
+    "the next scheduled time and worker availability. Website setup does not start research. For a requested single public report call run_public_report_once without configuring monitoring. Only after explicit opt-in, schedule checks at 11 AM and "
     "4 PM Toronto time, alongside the suggested next action. Summarize twice-daily topics, sentiment and HARO, "
     "daily competitor sites, AI visibility, links, articles and ad reports, weekly ads, content and site health. "
-    "Offer only GPT-5 Search via Telos for new AEO/GEO monitoring. Use the exact engine_choices label. Preserve earlier checks unless asked to change them. "
-    "Automated GPT-5 Search requires a paid Telos integration because of API costs. Open Wallet to connect Telos, check the rate and add credits, then approve the monthly USD budget and daily or weekly frequency in AEO/GEO. "
+    "Recommend only ChatGPT (GPT-5 Search) and Gemini via Telos by default. Additional API engines are opt-in. Use the exact engine_choices label. Preserve earlier checks unless asked to change them. "
+    "Explain API costs during onboarding. AI research is pay per use, up to US$0.02 per cited answer or $0.04 for one question on both defaults. Connect Wallet and offer run_ai_research_once after explicit cost approval. No monthly budget or subscription required. Only offer a monthly spending cap and frequency for optional recurring checks. "
     "Keep paid engines off by default. Read billing from engine_choices and ask before recurring Telos credit charges. "
-    "Only send public buyer questions to OpenAI. Never substitute a manual queue for automated monitoring. "
+    "Send only public questions to selected APIs through OpenAI or OpenRouter with Exa or Sonar. API results may differ from consumer apps. Never substitute a manual queue for automated monitoring. "
     "Use configure_monitoring only after explicit opt-in. Allow individual sections or pause. Explain public URL "
     "checks and that selecting codex or claude uses the local signed-in plan for public web research, subject to "
     "limits. Offer public mode without a subscription. For separate local Research signals, set the source on "
@@ -138,7 +138,7 @@ def configure_monitoring(website: str, enabled: StrictBool, categories: list[Sec
     Choose exact engine names from monitoring_report. Guided queues send nothing. Automatic engines require consent.
     For a priced Telos engine disclose billing and obtain explicit recurring approval first.
     Pass its exact unit_micros as visibility_max_cost_micros. Include the approved monthly USD cap in
-    aeo_budget_micros (1 USD = 1000000) and aeo_frequency. Use aeo_only for isolated AEO changes.
+    aeo_budget_micros (1 USD = 1000000) and aeo_frequency. For aeo_only pass the exact approved paid engine labels. Suggest only recommended choices for new sites.
     Never default to paid collection.
     Omit engines to preserve the selection. Pass [] to schedule no automatic runs or guided queues.
     run_now queues a report for the worker. This never grants account access, publishes or sends anything."""
@@ -151,13 +151,19 @@ def configure_monitoring(website: str, enabled: StrictBool, categories: list[Sec
         row, _ = _read(db, site, 0)
         config = json.loads(row["config"]) if row else _config()
         if aeo_only:
-            if not enabled or source or platforms is not None or categories is not None or engines is not None:
-                raise ValueError("Supply only the AEO budget and frequency for this change.")
+            if not enabled or source or platforms is not None or categories is not None:
+                raise ValueError("Supply only paid engines, budget and frequency for this change.")
             if not config["enabled"]:
                 config = _config()
                 config["categories"] = []
             categories = [*config["categories"], "visibility"]
-            engines = [*config.get("engines", []), telos_visibility.ENGINE]
+            # Older clients approved GPT-5 only. New clients submit exact checked labels.
+            if engines is None:
+                engines = [*config.get("engines", []), telos_visibility.ENGINE]
+            else:
+                if not engines or set(engines) - telos_visibility.ENGINES.keys():
+                    raise ValueError("Select at least one Telos API engine.")
+                engines = [e for e in config.get("engines", []) if e not in telos_visibility.ENGINES] + engines
         for key, value in (("categories", categories), ("platforms", platforms)):
             if value is not None:
                 config[key] = list(dict.fromkeys(value))
@@ -167,10 +173,10 @@ def configure_monitoring(website: str, enabled: StrictBool, categories: list[Sec
             choices = collectors.options(site)
             allowed = {item["engine"] for item in choices if item["available"] or item["guided"]}
             if aeo_only:
-                allowed.update(e for e in config.get("engines", []) if e != telos_visibility.ENGINE)
+                allowed.update(e for e in config.get("engines", []) if e not in telos_visibility.ENGINES)
             if set(engines) - allowed:
                 raise ValueError("Select available browser engines for this site or use guided answers.")
-            if telos_visibility.ENGINE in engines:
+            if telos_visibility.ENGINES.keys() & set(engines):
                 if visibility_max_cost_micros != telos_visibility.UNIT_MICROS:
                     raise ValueError("Confirm the per-answer Telos credit charge before enabling paid visibility.")
                 if aeo_budget_micros is None or not telos_visibility.UNIT_MICROS <= aeo_budget_micros <= 10**12 or not aeo_frequency:
@@ -179,12 +185,14 @@ def configure_monitoring(website: str, enabled: StrictBool, categories: list[Sec
                 if not managed_file():
                     grant = telos_visibility.local_grant()
                     if not grant:
-                        raise ValueError("Connect GPT-5 in Wallet first.")
+                        raise ValueError("Authorize AI checks in Wallet first.")
                     config["wallet_binding"] = telos_visibility.binding(grant)
                 config["visibility_max_cost_micros"] = visibility_max_cost_micros
             else:
                 config.pop("visibility_max_cost_micros", None)
                 config.pop("wallet_binding", None)
+                config.pop("aeo_budget_micros", None)
+                config.pop("aeo_frequency", None)
             config["engines"] = list(dict.fromkeys(engines))
             # A permission change on the host must never promote a user's guided queue.
             guided = set(config.get("guided_engines", []))
@@ -193,6 +201,9 @@ def configure_monitoring(website: str, enabled: StrictBool, categories: list[Sec
                                             and (e["guided"] or e["engine"] in guided)]
         if source:
             config["source"] = source
+            if not managed_file():
+                config["automatic"] = source in ("codex", "claude")
+        config["monitoring_opt_in"] = enabled
         if enabled and managed_file() and (config["source"] in ("codex", "claude") or config["platforms"]):
             raise ValueError("Personal clients and local ad grants are unavailable on hosted workers.")
         if enabled and not managed_file() and config["source"] == "managed":
@@ -296,6 +307,28 @@ def _build(site, config, prior, now, requested):
                 actions=list(dict.fromkeys(actions)), sections=rows)
 
 
+def _save_report(db, site, stamp, report):
+    db.execute("INSERT OR REPLACE INTO sweep_reports VALUES (?,?,?)", (site, stamp, json.dumps(report)))
+    db.execute("""DELETE FROM sweep_reports WHERE site=? AND stamp NOT IN
+        (SELECT stamp FROM sweep_reports WHERE site=? ORDER BY stamp DESC LIMIT 60)""", (site, site))
+
+
+def run_public_report_once(website: str) -> dict:
+    """Run one requested public website report without enabling or changing any schedule.
+    Uses public pages and saved evidence only. No AI searches, ad accounts or subscriptions."""
+    site = visibility._site(website)
+    with jobs._db() as db:
+        visibility._profile(db, site)
+        _tables(db)
+    stamp = jobs._now().timestamp()
+    config = dict(_config(), source="public", engines=[],
+                  categories=["website", "content", "competitors", "backlinks"])
+    report = _build(site, config, {}, stamp, True)
+    with jobs._db() as db:
+        _save_report(db, site, stamp, report)
+    return report
+
+
 def run_due():
     """Claim due websites independently of topic availability. Never return private findings in worker logs."""
     if not jobs._path().exists():
@@ -326,9 +359,7 @@ def run_due():
                     (jobs._next_run(jobs._now()) if due <= stamp else due, failure, site, token)).rowcount:
                 continue
             if report:
-                db.execute("INSERT OR REPLACE INTO sweep_reports VALUES (?,?,?)", (site, stamp, json.dumps(report)))
-                db.execute("""DELETE FROM sweep_reports WHERE site=? AND stamp NOT IN
-                    (SELECT stamp FROM sweep_reports WHERE site=? ORDER BY stamp DESC LIMIT 60)""", (site, site))
+                _save_report(db, site, stamp, report)
             finished.append({"status": "failed" if failure else "completed", "sections": len(report["sections"]) if report else 0})
     return finished
 

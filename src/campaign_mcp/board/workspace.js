@@ -110,14 +110,26 @@ export async function workspace(page, key, request) {
     form(s.site ? 'Website setup' : 'Add website', [website, field('Brand', 'brand', s.brand),
       field('Topics', 'topics', s.topics?.join(', '), { rows: 3, max: 2500 }),
       field('Competitors (optional)', 'competitors', s.competitors?.join(', '), { rows: 2, max: 2500, optional: true }),
+      field('Public website audit', 'audit', 'skip', {
+        options: [['read', 'Run one audit of up to 24 public pages'], ['skip', 'Save without research']] }),
       field('Connector preference', 'approach', s.approach || '', {
         options: [...(!s.approach ? [['', 'Choose later']] : []), ['telos', 'Telos'], ['open_source', 'Open source']], optional: true }),
-      note('Local research and private drafts use public website details and your installed AI plan. Paid checks require approval.')],
+      note('Saving a website does not start monitoring. Choose Monitoring to schedule checks. AI research is pay per use. ChatGPT and Gemini are preselected. One question costs up to US$0.04 across both.')],
       async data => {
-        const saved = await post('websites', { ...data, topics: lines(data.topics), competitors: lines(data.competitors) });
+        const audit = data.audit === 'read';
+        if (audit) dialog.querySelector('[type=submit]').textContent = 'Reading website…';
+        let saved;
+        try {
+          saved = await post('websites', { ...data, audit, topics: lines(data.topics), competitors: lines(data.competitors) });
+        } finally {
+          dialog.querySelector('[type=submit]').textContent = 'Save website';
+        }
         remember(saved.site);
         profile = null;
-        return 'Website saved.';
+        if (!saved.audit) return 'Website saved.';
+        const { read, discovered, coverage, gaps } = saved.audit;
+        return 'Website saved. Audit ' + coverage + '. Read ' + read + ' of ' + discovered + ' pages. ' +
+          (gaps.length ? gaps[0] : '');
       }, 'Save website');
   }
   function budgetFields(schedule) {
@@ -125,34 +137,77 @@ export async function workspace(page, key, request) {
     Object.assign(budget.lastChild, { min: '0.02', max: '1000000', step: '0.000001' });
     return [budget, field('Monitoring frequency', 'frequency', schedule.aeo_frequency || 'daily',
       { options: [['daily', 'Daily'], ['weekly', 'Weekly']] }),
-      note('Up to three questions per check. The cap resets on the first of each month, Toronto time.')];
+      note('Up to three questions per engine. Both defaults together cost at most US$0.12 per check. The cap resets on the first of each month, Toronto time.')];
   }
   function approval(values, engine) {
     return engine ? { visibility_max_cost_micros: engine.unit_micros,
       aeo_budget_micros: Math.round(Number(values.budget) * 1e6), aeo_frequency: values.frequency } : {};
   }
+  const engineName = item => item.engine.startsWith('GPT-5 Search via Telos') ? 'ChatGPT · ' + item.engine : item.engine;
+  const suggested = (schedule, item) => schedule.engines.length ?
+    schedule.engines.includes(item.engine) : !!item.recommended;
+  const apiNote = 'Paid API checks cost up to US$0.02 per cited answer per engine. Telos sends public questions to OpenAI or to the selected models through OpenRouter with Exa or Sonar search. Results can differ from the apps.';
   function automation(data) {
     const schedule = data.schedule;
     if (!schedule) return null;
-    const engine = schedule.engine_choices.find(e => e.billing && e.available);
-    if (!engine) return note('Connect GPT-5 Search in ', jump('wallet'), ' to enable automatic monitoring.');
-    const active = schedule.enabled && schedule.categories.includes('visibility') && schedule.engines.includes(engine.engine);
+    const choices = schedule.engine_choices.filter(e => e.billing && e.available);
+    const engine = choices[0];
+    if (!engine) return note('Pay per use. Authorize AI checks in ', jump('wallet'), ' to run one question for up to US$0.02 per engine. No subscription required.');
+    const active = schedule.enabled && schedule.categories.includes('visibility') && choices.some(e => schedule.engines.includes(e.engine));
     const usage = schedule.aeo_usage;
-    const paused = data.collectors.find(e => e.engine === engine.engine)?.stopped;
+    const paused = data.collectors.find(e => e.stopped && choices.some(c => c.engine === e.engine))?.stopped;
     const status = !active ? 'Monitoring off' : paused ? 'Paused · ' + paused :
       schedule.aeo_budget_micros ? [text(schedule.aeo_frequency), '$' + usage.used_micros / 1e6 +
         ' used or reserved of $' + schedule.aeo_budget_micros / 1e6 + ' this month',
         usage.exhausted && 'Budget reached'].filter(Boolean).join(' · ') : 'Paused until you approve a budget and frequency';
     const edit = () => form('Automatic AEO for ' + schedule.site, [
-      note(engine.billing), ...budgetFields(schedule),
-      note('Telos sends the public questions below to OpenAI for GPT-5 Search. Keep the local worker running for local monitoring.'),
+      note(apiNote),
+      choices.map((item, i) => h('label', { class: 'ws-check' },
+        h('input', { type: 'checkbox', name: 'paid-' + i, checked: suggested(schedule, item) }), engineName(item))),
+      ...budgetFields(schedule),
+      note('Keep the local worker running for local monitoring.'),
       group('Public questions', '', data.questions.map(q => note(q.question)))
     ], async values => {
-      await post('monitoring', { site: schedule.site, enabled: true, aeo_only: true, ...approval(values, engine) });
+      const engines = choices.filter((_, i) => values['paid-' + i]).map(e => e.engine);
+      if (!engines.length) throw new Error('Select an engine or turn off paid checks in Monitoring.');
+      await post('monitoring', { site: schedule.site, enabled: true, engines, aeo_only: true, ...approval(values, engine) });
       return 'Automatic AEO scheduled for ' + schedule.site + '.';
     }, 'Approve budget and frequency');
-    return row(strong('GPT-5 Search'), status,
-      button(active ? 'Edit budget and frequency' : 'Set up automatic AEO', edit, true));
+    const once = () => {
+      const request_id = crypto.randomUUID();
+      const total = h('strong', { role: 'status' });
+      const checks = choices.map(item => h('label', { class: 'ws-check' },
+        h('input', { type: 'checkbox', checked: item.recommended }), engineName(item)));
+      const selected = () => choices.filter((_, i) => checks[i].firstChild.checked);
+      const maximum = () => selected().reduce((sum, item) => sum + item.unit_micros, 0);
+      const update = () => {
+        total.textContent = 'Maximum charge for this run · US$' + (maximum() / 1e6).toFixed(2);
+      };
+      checks.forEach(check => check.addEventListener('change', update));
+      update();
+      const question = field('Public question', 'question', data.questions[0].question,
+        { options: data.questions.map((q, i) => [q.question, (i + 1) + '. ' + q.question]) });
+      const preview = h('p', { class: 'ws-question', 'aria-live': 'polite' }, data.questions[0].question);
+      question.lastChild.addEventListener('change', e => { preview.textContent = e.target.value; });
+      form('Run AI research once', [
+        question, preview,
+        note(apiNote), checks, total,
+        note('You pay only for completed answers with citations. This one-time charge is separate from scheduled checks. No subscription or monthly budget required.')
+      ], async values => {
+        const engines = selected().map(item => item.engine);
+        if (!engines.length) throw new Error('Choose at least one engine.');
+        const result = await post('research-once', { site: schedule.site, request_id, engines,
+          question: values.question, visibility_max_cost_micros: maximum() });
+        const amount = (result.charged_micros / 1e6).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 6 });
+        series = '';
+        return count(result.saved, 'answer') + ' saved · US$' + amount + ' in confirmed charges. ' +
+          (result.stopped || 'See Evidence for results.');
+      }, 'Approve and run once');
+    };
+    return [row(strong('Pay per use'), 'Up to US$0.02 per cited answer per engine',
+      data.questions.length ? button('Run once', once, true) : note('Add a website topic first.')),
+      row(strong('Optional automatic checks'), status,
+        button(active ? 'Edit budget and frequency' : 'Set up automatic AEO', edit))];
   }
   function paginate(items, more) {
     if (!more && !offset) return items;
@@ -165,9 +220,9 @@ export async function workspace(page, key, request) {
       minimumFractionDigits: 2, maximumFractionDigits: 6 }).format(v);
     const money = value => usd(value / 1e6);
     const ready = data.connected && !data.unavailable;
-    const priced = ready && data.chatgpt_cost_micros != null;
+    const priced = ready && (data.chatgpt_cost_micros != null || data.visibility_engines?.length > 0);
     const funded = priced && data.status === 'active' && data.balance_micros > 0 &&
-      data.balance_micros >= data.chatgpt_cost_micros;
+      data.balance_micros >= data.max_cost_micros;
     const connect = async action => {
       const tab = action !== 'disconnect' && window.open('about:blank', '_blank', action === 'deposit' ? 'popup,width=550,height=780' : '');
       if (tab) tab.opener = null;
@@ -196,16 +251,16 @@ export async function workspace(page, key, request) {
         h('div', { class: 'wallet-amount' }, amount),
         data.unavailable && h('p', { role: 'alert' }, 'Could not load your balance. Reconnect to Telos.')),
       bar(!ready && button(data.connected ? 'Reconnect' : 'Sign in to Telos', () => connect('read')), manage));
-    const rate = 'Up to ' + money(priced ? data.chatgpt_cost_micros : data.max_cost_micros);
+    const rate = 'Up to ' + money(data.max_cost_micros);
     const batchSize = 3;
     const status = ready && (!priced ? 'Unavailable for this account' :
       data.reporting_only ? 'Reporting only' : !funded ? 'Check your balance in Telos billing.' : '');
     const price = h('section', { class: 'wallet-price' },
-      h('div', {}, strong('GPT-5 Search')), status && h('span', {}, status),
+      h('div', {}, strong('AI visibility checks')), status && h('span', {}, status),
       bar(strong(rate + ' per cited answer'),
-        h('span', {}, 'Up to ' + money(batchSize * data.max_cost_micros) + ' per batch of ' + batchSize),
-        ready && priced && funded && !data.reporting_only && (data.can_collect ? jump('monitoring') :
-          button('Authorize GPT-5 Search', () => connect('connect')))));
+        h('span', {}, 'Up to ' + money(batchSize * data.max_cost_micros) + ' per engine for ' + batchSize + ' questions'),
+        ready && priced && funded && !data.reporting_only && (data.can_collect && (!data.multi || data.search_authorized) ? bar(jump('aeo-geo'), jump('monitoring')) :
+          button(data.multi ? 'Authorize AI checks' : 'Authorize GPT-5 Search', () => connect('connect')))));
     const activity = ready && h('section', { class: 'wallet-activity' },
       bar(external(data.billing_url, 'Manage billing')),
       list(data.entries.map(e => {
@@ -394,15 +449,17 @@ export async function workspace(page, key, request) {
           const choices = Object.entries(data.sections);
           const ads = ['google', 'reddit', 'linkedin', 'openai'];
           const visibility = check('visibility', 'AEO/GEO', data.categories.includes('visibility'));
-          const paidIndex = engines.findIndex(e => e.billing);
-          const budget = h('div', {}, budgetFields(data));
+          const paid = engines.filter(e => e.billing && e.available);
+          const approve = check('approve-paid', 'I approve recurring Telos charges up to this monthly budget.', false);
+          approve.firstChild.required = true;
+          const budget = h('div', {}, budgetFields(data), approve);
           const engineList = h('div', { class: 'ws-engines' },
-            note('Automated GPT-5 Search requires a paid integration to cover API costs. Check your ', jump('wallet'), ' before enabling it.'),
+            note('For a single question, use Run once in ', jump('aeo-geo'), '. Select engines here only for recurring checks. ', apiNote),
             engines.some(e => e.available) && strong('Automatic checks'),
             engines.map((item, i) => item.available && check('engine-' + i,
-              item.billing ? item.engine + ' · ' + item.billing : item.engine, data.engines.includes(item.engine))),
-            paidIndex >= 0 && budget,
-            !engines.some(e => e.billing) && note('Authorize GPT-5 Search in Wallet to enable scheduled searches. You can still report on saved answers.'),
+              engineName(item), data.engines.includes(item.engine))),
+            paid.length > 0 && budget,
+            !engines.some(e => e.billing) && note('Authorize AI checks in Wallet to enable scheduled searches. You can still report on saved answers.'),
             [...new Set(engines.filter(e => e.available && !e.billing).map(e => 'Up to ' + count(e.limit, 'question') + ' per batch. Each answer stays current for ' +
               count(e.days, 'day') + '.'))].map(message => note(message)),
             engines.some(e => e.guided) && strong('Guided checks'),
@@ -412,7 +469,8 @@ export async function workspace(page, key, request) {
                 item.review?.reason && note(item.review.reason)))));
           const toggle = () => {
             engineList.hidden = !visibility.firstChild.checked;
-            budget.hidden = engineList.hidden || !engineList.querySelector('[name="engine-' + paidIndex + '"]')?.checked;
+            budget.hidden = engineList.hidden || !engines.some((e, i) =>
+              e.billing && engineList.querySelector('[name="engine-' + i + '"]')?.checked);
             budget.querySelectorAll('input, select').forEach(el => { el.disabled = budget.hidden; });
           };
           engineList.addEventListener('change', toggle);
@@ -435,14 +493,20 @@ export async function workspace(page, key, request) {
           ], async values => {
             await post('monitoring', { site, enabled: true, source: values.source,
               categories: choices.map(([id]) => id).filter(id => values[id]),
-              ...approval(values, values.visibility && values['engine-' + paidIndex] && engines[paidIndex]),
+              ...approval(values, values.visibility && engines.find((e, i) => e.billing && values['engine-' + i])),
               engines: values.visibility ? engines.filter((_, i) => values['engine-' + i]).map(e => e.engine) : [],
               platforms: values.advertising ? ads.filter(id => values[id]) : [] });
             return 'Monitoring scheduled for ' + site + '.';
           }, data.enabled ? 'Save changes' : 'Enable monitoring');
         }
         if (data.enabled) top.append(button('Pause', () => update(false)));
-        if (data.status !== 'running') top.append(button(data.enabled ? 'Edit checks' : 'Set up monitoring', settings, !data.enabled));
+        else top.append(button('Run report once', () => form('Run one public report?', [
+          note('Check public pages and saved evidence for website health, content, competitors and backlinks. This does not start a schedule or use AI credits.')
+        ], async () => {
+          await post('report-once', { site });
+          return 'Report saved. Automatic monitoring is off.';
+        }, 'Run report'), true));
+        if (data.status !== 'running') top.append(button(data.enabled ? 'Edit checks' : 'Set up monitoring', settings));
         const pages = {research:'signals', competitors:'competitors', competitor_ads:'competitors', visibility:'aeo-geo',
           articles:'articles', backlinks:'backlinks', website:'websites', content:'content', advertising:'performance'};
         const digest = r => [
@@ -468,7 +532,7 @@ export async function workspace(page, key, request) {
             pages[s.key] && jump(pages[s.key])))];
         const [latest, ...older] = data.reports;
         return [top, row(strong(data.enabled ? 'Monitoring ' + data.status : 'Monitoring off'),
-          '11 AM and 4 PM Toronto time' + (data.next_run_at ? ' · Next slot ' + stamp(data.next_run_at) : '')),
+          data.enabled ? '11 AM and 4 PM Toronto time' + (data.next_run_at ? ' · Next slot ' + stamp(data.next_run_at) : '') : 'Choose Set up monitoring to schedule recurring checks.'),
           data.enabled && data.categories.includes('visibility') && row(strong('AI answer engines'),
             selected.length ? count(selected.filter(e => e.available).length, 'automatic engine') + ' · ' +
               count(selected.filter(e => e.guided).length, 'guided check') : 'Saved answers only. Edit checks to select engines.', jump('aeo-geo')),

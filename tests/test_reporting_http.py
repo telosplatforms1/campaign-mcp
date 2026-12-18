@@ -61,7 +61,9 @@ class ReportingHttpTests(IsolatedAsyncioTestCase):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         app = create_app(KEY, state_root=root)
         owner = uuid4()
-        local = {tool.name: tool for tool in await local_server.list_tools()}
+        # Compare the bundled definitions even on machines signed in to production.
+        with patch('campaign_mcp.telos_sign_in.grant', return_value=None):
+            local = {tool.name: tool for tool in await local_server.list_tools()}
         self.assertIn("sample_ads_summary", local)
         async with app.app.router.lifespan_context(app.app):
             async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:

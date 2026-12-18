@@ -18,6 +18,7 @@ from starlette.staticfiles import StaticFiles
 
 from . import board_connectors, board_inbox, board_research, boards, connector_guides, strong_ads
 from .drafts import DraftError
+from .welcome import Welcome
 
 PAGE = Path(__file__).with_name("board")
 COOKIE = "creative_board"
@@ -161,9 +162,10 @@ async def _page(request: Request) -> Response:
     return FileResponse(PAGE / "index.html")
 
 
-def create_app(token: str, *, haro_topics=()) -> LocalOnly:
+def create_app(token: str, *, haro_topics=(), welcome=None) -> LocalOnly:
     return LocalOnly(Starlette(routes=[
         Route("/", _page),
+        (welcome or Welcome()).route(),
         Route("/autopilot", lambda request: RedirectResponse("/", 303)),
         Route("/haro/", _page),
         board_inbox.routes(haro_topics),
@@ -189,7 +191,8 @@ class BoardServer:
         self.token = secrets.token_urlsafe(32)
         self.socket = socket.socket()
         self.socket.bind(("127.0.0.1", 0))
-        app = create_app(self.token, haro_topics=haro_topics)
+        self.welcome = Welcome()
+        app = create_app(self.token, haro_topics=haro_topics, welcome=self.welcome)
         self.server = uvicorn.Server(uvicorn.Config(app, access_log=False, log_config=None, log_level="warning"))
 
     def link(self, board_id: str | None = None, *, approach: connector_guides.Approach | None = None) -> str:
@@ -199,6 +202,9 @@ class BoardServer:
             return f"http://127.0.0.1:{self.socket.getsockname()[1]}/connectors?key={self.token}#{approach}"
         path = f"/campaigns/{board_id}" if board_id else "/"
         return f"http://127.0.0.1:{self.socket.getsockname()[1]}{path}?key={self.token}"
+
+    def welcome_link(self, session: str) -> str:
+        return f"http://127.0.0.1:{self.socket.getsockname()[1]}/welcome/{session}?key={self.token}"
 
     def run(self) -> None:
         self.server.run(sockets=[self.socket])
@@ -224,7 +230,6 @@ def open_creative_board(board_id: str | None = None,
     wait_for_board_review to continue when they finish. Ads that already ran are shown with
     their results and need no review. The link works while this server is running.
     """
-    global _running
     if board_id:
         approach = None
     name = "Campaigns"
@@ -232,8 +237,13 @@ def open_creative_board(board_id: str | None = None,
         name = "Likely strong ads" if board_id == strong_ads.VIEW_ID else boards.get_creative_board(board_id)["board"]["name"]
     if approach:
         name = "Connectors → " + ("Telos" if approach == "telos" else "Open source")
+    return {"url": running_board().link(board_id, approach=approach), "name": name}
+
+
+def running_board() -> BoardServer:
+    global _running
     with _starting:
         if _running is None:
             _running = BoardServer()
             threading.Thread(target=_running.run, name="creative-board", daemon=True).start()
-    return {"url": _running.link(board_id, approach=approach), "name": name}
+    return _running

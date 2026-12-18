@@ -46,6 +46,15 @@ Open a new chat and paste this prompt.
 Start Distribution Factory
 ```
 
+Claude Desktop and Codex open the private setup page in your default browser. If the browser stays closed, use the link in chat on the same computer.
+
+- **Sign in with Telos** starts read-only access. Choose each account separately in Connectors. If you're signed in, choose **Continue with Telos**.
+- **Set up apps locally** opens the open-source setup guides for your own developer apps and API keys. If Telos is active, sign out in Connectors before using local credentials.
+
+Saving a website leaves research off. Request a one-time audit, choose **Run report once** in Monitoring, or explicitly enable recurring checks.
+
+Return to chat after choosing. The assistant checks for your choice for up to two minutes. If it stops waiting, reply that you're ready.
+
 Run `uv run campaign-mcp board` to review your work in a browser. You approve publishing and ad spend separately.
 
 ## What to try next

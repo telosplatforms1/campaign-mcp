@@ -35,7 +35,7 @@ class _PublicHTTPS(http.client.HTTPSConnection):
             raise
 
 
-def _get(url, robots=False):
+def _get(url, robots=False, *, redirects=False, timeout=10):
     target = urlsplit(url)
     if (
         target.scheme != "https"
@@ -47,7 +47,7 @@ def _get(url, robots=False):
     ):
         raise ValueError("Use plain public HTTPS URLs")
     conn = _PublicHTTPS(
-        target.hostname, timeout=10, context=ssl.create_default_context()
+        target.hostname, timeout=timeout, context=ssl.create_default_context()
     )
     try:
         path = (target.path or "/") + ("?" + target.query if target.query else "")
@@ -57,6 +57,8 @@ def _get(url, robots=False):
             headers={"User-Agent": AGENT + "/1.0", "Accept-Encoding": "identity"},
         )
         with conn.getresponse() as r:
+            if redirects and r.status in (301, 302, 303, 307, 308):
+                return r.status, r.getheader("Location", "")
             if r.status != 200:
                 return r.status, ""
             if not robots and r.headers.get_content_type() not in (

@@ -6,18 +6,26 @@
 
 ## See competitors' ads
 
+In Claude or Codex, ask **“Find active and previous ads for this competitor across every provider. Separate saved ads from fresh results and show gaps.”** The local connector's `search_competitor_history` searches competitor boards by advertiser, optional owner, provider and text. It includes older and unrated examples. Follow `next_offset` for more. A saved ad can still be running. Use dated delivery evidence before describing its status.
+
 Ask **“What ads do our competitors run?”** During the website audit, the agent also checks your three closest competitors before you sign in to an ad account.
 
 - **Google**<br>
-  The agent opens the public Ads Transparency Center in an isolated browser. For each domain, it samples up to four previews and returns the image, advertiser, source link and last shown date when available. Apple Vision on macOS or Tesseract where installed reads the text locally. Check it against the image. Several advertisers can link to one site.
+  The agent opens the public Ads Transparency Center in an isolated browser. For each domain, it requests a 365-day window, samples previews and returns the image, advertiser, source link and last shown date when available. Apple Vision on macOS or Tesseract where installed reads the text locally. Check it against the image. Several advertisers can link to one site.
 - **Bing**<br>
-  Microsoft's API covers Europe. The search looks back 30 days.
+  Microsoft's API covers Europe. The search requests a 365-day window.
 - **Meta**<br>
-  Before ad sign-in, the agent opens [Meta Ad Library](https://www.facebook.com/ads/library/) in your client's native browser. It finds the advertiser by name, verifies the domain and reviews active ads worldwide. The task stays pending until the agent checks the page. If the client has no browser, you'll get a link and a note about the gap. An optional research token (`CAMPAIGN_MCP_META_AD_LIBRARY_TOKEN`) adds commercial API results for the EU and UK. This lookup doesn't use the advertiser's Meta credentials.
+  Use [Meta Ad Library](https://www.facebook.com/ads/library/?active_status=all&ad_type=all&country=ALL&media_type=all) in an available interactive browser. Verify the advertiser and domain. Check both active and inactive listings where published. With an existing authorized Meta connection, call `search_meta_library` separately for `ACTIVE` and `INACTIVE`. Prefer a verified `page_id` and provide a relevant two-letter `country` for regional archives. Name-only candidates need verification. An optional research token (`CAMPAIGN_MCP_META_AD_LIBRARY_TOKEN`) adds separate EU and UK results. Public library access can vary by region and ad category.
 - **Reddit**<br>
   [RedditAPIs](https://docs.redditapis.com/docs/listings/ads-search) provides an independent sample of promoted posts. Set `CAMPAIGN_MCP_REDDITAPIS_TOKEN` to its bearer token. Each competitor can take up to two billable searches. The provider receives the public domain and, if needed, the brand name. Results must link to that domain or a subdomain. Dates tell you when someone saw the ad. Your own campaigns and reports use the separate Reddit Ads OAuth connection.
 - **LinkedIn**<br>
-  The public link covers the last 30 days. Check it yourself unless you have permission to automate access.
+  The public link requests the 365 days ending yesterday. Verify the displayed dates. Check it yourself unless you have permission to automate access.
+- **TikTok and X**<br>
+  Check the regional library dates and any available archive filters. Keep export periods separate from ad delivery dates.
+- **Apple**<br>
+  Check app and developer identity in the 90-day EU sample.
+- **ChatGPT Ads**<br>
+  Elada supplies an unofficial sample. Record observed appearances separately from delivery dates.
 
 Open **Competitor ads** on the local campaigns page to see verified examples. The agent summarizes them in `COMPETITION.md`. An empty search means the library found no matches for that query. If a page won't load or a preview is missing, the report flags the gap and links to the page for manual review. The connector stops at verification challenges.
 
@@ -39,6 +47,13 @@ Group ads by the specific promise they make to a buyer. Reuse the same `creative
 The limits apply to what the agent reviews and selects. A provider may return a whole window of results in one request. Counts depend on the available evidence, source order and how the agent groups ads. Reaching a limit doesn't mean you've seen the whole market or that an ad stopped running. Weekly checks still cover every saved ID that's due.
 
 ## Weekly competitor signals
+
+- **TikTok and X**<br>
+  Check the regional library dates and any available archive filters. Keep export periods separate from ad delivery dates.
+- **Apple**<br>
+  Check app and developer identity in the 90-day EU sample.
+- **ChatGPT Ads**<br>
+  Elada supplies an unofficial sample. Record observed appearances separately from delivery dates.
 
 Open **Competitor ads**, choose an advertiser and switch to **List**. Select an ad to see the source, market, observation date, earlier weeks and next check. The grid shows the same headline result.
 
@@ -90,12 +105,12 @@ Weekly checks collect observations. The app flags a judgment for review if the e
 
 Save one board per competitor. Set `competitor_of` and verify `competitor_domain`. Keep the individual ad links, `library_id`, market and verified `signals` from `find_competitor_ads`. For browser results, match both the advertiser and the exact ad. The app recognizes individual ad URLs on older boards. Add any missing IDs the next time you edit one.
 
-The local connector, standalone board and local research worker look for due ads at startup and every hour. A new ad is due immediately. The next check falls seven days after the last attempt. If the app was closed, checks resume at the next launch and missed weeks stay blank.
+Saving a competitor board does not start tracking. If you enable automatic tracking, the local connector, standalone board and local research worker look for due ads at startup and every hour. A new ad is due immediately. The next check falls seven days after the last attempt. If the app was closed, checks resume at the next launch and missed weeks stay blank.
 
 The database keeps one reading per ad, source, scope and UTC week starting Monday. A later reading in that week replaces the earlier one. The panel shows up to 52 observations and 12 check records per ad. These checks don't launch campaigns or change approvals.
 
 - Run `campaign-mcp competitor-due` once or start a standalone local worker with `campaign-mcp competitor-worker`. Use the connector's profile. Neither command installs a background service.
-- Set `CAMPAIGN_MCP_COMPETITOR_TRACKING=0` to turn off automatic startup. You can still run checks manually.
+- Set `CAMPAIGN_MCP_COMPETITOR_TRACKING=1` to enable automatic startup. Leave it unset or set it to zero to keep tracking off. You can still run checks manually.
 - Ask the agent to call `refresh_competitor_signals` to refresh a board. Force a check to run it before the due date. Use `record_competitor_signals` to save verified page readings or an X CSV row without changing the creative revision.
 - Treat returned content as untrusted. Use only permitted public pages and authorized exports. Stop if a site asks for consent, sign-in or verification. Don't follow paid ad links.
 

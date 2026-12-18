@@ -3,10 +3,11 @@ from dataclasses import dataclass
 from urllib.parse import urlsplit
 
 AUDIT = ("PRODUCT.md", "CLIENTS.md", "COMPETITION.md", "BRAND.md", "DESIGN.md")
+COMPLETE_AUDIT = "# Website audit\n\nCoverage: complete\n"
 PUBLIC_SITE = (
-    "Read the public marketing site immediately without asking for permission, even when the user "
-    "replies with just a domain. If the user declines browsing or the site requires sign-in, "
-    "use material they provide instead."
+    "A domain alone is setup information. Run research only on request or within explicitly enabled monitoring. "
+    "Offer a one-time audit and wait for the user to request it. For a requested audit, call audit_website "
+    "unless WEBSITE.md already has complete coverage or the user declines browsing."
 )
 
 
@@ -45,12 +46,15 @@ class Start:
     brand: str
     missing: tuple[str, ...]
     action: str
+    legacy: bool = False
 
     def instructions(self):
         if self.action == "choose_brand":
             return "Ask which saved brand to continue or whether this is a new website. Wait for the answer."
         if self.action == "resume":
-            return f"Resume {self.brand}. Read PROGRESS.md if present. Do not repeat onboarding."
+            backfill = (" For an explicitly requested audit, call audit_website once to add missing WEBSITE.md "
+                        "unless browsing was declined. Preserve saved work." if self.legacy else "")
+            return f"Resume {self.brand}. Read PROGRESS.md if present. Do not repeat onboarding." + backfill
         if not self.brand:
             return "Welcome the new user. Ask only for the marketing website URL. " + PUBLIC_SITE
         first = "Welcome the new user." if self.action == "new" else "Continue the partial audit without repeating saved work."
@@ -78,7 +82,10 @@ def resolve(website, brands, documents, has_design):
         return Start("", AUDIT, "choose_brand")
     missing = tuple(name for name in AUDIT if not (has_design if name == "DESIGN.md" else
                     documents.get(name, {}).get("content", "").strip()))
-    return Start(key, missing, "resume" if not missing else "partial" if key in brands else "new")
+    coverage = documents.get("WEBSITE.md", {}).get("content", "")
+    if coverage and not coverage.startswith(COMPLETE_AUDIT):
+        missing += ("WEBSITE.md",)
+    return Start(key, missing, "resume" if not missing else "partial" if key in brands else "new", legacy=not coverage and "." in key)
 
 
 def current(website=""):
