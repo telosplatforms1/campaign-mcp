@@ -1,4 +1,9 @@
-# Distribution Factory
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="src/campaign_mcp/board/brand/horizontal-on-dark.svg">
+    <img src="src/campaign_mcp/board/brand/horizontal-on-light.svg" width="464" alt="Distribution Factory by TelosPlatforms">
+  </picture>
+</h1>
 
 Use Codex or Claude Code to find out what buyers ask and which brands AI recommends. Draft ads and build landing pages that match your site.
 

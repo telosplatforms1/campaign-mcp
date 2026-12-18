@@ -1,5 +1,7 @@
 """Self-contained private review page. Dynamic values use textContent or form values."""
 
+from .branding import wordmark
+
 FORM = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -8,7 +10,7 @@ FORM = """<!doctype html>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f4f6f5;color:#162a26;font:16px/1.45 system-ui,sans-serif}
 header{background:#112d29;color:white;padding:16px 6vw;display:flex;align-items:center;gap:12px;font-weight:650}
-header svg{width:25px;height:25px}header small{margin-left:auto;color:#bfe8da}
+header{flex-wrap:wrap}header svg{width:min(222px,86vw);height:auto}header small{margin-left:auto;color:#bfe8da}
 main{width:min(744px,92vw);margin:26px auto 40px}h1{font-size:26px;letter-spacing:-.7px;margin:0 0 12px}
 #engine{overflow-wrap:anywhere}#step{float:right;color:#46645c;font-size:15px;padding-top:9px}
 p{font-size:14px;margin:8px 0;color:#425c55}section{padding:20px 24px;border-radius:14px;background:white;border:1px solid #d9e2de}
@@ -22,7 +24,7 @@ button:hover,a:hover{background:#ecf3f0}.primary{color:white;background:#08604c;
 hr{border:0;border-top:1px solid #e0e8e5;margin:16px 0}.hint{font-size:13px;font-weight:400;color:#567169}
 #notice{color:#963e23;font-weight:600}#notice:empty{display:none}#stop{margin-left:auto}
 </style></head><body>
-<header><svg viewBox="0 0 24 24" fill="none" stroke="#84ebbe" stroke-width="2.5" aria-hidden="true"><path d="M3 4h8a8 8 0 0 1 0 16H3M3 12h12M3 16h5"/></svg>Distribution Factory <small>Private review</small></header>
+<header>""" + wordmark(dark=True) + """<small>Private review</small></header>
 <main>
 <span id="step"></span><h1 id="engine"></h1>
 <section>

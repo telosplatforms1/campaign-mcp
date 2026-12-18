@@ -25,6 +25,8 @@ ASSETS["/fonts.css"] = ("fonts.css", "text/css")
 # Serve the exact same local navigation files under both private entry points.
 for asset in ("sidebar.css", "sidebar.js", "dom.js"):
     ASSETS["/assets/" + asset] = ("../board/" + asset, "text/css" if asset.endswith(".css") else "text/javascript")
+for logo in ("icon", "compact-on-dark", "horizontal-on-dark"):
+    ASSETS[f"/assets/brand/{logo}.svg"] = (f"../board/brand/{logo}.svg", "image/svg+xml")
 for weight in ("400", "700"):
     for subset in ("latin", "latin-ext"):
         asset = f"fonts/lato-{weight}-{subset}.woff2"

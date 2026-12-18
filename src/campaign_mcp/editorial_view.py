@@ -6,6 +6,7 @@ from html import escape
 from io import StringIO
 from pathlib import Path
 
+from .branding import wordmark
 from . import backlinks
 from . import editorial as ed
 
@@ -206,7 +207,7 @@ def table(data):
 STYLE = """
 *{box-sizing:border-box}body{background:#f5f6f1;color:#162d2c;font:15px/1.5 system-ui;margin:0;overflow-wrap:anywhere}
 main{max-width:1030px;margin:auto;padding:45px 22px}h1{font:normal clamp(32px,5vw,52px)/1.1 Georgia;margin:10px 0 16px}
-strong,summary{font-weight:600}header,small{color:#516966}header{letter-spacing:.15em;font-size:12px;font-weight:700}
+strong,summary{font-weight:600}header,small{color:#516966}header svg{display:block;width:min(232px,85vw);height:auto;margin-bottom:18px}header{letter-spacing:.15em;font-size:12px;font-weight:700}
 section{display:grid;gap:12px;grid-template-columns:repeat(4,1fr);margin:24px 0}
 section div{background:#16433e;color:#deefe7;padding:16px 19px;border-radius:10px;font-size:14px}
 section b{display:block;font-size:30px;color:white}
@@ -343,7 +344,7 @@ def dashboard(data):
     return f"""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <title>{escape(data["brand"])} · Editorial review</title><style>{STYLE}</style>
-<main><header>DISTRIBUTION FACTORY &nbsp; / &nbsp; EDITORIAL REVIEW</header>
+<main><header>{wordmark(dark=False)}EDITORIAL REVIEW</header>
 <h1>{escape(data["brand"])} article opportunities</h1>
 <p>{escape(data["review"])}</p><section>{cards}</section>
 <nav><input type="search" aria-label="Search articles" placeholder="Search publishers, competitors or questions">
