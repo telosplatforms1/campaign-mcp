@@ -115,12 +115,13 @@ class SignInTests(unittest.TestCase):
 class FakeSession:
     def __init__(self):
         self.calls = []
+        self.write_tool = "create_campaign"
 
     async def list_tools(self, cursor=None):
         return SimpleNamespace(nextCursor=None, tools=[
             types.Tool(name="list_campaigns", inputSchema={"type": "object"},
                        annotations=types.ToolAnnotations(readOnlyHint=True)),
-            types.Tool(name="create_campaign", inputSchema={"type": "object"}),
+            types.Tool(name=self.write_tool, inputSchema={"type": "object"}),
         ])
 
     async def call_tool(self, name, arguments):
@@ -190,3 +191,24 @@ class PlatformToolTests(unittest.TestCase):
             ad_creation.create_approved_ad(draft["draft_id"], draft["revision"], "meta")
         listed = drafts.list_ad_drafts()["drafts"][0]
         self.assertEqual((listed["headline"], listed["hook"]), ("create_campaign", "proof"))
+
+    def test_an_approved_x_name_edit_does_not_touch_delivery(self):
+        self.connect(X)
+        self.session.write_tool = "update_campaign"
+        edit = {"account_id": "a", "campaign_id": "c", "name": "Savings"}
+        draft = X.prepare_action("update_campaign", edit)
+        ident, revision = draft["draft_id"], draft["revision"]
+        with self.assertRaises(drafts.DraftError):
+            ad_creation.create_approved_ad(ident, revision, "x")
+
+        drafts.approve_ad(ident, revision, ["x"])
+        ad_creation.create_approved_ad(ident, revision, "x")
+        self.assertEqual(self.session.calls, [("update_campaign", edit)])
+
+        for field, value in {"entity_status": "PAUSED", "funding_instrument_id": "other"}.items():
+            draft = X.prepare_action("update_campaign", {**edit, field: value})
+            ident, revision = draft["draft_id"], draft["revision"]
+            drafts.approve_ad(ident, revision, ["x"])
+            with self.assertRaisesRegex(drafts.DraftError, "verify tracking"):
+                ad_creation.create_approved_ad(ident, revision, "x")
+        self.assertEqual(self.session.calls, [("update_campaign", edit)])

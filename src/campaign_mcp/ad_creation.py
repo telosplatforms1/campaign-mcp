@@ -34,6 +34,8 @@ def _delivery_guard(provider, draft_id, revision):
     name = action["tool"].lower()
     if name.startswith(("pause_", "stop_", "disable_")):
         return
+    if provider == "x" and name == "update_campaign" and args.keys() == {"account_id", "campaign_id", "name"}:
+        return
     if name in ("create_campaign", "create_ad", "create_ad_group", "create_ad_set") and args.get("status") == "PAUSED":
         return
     raise drafts.DraftError("Attach this action to a campaign and verify tracking before delivery.")
@@ -49,8 +51,8 @@ def create_approved_ad(draft_id: str, revision: str, provider: AdProvider) -> di
     """Create the exact approved ad on the selected provider.
 
     Google, LinkedIn, Reddit and ChatGPT Ads start paused. For Meta, TikTok and X,
-    route delivery through a tracking-verified campaign. Standalone creation is
-    limited to explicitly paused drafts and stop actions.
+    route delivery through a tracking-verified campaign. Standalone actions
+    include explicitly paused drafts, stop actions, and X campaign name edits.
 
     Call only when the advertiser separately requests creation after approving
     the draft in Telos. For LinkedIn, the preview must explicitly include
