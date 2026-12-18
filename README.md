@@ -51,7 +51,7 @@ Claude Desktop and Codex open the private setup page in your default browser. If
 - **Sign in with Telos** starts read-only access. Choose each account separately in Connectors. If you're signed in, choose **Continue with Telos**.
 - **Set up apps locally** opens the open-source setup guides for your own developer apps and API keys. If Telos is active, sign out in Connectors before using local credentials.
 
-Saving a website leaves research off. Request a one-time audit, choose **Run report once** in Monitoring, or explicitly enable recurring checks.
+Enter your website in the onboarding chat to start a free one-time audit immediately. The audit includes past ad performance from available brand data and public ads from your three closest competitors. You can skip either review or ask to skip browsing. Paid checks and recurring monitoring require separate approval.
 
 Return to chat after choosing. The assistant checks for your choice for up to two minutes. If it stops waiting, reply that you're ready.
 

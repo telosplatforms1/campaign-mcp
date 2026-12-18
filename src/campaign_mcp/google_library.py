@@ -5,6 +5,7 @@ import os
 import shutil
 import subprocess
 import sys
+from datetime import UTC, datetime, timedelta
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 from playwright.async_api import Error, TimeoutError as BrowserTimeout, async_playwright
@@ -138,15 +139,17 @@ async def _read(page, url, ads, images):
 
 
 def library_url(site: str) -> str:
-    return ORIGIN + "/?" + urlencode({"region": "anywhere", "domain": site})
+    today = datetime.now(UTC).date()
+    return ORIGIN + "/?" + urlencode({"region": "anywhere", "domain": site,
+                                      "start-date": today - timedelta(days=364), "end-date": today})
 
 
-async def _launch(driver):
+async def _launch(driver, *, headless=True):
     # Prefer Playwright's installed Chromium, otherwise use desktop Chrome.
     env = {key: os.environ[key] for key in ("HOME", "PATH", "TMPDIR", "LANG", "SYSTEMROOT") if key in os.environ}
     for channel in (None, "chrome"):
         try:
-            return await driver.chromium.launch(channel=channel, chromium_sandbox=True, timeout=8000, env=env)
+            return await driver.chromium.launch(channel=channel, headless=headless, chromium_sandbox=True, timeout=8000, env=env)
         except Error:
             continue
     raise BrowserUnavailable("Could not start a sandboxed browser. Check Chrome or install Chromium "

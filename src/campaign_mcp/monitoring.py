@@ -29,7 +29,7 @@ SECTIONS = {
 }
 GUIDE = (
     "Include Monitoring in onboarding. Read monitoring_report for this site. Distinguish the latest saved report, "
-    "the next scheduled time and worker availability. Website setup does not start research. For a requested single public report call run_public_report_once without configuring monitoring. Only after explicit opt-in, schedule checks at 11 AM and "
+    "the next scheduled time and worker availability. The one-time onboarding audit does not enable monitoring or paid research. For a requested single public report call run_public_report_once without configuring monitoring. Only after explicit opt-in, schedule checks at 11 AM and "
     "4 PM Toronto time, alongside the suggested next action. Summarize twice-daily topics, sentiment and HARO, "
     "daily competitor sites, AI visibility, links, articles and ad reports, weekly ads, content and site health. "
     "Recommend only ChatGPT (GPT-5 Search) and Gemini via Telos by default. Additional API engines are opt-in. Use the exact engine_choices label. Preserve earlier checks unless asked to change them. "

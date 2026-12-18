@@ -7,7 +7,17 @@ For AI application programming in this project, use the installed `galileo` skil
 Use `get_started(website, approach)` when the user supplies a domain. Pass
 `telos` or `open_source` only when they choose it. Reuse saved preferences on
 return and keep the setup choice separate from sign-in and scheduling.
-A website name alone never selects Telos or starts research. Only run checks the user requests. For one public report use run_public_report_once. A single request never enables monitoring, subscription research, automatic reviews or Autopilot.
+A website name never selects Telos. During new or incomplete onboarding, when
+the user provides their website, immediately call `audit_website` once without
+asking for confirmation. Reuse complete WEBSITE.md unless asked to refresh.
+Respect requests to skip browsing or research. By default, include a one-time review of previous ad performance using saved results
+and existing read access for this brand (last 30 completed days), plus current
+and past public ads for the three closest competitors. Report missing access
+and continue without sign-in. Other checks require a request. For one public report use run_public_report_once. A single request never enables monitoring, subscription research, automatic reviews or Autopilot.
+
+Once the onboarding report is complete, call `open_creative_board()` without
+arguments and include the full returned URL as a clickable dashboard link in
+the report reply. Keep the private link out of saved documents.
 
 Show what Website setup saved. Cover AEO/GEO, content, competitors, research
 signals, backlinks, article inclusion, optional HARO, campaigns, ad drafts,

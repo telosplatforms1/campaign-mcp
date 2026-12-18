@@ -101,7 +101,15 @@ class BoardServerTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(board_server, "_running", None):
             first = board_server.open_creative_board(self.board["board_id"])["url"]
             self.assertEqual(board_server.open_creative_board(self.board["board_id"])["url"], first)
-            self.assertEqual(board_server.open_creative_board()["name"], "Campaigns")
+            dashboard = board_server.open_creative_board()
+            self.assertEqual(dashboard["name"], "Campaigns")
+            async with httpx.AsyncClient(follow_redirects=True) as visitor:
+                response = await visitor.get(dashboard["url"])
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.url.path, "/")
+                self.assertFalse(response.url.query)
+                self.assertIn("<creative-board", response.text)
+                self.assertEqual((await visitor.get(response.url.join("/api/campaigns"))).status_code, 200)
             self.assertEqual(sum(thread.name == "creative-board" for thread in threading.enumerate()), 1)
             async with httpx.AsyncClient(follow_redirects=True) as client:
                 self.assertIn("<creative-board", (await client.get(first)).text)

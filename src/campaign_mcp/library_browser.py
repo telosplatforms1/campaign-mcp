@@ -171,6 +171,19 @@ async def complete(result, name, website):
             native.append(task)
         elif task["platform"] in pending:
             tasks.append(task)
+    # A signed-in client can be paired with a worker that searched recent ads only.
+    # Offer a separate historical window, without recasting that worker's sample.
+    unknown = found.get("unverified_windows", ()) if "history_instructions" in found else ("google", "bing")
+    if unknown:
+        for provider, platform, url, term in (
+            ("google", "Google", google_library.library_url(site), site),
+            ("bing", "Microsoft", "https://adlibrary.ads.microsoft.com/", name),
+        ):
+            if (provider in unknown and provider + "_ads" in found
+                    and not found.get(provider + "_error") and not found.get(provider + "_blocked")):
+                native.append(dict(platform=platform, url=url, search=term, browser="harness_native",
+                                   scope="Previous 365 days where available. Verify displayed date filters.",
+                                   instructions=competitor_ads.HISTORY))
     checks = {}
     public = [t for t in tasks if t["platform"] != "Google"]
     if public:
@@ -183,6 +196,7 @@ async def complete(result, name, website):
     manual = [t for t in found.get("user_opens", []) if t.get("platform") != "Meta"]
     coverage["meta"] = "browser_pending"
     found["library_scopes"] = {**found.get("library_scopes", {}), "meta": competitor_ads.META_SCOPE}
+    found["history_instructions"] = competitor_ads.HISTORY
     found["browser_checks"] = []
     for task in tasks:
         platform = task["platform"]
@@ -191,7 +205,14 @@ async def complete(result, name, website):
         key = _KEYS.get(platform, platform.lower())
         if coverage.get(key) not in ("found", "partial"):
             coverage[key] = outcome["status"]
+        if task.get("scope"):
+            found["library_scopes"][key] = task["scope"]
         found["browser_checks"].append({**task, **outcome})
+        # A default listing may omit past ads. Request the archive controls in an
+        # interactive client only after a successful, unblocked public search.
+        if platform in {"TikTok", "X", "Microsoft", "Reddit"} and outcome["status"] in {"needs_review", "no_matches"}:
+            native.append({**task, "browser": "harness_native",
+                           "scope": "Previous ads beyond the initial sample. Verify available dates and region."})
         if outcome["status"] == "unavailable":
             manual.append({**task, "reason": outcome["reason"]})
     found.update(coverage=coverage, open_in_browser=native, user_opens=manual, sampling=competitor_sampling.plan())

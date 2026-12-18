@@ -4,10 +4,28 @@ from urllib.parse import urlsplit
 
 AUDIT = ("PRODUCT.md", "CLIENTS.md", "COMPETITION.md", "BRAND.md", "DESIGN.md")
 COMPLETE_AUDIT = "# Website audit\n\nCoverage: complete\n"
+AD_DEFAULTS = (
+    "New and incomplete onboarding includes previous ad performance and competitor ad research by default. "
+    "Use existing authorized brand data and free public sources only. Respect setup-only requests and research opt-outs. "
+)
+AD_HISTORY = (
+    "Review previous ad performance once the brand is identified. Call discovery_report and compare_ad_results "
+    "for this brand and check supplied exports. For the last 30 completed days unless another range was specified, use existing "
+    "read-only reporting access for accounts already selected for this brand. Use google_ad_history, reddit_ad_history, "
+    "linkedin_ad_history, openai_ad_history or equivalent authorized connector reports, including paused ads. "
+    "Use ads_summary only when all included accounts belong to this brand. Deduplicate overlapping sources. "
+    "Report dates, spend by currency, impressions, clicks and raw CTR. Check conversion tracking before reporting ROAS "
+    "and use only verified attributed paid revenue. Keep verified landing-page CTR separate from raw CTR. "
+    "Label older saved results by date. If access or attribution is missing or ambiguous, report the gap and continue "
+    "without sign-in. Never treat missing results as zero or use sample data. "
+    "Continue competitor research even without first-party ad history. Skip live browsing when declined. "
+)
 PUBLIC_SITE = (
-    "A domain alone is setup information. Run research only on request or within explicitly enabled monitoring. "
-    "Offer a one-time audit and wait for the user to request it. For a requested audit, call audit_website "
-    "unless WEBSITE.md already has complete coverage or the user declines browsing."
+    "During new or incomplete onboarding, as soon as the user supplies their website, even as a bare domain "
+    "in reply to the URL question, call audit_website immediately with the supplied URL without asking for confirmation. "
+    "Skip browsing if the user declines browsing or requests setup only. Reuse complete WEBSITE.md unless a refresh "
+    "was requested. Finish the missing product, customer, competitor, positioning and design research in the same turn. "
+    + AD_DEFAULTS
 )
 
 
@@ -47,6 +65,10 @@ class Start:
     missing: tuple[str, ...]
     action: str
     legacy: bool = False
+
+    @property
+    def review_ads(self) -> bool:
+        return self.action in ("new", "partial") and "." in self.brand
 
     def instructions(self):
         if self.action == "choose_brand":

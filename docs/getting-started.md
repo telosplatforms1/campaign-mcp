@@ -12,7 +12,7 @@ When you're ready to [connect ad accounts](ad-accounts.md#two-ways-to-connect-ad
 
 ## What the website audit reads
 
-Saving a website leaves research off. Ask for a one-time audit or choose **Run one audit** in Website setup. For a requested audit the assistant calls `audit_website`
+When you enter your website during onboarding, the assistant starts a free one-time audit without another confirmation. You can ask to skip browsing. Paid checks and monitoring stay off unless you enable them. The assistant calls `audit_website`
 to check the homepage, navigation, footer, sitemaps and links inside product pages.
 It samples up to 24 pages, prioritizing products, audiences, pricing, customers,
 comparisons and documentation. The reader uses HTTPS, stays on the same host or
@@ -25,6 +25,15 @@ were discovered. Ask for a refresh to repeat discovery. A failed refresh keeps
 the last successful report. In the local app, use **Website setup** to read a new
 site, skip reading, or refresh an existing site. Hosted reads require
 `CAMPAIGN_MCP_MANAGED_PUBLIC_READS=1` on the host.
+
+## Ad research during onboarding
+
+The first audit includes two reviews by default. You can skip either one or request setup only.
+
+- **Previous ad performance** covers the last 30 completed days unless you specify another period. The assistant uses saved results, exports and existing reporting access for your brand. It labels older data and flags missing accounts. You can finish onboarding without signing in.
+- **Competitor ads** covers current and past ads from up to three close competitors. The assistant separates saved examples from public library findings and reports any gaps. Public ads alone cannot establish profitability.
+
+Neither review changes ads, spends money or schedules recurring checks.
 
 ## Install locally
 
@@ -95,7 +104,7 @@ Your drafts, approvals, brand references and research survive restarts. The defa
 
 After installation, run `uv run campaign-mcp board`. In **Website setup**, enter your brand's public name, topics and competitors. Use the site picker to switch websites. If you change a research profile, the app starts a new series of visibility measurements so you can still review the earlier results separately.
 
-The sidebar opens the same local reports your agent uses.
+The onboarding report includes an **Open Distribution Factory dashboard** link. It opens Campaigns on this computer. Use the sidebar to see Ad performance, Competitor research and Website setup. The link works while the server is running. After a restart, ask for a fresh dashboard link.
 
 - **AEO/GEO** shows which questions you've checked, which engines answered and what they cited. When you record an answer, its external citations appear in **Backlinks**. Results from local models stay separate. Use **Monitoring** to schedule ChatGPT Search.
 - **Wallet** shows your Telos balance and recent transactions. **Add credits** opens the same checkout and auto-reload settings you use in Telos.

@@ -219,7 +219,8 @@ def open_creative_board(board_id: str | None = None,
     """Get a private link on this computer. For Connectors supply approach=telos or open_source
     without a board_id to open that setup tab. A board_id always opens the requested campaign.
     Only an explicit user action starts consent.
-    Omit both arguments for Campaigns.
+    Omit both arguments for the Distribution Factory dashboard, which opens on Campaigns.
+    Share this private URL in chat when the onboarding report is complete.
 
     Use board_id="likely-strong" for the read-only gallery across all competitors.
     Give the user the link. Omit the ID for the list, where they can open or rename any
