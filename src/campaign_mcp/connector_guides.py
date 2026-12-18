@@ -86,7 +86,7 @@ def _local():
             ["Create or select an app with Ads API access. Open its user authentication settings.",
              "Enable OAuth 2.0 for a public Native App. Save the exact callback below.",
              "Copy the OAuth 2.0 Client ID into Setup and save. Keep the client secret private.", CONSENT],
-            "Reporting uses ads.read and offline.access. Changes can also require ads.write and media.write.",
+            "Reporting uses ads.read and offline.access. Campaign edits use ads.write. Media uploads use media.",
             "Check Ads API eligibility and the callback. Reconnect if a different installation rotated the token.",
             "X may charge for API usage. Check your developer plan before connecting.",
             f"http://127.0.0.1:{ads_mcp.CALLBACK_PORT}/x/callback"),

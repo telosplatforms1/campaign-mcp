@@ -291,7 +291,7 @@ PLATFORMS = {
     ),
     "x": AdsMCP(
         "x", "X Ads", "https://ads-api.x.com/mcp",
-        ("ads.read", "offline.access"), ("ads.read", "offline.access", "ads.write", "media.write"),
+        ("ads.read", "offline.access"), ("ads.read", "offline.access", "ads.write", "media"),
         client_id_env="X_ADS_CLIENT_ID",
     ),
     "meta": AdsMCP(
