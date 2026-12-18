@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" role="img" aria-label="Distribution Factory by TelosPlatforms"><title>Distribution Factory by TelosPlatforms</title><g transform="translate(0 0) scale(2)">
+  <rect width="32" height="32" rx="6" fill="#051B11" />
+  <!-- Icon scaled to fit 32×32 (no clipping at bottom) -->
+  <g transform="translate(4 4)" fill="none" stroke="#FFFFFF" stroke-width="1.75" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M12 2 L18.5 8.5 L12 15 L5.5 8.5 Z" />
+    <path d="M8 15 L12 20 L16 15" />
+    <path d="M8 20 L12 25 L16 20" />
+  </g>
+</g></svg>

@@ -44,7 +44,9 @@ function group(key, label, ...items) {
 /** One Telos-style navigation panel shared by the board and the private reader.
  * Its links and controls stay mounted when switching between desktop and phone. */
 export function sidebar(page, { folders, tools, footer, site, section, standalone = false } = {}) {
-  const brand = () => h('strong', { class: 'df-name' }, 'Distribution Factory');
+  const brand = (variant = 'compact') => h('img', {
+    class: 'df-name', src: '/assets/brand/' + variant + '-on-dark.svg', alt: 'Distribution Factory by TelosPlatforms',
+  });
   const toggle = h('button', { type: 'button', class: 'df-toggle' });
   const heading = h('div', { class: 'df-heading' }, h('div', {}, brand(), site), toggle);
   const home = !standalone && h('a', {
@@ -82,7 +84,7 @@ export function sidebar(page, { folders, tools, footer, site, section, standalon
   const panel = h('div', { class: 'df-panel' }, heading, nav, footer);
   const menu = h('button', { type: 'button', 'aria-label': 'Open navigation', 'aria-haspopup': 'dialog' }, icon('menu'));
   const drawer = h('dialog', { class: 'df-drawer', 'aria-label': 'Distribution Factory navigation' });
-  const shell = h('aside', { class: 'df-sidebar' }, h('div', { class: 'df-mobile' }, menu, brand()), drawer, panel);
+  const shell = h('aside', { class: 'df-sidebar' }, h('div', { class: 'df-mobile' }, menu, brand('horizontal')), drawer, panel);
 
   let compact = false;
   try { compact = localStorage.getItem(storageKey) === 'compact'; } catch { /* Private browsing. */ }

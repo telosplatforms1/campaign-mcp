@@ -42,6 +42,12 @@ class BoardServerTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await client.get(self.path)).json()["revision"], self.board["revision"])
             self.assertEqual(len((await client.get("/api/placements")).json()["placements"]), 18)
             self.assertEqual((await client.get("/assets/board.js")).status_code, 200)
+            self.assertIn('/assets/brand/icon.svg', page.text)
+            for variant in ("icon", "compact-on-dark", "horizontal-on-dark", "horizontal-on-light"):
+                logo = await client.get(f"/assets/brand/{variant}.svg")
+                self.assertEqual(logo.status_code, 200)
+                self.assertIn("image/svg+xml", logo.headers["content-type"])
+                self.assertIn("Distribution Factory by TelosPlatforms", logo.text)
 
     async def test_another_site_cannot_reach_the_board(self):
         async with self.client("http://attacker.example:8123") as client:

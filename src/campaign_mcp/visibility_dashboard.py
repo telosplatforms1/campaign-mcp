@@ -4,11 +4,12 @@ from html import escape
 from urllib.parse import urlsplit
 
 from . import buyer_intent
+from .branding import wordmark
 
 STYLE = """
 *{box-sizing:border-box}body{margin:0;background:#f6f7f4;color:#122f30;font:15px/1.55 system-ui,sans-serif}
 header{background:#0d3034;color:#fafcf7;padding:36px 0 32px}main,header>div{width:min(1060px,92vw);margin:auto}
-header span{color:#a7e5cb;font-weight:650;font-size:12px;letter-spacing:1.6px}h1{font-size:clamp(24px,4vw,40px);
+header svg{width:min(232px,90vw);height:auto;display:block;margin-bottom:18px}header span{color:#a7e5cb;font-weight:650;font-size:12px;letter-spacing:1.6px}h1{font-size:clamp(24px,4vw,40px);
 letter-spacing:-1.3px;margin:14px 0 6px;line-height:1.2}header p{margin:0;color:#c5d7d7}main{padding:26px 0 48px}
 .grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}section,details{background:white;
 border:1px solid #d8e2df;border-radius:12px;padding:16px 19px;overflow-wrap:anywhere}section b{font-size:30px;
@@ -23,7 +24,7 @@ border-left:3px solid #7abbac;white-space:pre-line;font-size:14px;color:#395558}
 input,select{color:inherit;border:1px solid #c2d2cd;border-radius:7px;padding:8px;background:white;font:inherit}
 input{width:min(340px,80vw)}input:focus,select:focus,summary:focus{outline:2px solid #16876c}strong{color:#05755e}
 @media(max-width:680px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}section{padding:11px}label{margin-bottom:8px;display:block}input{width:72%}h1{overflow-wrap:anywhere}.table{padding:6px}.table table{min-width:670px}}
-@media print{details{break-inside:avoid}input,select,label{display:none}header{background:white;color:black}}
+@media print{details{break-inside:avoid}input,select,label{display:none}header{background:white;color:black}header svg{filter:brightness(0)}}
 """
 FILTER = """
 const input=document.querySelector('input'), engine=document.querySelector('select');
@@ -65,7 +66,7 @@ def dashboard(report, brand, rows, *, excerpts=None, verified=None, notes=""):
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline';script-src 'unsafe-inline';base-uri 'none';form-action 'none'">
 <title>{name} · Answer visibility</title><style>{STYLE}</style></head>
-<body><header><div><span>DISTRIBUTION FACTORY &nbsp; / &nbsp; ANSWER VISIBILITY</span>
+<body><header><div>{wordmark(dark=True)}<span>ANSWER VISIBILITY</span>
 <h1>{name}</h1><p>{escape(report['origin']).title()} answers · {report['days']} days ending {escape(report['as_of'][:10])} UTC</p>
 </div></header><main><div class="grid">"""]
     for title, value in [("Answers",len(samples)),("Engines",len(engines)),

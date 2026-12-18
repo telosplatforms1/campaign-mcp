@@ -33,7 +33,8 @@
 }
 .df-heading, .df-mobile { display: flex; align-items: center; gap: 8px; padding: 16px; justify-content: space-between; }
 .df-heading > div { min-width: 0; min-height: 44px; display: flex; flex-direction: column; justify-content: center; }
-.df-name { font-size: 18px; line-height: 28px; letter-spacing: -.025em; white-space: nowrap; }
+.df-name { display: block; width: 164px; max-width: 100%; height: auto; }
+.df-mobile .df-name { width: min(210px, calc(100% - 44px)); }
 .df-heading #site { color: var(--df-muted); font-size: 12px; line-height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .df-nav { padding: 8px; overflow-y: auto; scrollbar-color: var(--df-border) transparent; }
 .df-nav, .df-nav > div, .df-nav .df-links, .df-links > div, .df-nav .df-folders {
@@ -83,7 +84,8 @@
 }
 .df-drawer::backdrop { background: rgb(3 18 16 / 62%); }
 @media (min-width: 1081px) {
-  .df-compact .df-heading { padding: 12px 8px; justify-content: center; }
+  .df-compact .df-heading { padding: 12px 8px; flex-direction: column; }
+  .df-compact .df-heading::before { content: ""; width: 36px; height: 36px; background: url("./brand/icon.svg") center/contain no-repeat; }
   .df-compact :is(.df-heading > div, .df-foot, .df-caret, .df-nav span:not(.df-short)) { display: none; }
   .df-compact .df-sidebar .df-nav .df-group-toggle { display: none; }
   .df-compact .df-sidebar .df-group-toggle[aria-expanded=false] + .df-links { display: flex; }
