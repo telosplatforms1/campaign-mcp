@@ -443,3 +443,14 @@ class SignalTests(unittest.TestCase):
         tools = {tool.name: tool for tool in asyncio.run(cli.server.list_tools())}
         self.assertIn("likely_underperforming", tools["find_competitor_ads"].description)
         self.assertIn("assessment", tools["save_creative_board"].inputSchema["$defs"]["BoardItem"]["properties"])
+
+
+def test_worker_requires_opt_in(monkeypatch):
+    monkeypatch.delenv("CAMPAIGN_MCP_COMPETITOR_TRACKING", raising=False)
+    monkeypatch.setattr(tracking, "_worker_thread", None)
+    with patch.object(tracking.threading, "Thread") as thread:
+        tracking.start()
+        thread.assert_not_called()
+        monkeypatch.setenv("CAMPAIGN_MCP_COMPETITOR_TRACKING", "1")
+        tracking.start()
+        thread.return_value.start.assert_called_once()

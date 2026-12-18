@@ -10,7 +10,7 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 
 from .storage import managed_file
-from . import competitor_intelligence, strong_ads, automation, article_analysis, comparison, sweep_checks, autopilot, telos_sign_in, telos_visibility, history_sources
+from . import website_audit, competitor_intelligence, strong_ads, automation, article_analysis, comparison, sweep_checks, autopilot, telos_sign_in, telos_visibility, history_sources
 from . import ad_results, backlinks, board_inbox, boards, collectors, distribution, drafts, editorial, local_research, monitoring, visibility
 
 PAGES = ("wallet", "aeo-geo", "backlinks", "content", "competitors", "articles", "signals", "monitoring",
@@ -80,7 +80,7 @@ def _report(view, query):
                     queue=editorial.editorial_plan(site, limit=100))
     origin = query.get("origin", "observed")
     schedule = monitoring.monitoring_report(site) if origin == "observed" else None
-    selected = schedule["engines"] if schedule else None
+    selected = schedule["engines"] if schedule and view != "aeo-geo" else None
     report = visibility.answer_visibility_report(site, origin=origin, engines=selected)
     if view == "competitors":
         scan = comparison.snapshot(site)
@@ -120,7 +120,15 @@ def _save(action, data):
     if action == "websites":
         record = automation.distribution_setup(site, brand=data["brand"], topics=data["topics"],
                                                   competitors=data["competitors"], approach=data.get("approach") or None)
-        return {"site": record["site"]}
+        result = {"site": record["site"]}
+        if data.get("audit") is True:
+            try:
+                report = website_audit.audit_website(site)
+                result["audit"] = {key: report[key] for key in ("coverage", "discovered", "read", "gaps")}
+            except (ValueError, OSError, sqlite3.Error):
+                result["audit"] = dict(coverage="incomplete", discovered=0, read=0,
+                                       gaps=["Could not save website evidence."])
+        return result
     if not any(s["site"] == site and s["brand"] for s in board_inbox.site_profiles()):
         raise ValueError("Select a configured website first.")
     if action == "comparison-reviews":
@@ -146,6 +154,11 @@ def _save(action, data):
         return collectors.private_review(site, data["engine"])
     if action == "resume-engine":
         return collectors.resume_visibility_engine(site, data["engine"])
+    if action == "report-once":
+        return monitoring.run_public_report_once(site)
+    if action == "research-once":
+        return telos_visibility.purchase_once(site, data["question"], data["engines"],
+                                              data["request_id"], data["visibility_max_cost_micros"])
     if action == "monitoring":
         return monitoring.configure_monitoring(site, enabled=data["enabled"], source=data.get("source"),
                                                categories=data.get("categories"), platforms=data.get("platforms"),
@@ -183,6 +196,9 @@ async def _wallet():
         info = history_sources.payload(result)
         if result.isError or not isinstance(info, dict):
             raise ValueError
+        state["multi"] = "visibility_engines" in info
+        state["search_authorized"] = telos_sign_in.SEARCH_SCOPE in saved.scopes
+        state["visibility_engines"] = info.get("visibility_engines", [])
         state["deposit_url"] = telos_sign_in.deposit_page(info.get("wallet_ref"))
         state.update({key: info[key] for key in ("balance_micros", "status", "auto_reload", "low_balance", "chatgpt_cost_micros")})
         state["entries"] = [{key: row.get(key) for key in ("amount_usd", "entry_type", "feature", "created_at", "usage_event_id")}
@@ -218,7 +234,7 @@ async def endpoint(request):
                 return JSONResponse({"url": telos_sign_in.link(wallet=True, read_only=action == "read")})
             return JSONResponse({"error": "Invalid wallet action."}, 400)
         if request.method == "POST":
-            if key not in {"comparison-reviews", "article-analysis", "comparison-scan", "autopilot", "websites", "monitoring", "resume-engine", "private-review", "buyer-intent", "answer", "audit", "link", "article"}:
+            if key not in {"report-once", "research-once", "comparison-reviews", "article-analysis", "comparison-scan", "autopilot", "websites", "monitoring", "resume-engine", "private-review", "buyer-intent", "answer", "audit", "link", "article"}:
                 return JSONResponse({"error": "Unknown action."}, 404)
             raw = bytearray()
             async for chunk in request.stream():

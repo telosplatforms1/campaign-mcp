@@ -22,6 +22,7 @@ from . import drafts, oauth, telos
 MCP_URL = "https://api.telosplatforms.com/v1/campaign/mcp"
 WRITE_SCOPE = "campaign:ads"
 WALLET_SCOPE = "campaign:wallet"
+SEARCH_SCOPE = "campaign:ai-search"
 VISIBILITY_SCOPE = "campaign:gpt5-search"
 APPROVAL_SECONDS = 600
 
@@ -120,12 +121,14 @@ class _Flow:
         query = dict(parse_qsl(parts.query))
         requested = query["scope"].split()
         if self.wallet:
-            scopes = {WALLET_SCOPE} if self.read_only else {WALLET_SCOPE, VISIBILITY_SCOPE}
+            self.wallet_scopes = {WALLET_SCOPE} if self.read_only else {
+                WALLET_SCOPE, SEARCH_SCOPE if SEARCH_SCOPE in requested else VISIBILITY_SCOPE}
+            scopes = self.wallet_scopes
             requested = [scope for scope in requested if scope in scopes]
             if not scopes.issubset(requested):
                 raise TelosError("Update the Telos server before connecting Wallet.")
         else:
-            requested = [scope for scope in requested if scope not in (WALLET_SCOPE, VISIBILITY_SCOPE)]
+            requested = [scope for scope in requested if scope not in (WALLET_SCOPE, VISIBILITY_SCOPE, SEARCH_SCOPE)]
         query["scope"] = " ".join(scope for scope in requested if not self.read_only or scope != WRITE_SCOPE)
         self.page.flows[query["state"]] = self
         self.url.set_result(parts._replace(query=urlencode(query)).geturl())
@@ -213,14 +216,23 @@ class _SignInPage:
                     return
                 tokens = flow.saved.result(60)
                 scopes = tuple((tokens.scope or "").split())
-                if flow.wallet and set(scopes) != ({WALLET_SCOPE} if flow.read_only else {WALLET_SCOPE, VISIBILITY_SCOPE}):
+                if flow.wallet and set(scopes) != flow.wallet_scopes:
                     self._say(403, "Wallet permissions were not granted. Return to Distribution Factory.")
                     return
-                if flow.read_only and (WRITE_SCOPE in scopes or VISIBILITY_SCOPE in scopes):
+                if flow.read_only and (WRITE_SCOPE in scopes or VISIBILITY_SCOPE in scopes or SEARCH_SCOPE in scopes):
                     self._say(403, "Unexpected ad write permission. The sign-in was not saved.")
                     return
-                oauth.save_grant("telos-wallet" if flow.wallet else "telos", oauth.Grant(
-                    tokens.access_token, time.time() + (tokens.expires_in or 3600), scopes))
+                grant = oauth.Grant(tokens.access_token, time.time() + (tokens.expires_in or 3600), scopes)
+                if flow.wallet and SEARCH_SCOPE in scopes:
+                    from .history_sources import payload
+                    from dataclasses import replace
+                    response = anyio.run(call_tool, grant, "get_campaign_wallet", {})
+                    engines = payload(response).get("visibility_engines") if not response.isError else None
+                    if not isinstance(engines, list) or not all(isinstance(e, str) for e in engines):
+                        self._say(502, "Could not verify available AI engines. Reconnect Wallet.")
+                        return
+                    grant = replace(grant, visibility_engines=tuple(engines))
+                oauth.save_grant("telos-wallet" if flow.wallet else "telos", grant)
                 if flow.deposit:
                     from .history_sources import payload
                     grant = wallet_grant()

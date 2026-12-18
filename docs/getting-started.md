@@ -10,6 +10,22 @@ Use Distribution Factory with Codex or Claude Code to research competitors, plan
 
 When you're ready to [connect ad accounts](ad-accounts.md#two-ways-to-connect-ad-accounts), use your own developer apps or sign in through Telos for free. Telos handles the developer apps and keys for you, except for ChatGPT Ads, which requires your own API key.
 
+## What the website audit reads
+
+Saving a website leaves research off. Ask for a one-time audit or choose **Run one audit** in Website setup. For a requested audit the assistant calls `audit_website`
+to check the homepage, navigation, footer, sitemaps and links inside product pages.
+It samples up to 24 pages, prioritizing products, audiences, pricing, customers,
+comparisons and documentation. The reader uses HTTPS, stays on the same host or
+its www alias, respects robots.txt and skips sign-in pages. It reads static HTML.
+JavaScript-only pages may need browser review.
+
+`get_brand_profile` includes the dated sources, text excerpts, duplicates and
+gaps in `WEBSITE.md`. A homepage alone cannot complete the audit if other pages
+were discovered. Ask for a refresh to repeat discovery. A failed refresh keeps
+the last successful report. In the local app, use **Website setup** to read a new
+site, skip reading, or refresh an existing site. Hosted reads require
+`CAMPAIGN_MCP_MANAGED_PUBLIC_READS=1` on the host.
+
 ## Install locally
 
 You'll need Git, [uv](https://docs.astral.sh/uv/getting-started/installation/) and either Codex or Claude Code. If you don't have Python 3.11 or later, uv can download it for you.

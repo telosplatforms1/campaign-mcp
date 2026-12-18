@@ -291,7 +291,7 @@ def running():
 
 def start():
     global _worker_thread
-    if not running() and os.getenv("CAMPAIGN_MCP_COMPETITOR_TRACKING", "1") != "0":
+    if not running() and os.getenv("CAMPAIGN_MCP_COMPETITOR_TRACKING") == "1":
         _worker_thread = threading.Thread(target=worker, name="competitor-tracking", daemon=True)
         _worker_thread.start()
 

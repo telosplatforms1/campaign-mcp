@@ -1,70 +1,16 @@
 """Local website setup and repeatable, read-only research. No delivery permissions."""
 import json
 import logging
-import shutil
-from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
-from . import article_analysis, buyer_intent, distribution, local_research as jobs, monitoring, subscription, visibility
-from .connector_guides import Approach
-from .storage import managed_file
+from . import buyer_intent, distribution, local_research as jobs, subscription, visibility
 
 LOG = logging.getLogger(__name__)
 
 
-def distribution_setup(website: str, brand: str | None = None, topics: list[str] | None = None,
-                       competitors: list[str] | None = None,
-                       haro: Literal["off", "signup", "self_managed"] | None = None,
-                       daily: bool | None = None, approach: Approach | None = None,
-                       daily_source: Literal["codex", "claude", "providers"] | None = None) -> dict:
-    """Read with website alone. Saving a public profile queues local public research and private drafts.
-    Uses installed Codex or Claude subscription limits. No paid collectors, launches or messages.
-    Preserve existing pauses. Daily search and HARO are separate opt-ins. For local daily discovery select daily_source explicitly.
-    """
-    result = distribution.distribution_setup(website, brand, topics, competitors, haro, daily, approach, daily_source)
-    if brand and not managed_file():
-        result["automation"] = provision(result["site"])
-    return result
-
-
-def provision(site):
-    from . import autopilot
-    client = next((name for name in ("codex", "claude") if shutil.which(name)), None)
-    now = jobs._now()
-    with jobs._db() as db:
-        db.execute("BEGIN IMMEDIATE")
-        profile, version = visibility._profile(db, site)
-        monitoring._tables(db)
-        article_analysis._automation(db)
-        saved = db.execute("SELECT client FROM comparison_automation WHERE site=?", (site,)).fetchone()
-        if saved:
-            client = saved[0] or None
-        current = db.execute("SELECT config FROM sweep_settings WHERE site=?", (site,)).fetchone()
-        config = json.loads(current[0]) if current else dict(monitoring._config(), enabled=True,
-            engines=[], connected_reports=True, source=client or "public")
-        if not config["enabled"]:
-            return "paused"
-        if not current or config.get("profile_version") != version:
-            config.update(automatic=True, profile_version=version)
-            if current:
-                db.execute("UPDATE sweep_settings SET config=?,request=?,lease=NULL,expires=NULL WHERE site=?",
-                           (json.dumps(config), now.timestamp(), site))
-            else:
-                db.execute("INSERT INTO sweep_settings(site,config,due,request) VALUES(?,?,?,?)",
-                           (site, json.dumps(config), jobs._next_run(now), now.timestamp()))
-        if config["source"] not in ("codex", "claude"):
-            return "public"
-        client = config["source"]
-        db.execute("INSERT OR IGNORE INTO comparison_automation(site,client) VALUES(?,?)", (site, client))
-    with autopilot._store() as db:
-        state = autopilot._load(db, site)
-        if not state["settings"]:
-            autopilot._configure(state, dict(objective="Test the strongest buyer question for " + profile["brand"],
-                client=client, mode="advisory", channels=["google"], currency="USD", monthly=0, daily=0,
-                campaign=0, target_roas=1, review=True))
-            autopilot._save(db, state)
-    return client
+# Saving a profile has no scheduler side effects. Daily discovery is an explicit option.
+distribution_setup = distribution.distribution_setup
 
 
 class _Score(buyer_intent.Assessment):

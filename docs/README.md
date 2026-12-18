@@ -11,7 +11,7 @@
 ## Research your market
 
 - [Audit your website](discovery.md) and [rank questions by buyer intent](discovery.md#buyer-intent). For a Google Ads plan, [check Keyword Planner metrics](ad-accounts.md#estimate-buyer-intent-for-a-google-ads-plan) alongside your model's scores.
-- [Check AI answers and citations](../VISIBILITY.md). Start with saved answers or review the [cost of automated ChatGPT searches](../VISIBILITY.md#optional-chatgpt-search-through-telos) before opting in.
+- [Check AI answers and citations](../VISIBILITY.md). Start with saved answers or review the [cost of automated AI checks](../VISIBILITY.md#optional-ai-monitoring-through-telos) before opting in.
 - [Review competitors' ads](competitors.md) and compare versions, run dates and reach.
 - [Find articles and backlinks](../EDITORIAL.md) or [review HARO requests](../HARO.md) from journalists.
 - [Schedule research and website reports](monitoring.md) and choose which sources the worker can use.

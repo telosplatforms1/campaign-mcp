@@ -12,9 +12,11 @@ By default, the app keeps topics and findings in `~/.config/campaign-mcp/researc
 
 ### Monitor a website
 
-Open **Website setup → Monitoring** or ask your agent during setup. Choose the checks for each website and turn monitoring on. The first report runs at the next scheduled time, either 11 AM or 4 PM Toronto time. The schedule follows daylight saving time.
+Saving or editing a website does not start research. In **Monitoring**, choose **Run report once** to check website health, content, competitors and backlinks using public pages and saved evidence. This leaves monitoring off.
 
-**Run now** queues an extra check without moving the next one. **Pause** keeps your history. Saving topics, turning on daily discovery, using HARO or granting ad permissions won't start monitoring.
+For recurring reports, open **Website setup → Monitoring → Set up monitoring** or explicitly ask your agent to enable monitoring. Choose the checks for each website and turn monitoring on. The first report runs at the next scheduled time, either 11 AM or 4 PM Toronto time. The schedule follows daylight saving time.
+
+**Pause** keeps your history. Saving topics, turning on daily discovery, using HARO or granting ad permissions won't start monitoring.
 
 | Frequency | Evidence |
 | --- | --- |
@@ -22,13 +24,15 @@ Open **Website setup → Monitoring** or ask your agent during setup. Choose the
 | Daily | Up to six competitor pages and pricing leads, AEO/GEO, twelve rotating publisher candidates for backlinks and article inclusion, ad performance |
 | Weekly | Saved competitor ad signals, up to eight website pages for content briefs and basic HTML checks |
 
-The first report gives you a baseline. Later reports show what's new, what carried over, how the sample changed and which checks failed or couldn't run. A change in search results or page text alone doesn't prove a price change. A missing or blocked link doesn't mean you've lost a backlink. The competitor worker refreshes eligible saved ads separately.
+The first report gives you a baseline. Later reports show what's new, what carried over, how the sample changed and which checks failed or couldn't run. A change in search results or page text alone doesn't prove a price change. A missing or blocked link doesn't mean you've lost a backlink. Weekly competitor tracking requires a separate opt-in.
 
-**ChatGPT Search**
+**Automatic AI visibility checks**
 
-Only answers you've observed count toward AI visibility. For automated checks, sign in to Telos in **Wallet** and authorize GPT-5 Search. Open **Monitoring → Edit checks → AEO/GEO → GPT-5 Search via Telos**. Review the recurring API cost before saving. Each batch checks up to three questions that are due. Each answer stays current for seven days.
+In **Wallet**, choose **Authorize AI checks**. For pay-per-use research, choose **AEO/GEO → Run once**. One question on ChatGPT and Gemini costs up to US$0.04. No schedule is required.
 
-Check **AEO/GEO → Engines** to see why a check paused. Open **History** for earlier answers. See [pricing and setup](../VISIBILITY.md#optional-chatgpt-search-through-telos).
+For optional recurring checks, open **AEO/GEO → Set up automatic AEO** and review the suggested ChatGPT and Gemini checks. Add other available models if you want them. Each cited API answer costs up to US$0.02. Three questions on both defaults cost up to $0.12. Approve one monthly budget across all engines and select daily or weekly checks. Each report can rotate through up to two due engines.
+
+Check **AEO/GEO → Engines** to see why a check paused. Open **History** for earlier answers. See [pricing and setup](../VISIBILITY.md#optional-ai-monitoring-through-telos).
 
 **HARO**
 

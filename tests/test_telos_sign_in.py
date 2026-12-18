@@ -65,7 +65,7 @@ def hosted(tmp_path, monkeypatch):
     @tools.tool()
     def get_campaign_wallet() -> dict:
         return dict(wallet_ref="a" * 64, balance_micros=state.get("balance", 14250000), status="active", auto_reload=True, low_balance=False,
-                    chatgpt_cost_micros=20000, sensitive="private-field",
+                    chatgpt_cost_micros=20000, **({"visibility_engines": ["chatgpt", "gemini", "claude"]} if state.get("multi") else {}), sensitive="private-field",
                     entries=[dict(entry_type="debit", feature="ai_visibility", created_at="2026-12-16T14:00:00Z",
                                   amount_usd=-0.02, usage_event_id="test-receipt"),
                              dict(entry_type="purchase", created_at="2026-12-15T10:00:00Z", amount_usd=15)])
@@ -78,9 +78,16 @@ def hosted(tmp_path, monkeypatch):
         return dict(request_id=request_id, charged_micros=1200, receipt_id=str(uuid4()),
                     observed_at=datetime.now(timezone.utc).isoformat(), answer="Test fixture.", citations=[])
 
+    @tools.tool()
+    def collect_ai_visibility(request_id: str, prompt: str, max_cost_micros: int, engine: str = "chatgpt") -> dict:
+        return dict(collect_chatgpt_visibility(request_id, prompt, max_cost_micros), engine=engine)
+
+    def wallet_scopes():
+        return " campaign:wallet campaign:gpt5-search" + (" campaign:ai-search" if state.get("multi") else "")
+
     async def resource(request):
         return JSONResponse({"resource": f"{base}/mcp", "authorization_servers": [f"{base}/mcp"],
-                             "scopes_supported": (SCOPES + " campaign:wallet campaign:gpt5-search").split()})
+                             "scopes_supported": (SCOPES + wallet_scopes()).split()})
 
     async def server(request):
         return JSONResponse({"issuer": f"{base}/mcp", "authorization_endpoint": f"{base}/authorize",
@@ -114,7 +121,7 @@ def hosted(tmp_path, monkeypatch):
         if scope["type"] == "http" and scope["path"] == "/mcp":
             if dict(scope["headers"]).get(b"authorization") != f"Bearer {state['token']}".encode():
                 refusal = JSONResponse({"detail": "Missing bearer token"}, 401, {
-                    "WWW-Authenticate": f'Bearer resource_metadata="{base}/resource", scope="{SCOPES} campaign:wallet campaign:gpt5-search"'})
+                    "WWW-Authenticate": f'Bearer resource_metadata="{base}/resource", scope="{SCOPES}{wallet_scopes()}"'})
                 return await refusal(scope, receive, send)
         await inner(scope, receive, send)
 
@@ -412,6 +419,7 @@ def test_wallet_and_local_schedule(hosted):
 
 @pytest.mark.skipif(not os.getenv("DF_TEST_CHROMIUM"), reason="Set DF_TEST_CHROMIUM to test the wallet")
 def test_wallet_browser(hosted, monkeypatch):
+    hosted["multi"] = True
     monkeypatch.setenv("CAMPAIGN_MCP_TELOS_URL", hosted["base"])
     from campaign_mcp import board_server
     pw = pytest.importorskip("playwright.sync_api")
@@ -426,8 +434,8 @@ def test_wallet_browser(hosted, monkeypatch):
             page.goto(board.link().replace("/?key=", "/wallet?key="))
             page.get_by_text("Connect your wallet", exact=True).wait_for()
             price = page.locator(".wallet-price")
-            pw.expect(price.locator("div").first).to_have_text("GPT-5 Search")
-            pw.expect(price).to_contain_text("Up to $0.06 per batch of 3")
+            pw.expect(price.locator("div").first).to_have_text("AI visibility checks")
+            pw.expect(price).to_contain_text("Up to $0.06 per engine for 3 questions")
             with page.expect_popup() as first:
                 page.get_by_role("button", name="Add credits").click()
             first.value.wait_for_url(hosted["base"] + "/distribution-factory/credits?wallet=" + "a" * 64)
@@ -436,7 +444,7 @@ def test_wallet_browser(hosted, monkeypatch):
             first.value.close()
             page.get_by_text("$14.25", exact=True).wait_for()
             with page.expect_popup() as popup:
-                page.get_by_role("button", name="Authorize GPT-5 Search").click()
+                page.get_by_role("button", name="Authorize AI checks").click()
             popup.value.get_by_text("Telos connected.", exact=False).wait_for()
             popup.value.close()
             assert not page.get_by_role("button", name="Refresh").count()
@@ -449,7 +457,7 @@ def test_wallet_browser(hosted, monkeypatch):
             hosted["balance"] = 24250000
             deposit.value.close()
             page.get_by_text("$24.25", exact=True).wait_for()
-            assert hosted["scope"] == "campaign:wallet campaign:gpt5-search"
+            assert hosted["scope"] == "campaign:wallet campaign:ai-search"
             assert "private-field" not in page.request.get(page.url.replace("/wallet", "/api/workspace/wallet")).text()
             for width in (1280, 390):
                 page.set_viewport_size({"width": width, "height": 820})
@@ -464,13 +472,17 @@ def test_wallet_browser(hosted, monkeypatch):
             page.get_by_role("button", name="Set up monitoring").click()
             check = page.get_by_role("checkbox", name="GPT-5 Search via Telos", exact=False)
             assert not check.is_checked()
-            assert next(e["limit"] for e in monitoring.monitoring_report(site)["engine_choices"] if e["engine"] == tv.ENGINE) == 3
-            assert not page.get_by_role("checkbox", name="Gemini", exact=False).count()
             check.check()
+            assert next(e["limit"] for e in monitoring.monitoring_report(site)["engine_choices"] if e["engine"] == tv.ENGINE) == 3
+            gemini = page.get_by_role("checkbox", name="Gemini", exact=False)
+            assert not gemini.is_checked()
+            gemini.check()
+            assert not page.get_by_role("checkbox", name="Claude API", exact=False).is_checked()
+            page.get_by_role("checkbox", name="I approve recurring").check()
             page.get_by_role("button", name="Enable monitoring").click()
             page.get_by_role("button", name="Edit checks").wait_for()
             saved = monitoring.monitoring_report(site)
-            assert saved["engines"] == [tv.ENGINE] and saved["visibility_max_cost_micros"] == 20000
+            assert saved["engines"] == tv.DEFAULTS and saved["visibility_max_cost_micros"] == 20000
             assert not hosted.get("queries")
             page.goto(board.link().replace("/?key=", "/aeo-geo?key="))
             page.get_by_role("button", name="Edit budget and frequency").click()
@@ -481,6 +493,25 @@ def test_wallet_browser(hosted, monkeypatch):
             edited = monitoring.monitoring_report(site)
             assert edited["aeo_budget_micros"] == 120000 and edited["aeo_frequency"] == "weekly"
             assert edited["categories"] == saved["categories"] and not hosted.get("queries")
+            page.get_by_role("button", name="Run once", exact=True).click()
+            dialog = page.get_by_role("dialog")
+            pw.expect(dialog).to_contain_text("US$0.04")
+            assert dialog.get_by_role("checkbox", name="ChatGPT").is_checked()
+            assert dialog.get_by_role("checkbox", name="Gemini").is_checked()
+            for width in (375, 1360):
+                page.set_viewport_size({"width": width, "height": 810})
+                assert dialog.evaluate("el => el.scrollWidth <= el.clientWidth")
+                picker = dialog.get_by_role("combobox")
+                picker.select_option(index=1)
+                pw.expect(dialog.locator(".ws-question")).to_have_text(picker.input_value())
+            dialog.get_by_role("checkbox", name="Claude API").check()
+            pw.expect(dialog).to_contain_text("US$0.06")
+            assert not hosted.get("queries")
+            dialog.get_by_role("button", name="Approve and run once").click()
+            page.get_by_text("3 answers saved", exact=False).wait_for()
+            assert len(hosted["queries"]) == 3
+            assert monitoring.monitoring_report(site)["engines"] == tv.DEFAULTS
+            assert monitoring.monitoring_report(site)["aeo_usage"]["used_micros"] == 0
             page.get_by_role("link", name="Wallet", exact=True).first.click()
             page.get_by_role("button", name="Disconnect wallet").click()
             page.get_by_text("Connect your wallet", exact=True).wait_for()
@@ -488,3 +519,86 @@ def test_wallet_browser(hosted, monkeypatch):
     finally:
         board.server.should_exit = True
         thread.join(4)
+
+
+@pytest.mark.skipif(not os.getenv("DF_TEST_CHROMIUM"), reason="Set DF_TEST_CHROMIUM for welcome tests")
+def test_web_onboarding(hosted, monkeypatch):
+    import asyncio
+    from campaign_mcp import board_server, welcome
+    pw = pytest.importorskip("playwright.sync_api")
+    monkeypatch.setattr(board_server, "_running", None)
+    opened = []
+    monkeypatch.setattr(welcome.webbrowser, "open_new_tab", lambda url: opened.append(url) or True)
+    local = welcome.start_distribution_factory()
+    remote = welcome.start_distribution_factory()
+    board = board_server._running
+    try:
+        assert opened == [local["url"], remote["url"]]
+        with pw.sync_playwright() as p:
+            browser = p.chromium.launch(executable_path=os.environ["DF_TEST_CHROMIUM"])
+            page = browser.new_page(viewport={"width": 375, "height": 740})
+            page.set_default_timeout(6000)
+            page.goto(local["url"])
+            assert "key=" not in page.url
+            pw.expect(page.locator(".subheading")).to_contain_text([
+                "Sign in for free.",
+                "Best for developers.",
+            ])
+            pw.expect(page.locator("main")).to_contain_text("US$0.04")
+            pw.expect(page.locator(".label, #intro, #description, #scope, #local-note")).to_have_count(0)
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            page.get_by_role("button", name="Set up apps locally").click()
+            page.wait_for_url("**/connectors#open_source")
+            tabs = page.get_by_role("group", name="Ad account setup").get_by_role("button")
+            pw.expect(tabs).to_have_text(["Telos", "Open source"])
+            pw.expect(tabs.nth(1)).to_have_attribute("aria-pressed", "true")
+            page.goto(page.url.split("#")[0])
+            page.reload()
+            pw.expect(tabs.first).to_have_attribute("aria-pressed", "true")
+            assert board.welcome.choice(local["session"]) == "open_source"
+            assert board.welcome.choice(remote["session"]) is None
+            assert not hosted["registered"]
+            page.set_viewport_size({"width": 1280, "height": 800})
+            page.goto(remote["url"])
+            assert page.evaluate("fetch(location.pathname+'?choice=telos',{method:'POST'}).then(r=>r.status)") == 400
+            with page.expect_popup() as popup:
+                page.get_by_role("button", name="Sign in with Telos").click()
+            pw.expect(popup.value.locator("body")).to_contain_text("You are signed in to Telos")
+            page.wait_for_url("**/connectors#telos")
+            assert board.welcome.choice(remote["session"]) == "telos"
+            pw.expect(page.get_by_role("table", name="Signed in to Telos")).to_be_visible()
+            pw.expect(page.locator(".connectors .cx-intro")).to_have_count(0)
+            pw.expect(page.get_by_role("button", name="Allow ads")).to_have_count(0)
+            assert hosted["registered"] == 1 and "campaign:ads" not in hosted["scope"]
+            returning = welcome.start_distribution_factory()
+            page.goto(returning["url"])
+            with page.context.expect_page() as preview:
+                page.get_by_role("button", name="Set up apps locally").click()
+            preview.value.wait_for_url("**/connectors#open_source")
+            pw.expect(preview.value.get_by_role("button", name="Sign out", exact=True)).to_be_visible()
+            assert board.welcome.choice(returning["session"]) is None
+            preview.value.close()
+            page.get_by_role("button", name="Continue with Telos").click()
+            page.wait_for_url("**/connectors#telos")
+            assert hosted["registered"] == 1
+            browser.close()
+        assert asyncio.run(welcome.wait_for_setup(local["session"]))["approach"] == "open_source"
+        assert asyncio.run(welcome.wait_for_setup(remote["session"]))["approach"] == "telos"
+    finally:
+        board.server.should_exit = True
+
+
+def test_multi_wallet_limits_choices_and_records_separate_answers(hosted):
+    from campaign_mcp import distribution, monitoring, telos_visibility as tv, visibility
+    hosted["multi"] = True
+    site = "telosplatforms.com"
+    distribution.distribution_setup(site, "Telos", ["AI agent memory"], ["Mem0"])
+    assert approve(telos_sign_in.link(wallet=True)).status_code == 200
+    engines = tv.available_engines()
+    assert [tv.ENGINES[e] for e in engines] == ["chatgpt", "gemini", "claude"]
+    monitoring.configure_monitoring(site, True, aeo_only=True, engines=engines[1:],
+        visibility_max_cost_micros=20000, aeo_budget_micros=120000, aeo_frequency="daily", run_now=True)
+    monitoring.run_due()
+    report = visibility.answer_visibility_report(site)
+    assert set(report["by_engine"]) == {e.casefold() for e in engines[1:]}
+    assert len(hosted["queries"]) == 6

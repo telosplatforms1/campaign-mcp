@@ -4,7 +4,7 @@ The AEO audit checks how easily a reader can locate a direct answer on the suppl
 
 ## Buyer intent scoring
 
-In **AEO/GEO → Set up automatic AEO**, approve a monthly USD budget and a daily or weekly batch.
+Use **AEO/GEO → Run once** to research one question without a subscription or schedule.
 The board generates questions from the website profile and identifies buyer intent by question type.
 It shows saved model assessments where available. **Recommendations** lists suggested page improvements.
 The worker records mentions, citations and competitor gaps automatically. Publishing stays separate.
@@ -68,25 +68,27 @@ through unseen questions first, then the oldest eligible observations. Content b
 topic while observed competitor gaps take precedence. Saving scores preserves
 answer history and never starts collection.
 
-## Optional GPT-5 Search through Telos
+## Optional AI monitoring through Telos
 
-Automated GPT-5 Search requires a paid integration to cover provider API costs. The local audit and saved reports are free.
+Telos preselects ChatGPT and Gemini when available. Additional engines are optional. Automated checks use paid APIs. The local audit and saved reports are free.
 
 1. Open **Wallet → Add credits**. Sign in or choose **Create an account** and complete verification. Authorize wallet read access. No manual approval is required. Confirm the account, amount and total in the Telos window, then pay on Stripe. After confirmation the window closes and Wallet refreshes. The same Telos balance and transactions are available across websites. To view your balance without depositing, choose **Sign in to Telos**.
-2. Choose **Authorize GPT-5 Search** and approve access for paid checks, then refresh. This does not start searches. Wallet access is separate from ad account authorization. After a local sign-in change, reconfirm the schedule before spending.
-3. Open **AEO/GEO → Set up automatic AEO**. Approve the monthly site budget and frequency for GPT-5 Search via Telos. Use **Monitoring → Edit checks** to stop future paid checks. Paid checks start off. Disconnecting a local wallet stops future local checks. Pause hosted schedules separately.
+2. Choose **Authorize AI checks** and approve access for paid checks, then refresh. This does not start searches. Wallet access is separate from ad account authorization. After a local sign-in change, reconfirm the schedule before spending.
+3. Open **AEO/GEO → Run once**. Choose a public question and check the selected engines. The maximum updates as you select engines. ChatGPT and Gemini together cost up to US$0.04. Choose **Approve and run once**. Review the confirmed amount and open **Evidence** for results. One-off checks are billed separately from any scheduled monitoring cap.
+4. For optional recurring checks, open **AEO/GEO → Set up automatic AEO**. Review the engines, then approve one shared monthly site budget and a daily or weekly frequency. Use **Monitoring → Edit checks** to stop future paid checks. Paid checks start off. Disconnecting a local wallet stops future local checks. Pause hosted schedules separately.
 
-Telos sends public buyer questions to OpenAI’s `gpt-5-search-api` with Canadian location context. These are API observations. The citations may be incomplete.
+Telos sends public buyer questions to OpenAI’s `gpt-5-search-api` with Canadian location context. Gemini, Claude, Grok, Mistral, Meta Llama, DeepSeek and Qwen use OpenRouter with Exa web results. Perplexity Sonar uses its own search through OpenRouter. These API answers can differ from the consumer apps. They do not measure Google AI Mode, AI Overviews or Microsoft Copilot. Existing browser observations remain separate. The citations may be incomplete.
 
-The Wallet reserves **US$0.02** per question. A cited completion costs $0.01 plus estimated token costs up to that limit, or at most $0.06 per batch of three. OpenAI does not offer a hard dollar cap on retrieved content for this model. If provider spend must also be capped, leave collection off. Budgets and cadence use Toronto calendar dates.
+The Wallet reserves **US$0.02** per question per engine. Three questions cost up to $0.06 per engine or $0.12 for both defaults. GPT-5 Search costs $0.01 plus estimated token costs. Other engines use OpenRouter’s reported cost. Telos caps every user charge at the reservation. Provider invoices can be higher. OpenAI does not offer a hard dollar cap on retrieved content for this model. If provider spend must also be capped, leave collection off. Budgets and cadence use Toronto calendar dates.
 
 The wallet follows [o11’s per-call model](https://docs.o11.ai/pricing/). Telos reserves credits first, releases them on provider failure and records a receipt on success. A duplicate request cannot debit twice. If delivery is uncertain, check Telos Usage before resuming. A charge can settle before the worker receives the answer. Users need only their Telos account and credits.
 
 ### Hosted setup
 
-1. Keep `OPENAI_API_KEY` on the API server. Enable `TELOS_VISIBILITY_ENABLED=1` only after accepting variable provider costs. Enforce wallet billing for eligible owners. Optional `TELOS_VISIBILITY_MONTHLY_CAP_MICROS` limits Wallet spend per owner.
+1. Keep `OPENAI_API_KEY` on the API server. For the eight additional engines configure `OPENROUTER_API_KEY` there and enable `TELOS_VISIBILITY_MULTIMODEL=1` on the API and hosted worker. Local users authorize AI checks again to grant `campaign:ai-search` and load the available engines. Old GPT-5 grants remain limited to GPT-5. Enable `TELOS_VISIBILITY_ENABLED=1` only after accepting variable provider costs. Enforce wallet billing for eligible owners. Optional `TELOS_VISIBILITY_MONTHLY_CAP_MICROS` limits Wallet spend per owner.
 2. Share a dedicated random `TELOS_VISIBILITY_SERVICE_TOKEN` of at least 32 characters between the API and trusted hosted worker. Configure the worker with `TELOS_VISIBILITY_ORIGIN` set to the HTTPS origin of the Telos API. Keep the supplier key on the API only. Use the bundled engine catalog and owner-scoped managed storage. A custom collectors file replaces the catalog.
-3. In an MCP client, read `monitoring_report` and show the selected engine's `billing` text. After explicit approval, call `configure_monitoring` with `enabled=true`, `aeo_only=true`, `visibility_max_cost_micros=20000`, the approved `aeo_budget_micros` (USD millionths) and `aeo_frequency` (daily or weekly). Never use a paid engine as an automatic fallback.
+3. For one-off MCP research, show the question and selected engines. After approval call `run_ai_research_once` with a fresh UUID as `request_id` and the approved total as `visibility_max_cost_micros` (20000 per selected engine). Reuse that UUID on retry.
+4. For recurring monitoring, read `monitoring_report` and show the selected engine's `billing` text. After explicit approval, call `configure_monitoring` with `enabled=true`, `aeo_only=true`, the approved `engines` list, `visibility_max_cost_micros=20000`, the approved `aeo_budget_micros` (USD millionths) and `aeo_frequency` (daily or weekly). Never use a paid engine as an automatic fallback.
 
 ## Start in an MCP client
 

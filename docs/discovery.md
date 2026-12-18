@@ -8,9 +8,9 @@
 
 Start with the [offline walkthrough](../VISIBILITY.md) or ask for an answer visibility audit during setup. Give the agent snapshots of your public pages, your topics and a list of competitors. It uses them to draft content briefs and questions to test. This part is free and needs no API key or subscription.
 
-In **AEO/GEO**, approve a monthly budget and monitoring frequency to collect answers automatically. You can compare engines and decide which cited pages to check for backlinks. The report keeps local model tests separate and leaves missing measurements unknown.
+In **AEO/GEO**, choose **Run once** for pay-per-use research. Only scheduled checks require a monthly spending cap. You can compare engines and decide which cited pages to check for backlinks. The report keeps local model tests separate and leaves missing measurements unknown.
 
-Automated ChatGPT searches use a paid API. Telos passes on the provider's cost without a markup, up to US$0.0015 per completed answer. [Set up your wallet](../VISIBILITY.md#optional-chatgpt-search-through-telos) to opt in. If you already run a local setup, see [local tools](../VISIBILITY.md#live-ai-browser-adapters). Page audits, question generation and saved reports remain free.
+Telos preselects ChatGPT and Gemini for optional AI monitoring. Each cited answer costs up to US$0.02 per engine. Three questions on both cost up to US$0.12. [Set up your wallet](../VISIBILITY.md#optional-ai-monitoring-through-telos) to opt in. If you already run a local setup, see [local tools](../VISIBILITY.md#live-ai-browser-adapters). Page audits, question generation and saved reports remain free.
 
 ### Buyer intent
 

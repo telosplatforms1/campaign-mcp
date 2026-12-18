@@ -1,4 +1,6 @@
+import json
 import pytest
+from campaign_mcp import article_analysis, local_research as jobs
 from campaign_mcp import automation, autopilot, monitoring, visibility, board_research, sweep_checks, subscription
 
 SITE = "example.org"
@@ -9,21 +11,59 @@ URL = "https://review.example/best"
 @pytest.fixture
 def setup(tmp_path, monkeypatch):
     monkeypatch.setenv("CAMPAIGN_MCP_SANDBOX_FILE", str(tmp_path / "profile.db"))
-    monkeypatch.setattr(automation.shutil, "which", lambda name: "/bin/codex")
+    monkeypatch.setattr(subscription.shutil, "which", lambda name: "/bin/codex")
     board_research._save("websites", dict(site=SITE, **PROFILE))
 
 
 def test_setup_and_pause(setup):
-    m = monitoring.monitoring_report(SITE)
-    assert m["status"] == "queued" and m["engines"] == [] and not m["platforms"]
-    ap = autopilot.autopilot_status(SITE)
-    assert ap["enabled"] and ap["settings"]["review"] and not float(ap["budget"]["available"])
-    assert ap["settings"]["mode"] == "advisory"
-    automation.distribution_setup(SITE, **PROFILE)
-    assert autopilot.autopilot_status(SITE)["version"] == ap["version"]
+    for _ in range(2):
+        m = monitoring.monitoring_report(SITE)
+        assert m["status"] == "off" and m["engines"] == [] and not m["platforms"]
+        assert not m["next_run_at"] and m["source"] == "public"
+        assert not autopilot.autopilot_status(SITE)["enabled"]
+        assert not article_analysis.automatic_client(SITE)
+        assert not monitoring.run_due()
+        automation.distribution_setup(SITE, **PROFILE)
+    saved = monitoring.configure_monitoring(SITE, True, ["website"], source="public")
+    automation.distribution_setup(SITE, **dict(PROFILE, topics=["Other"]))
+    assert monitoring.monitoring_report(SITE)["next_run_at"] == saved["next_run_at"]
+    assert not monitoring.run_due()
     monitoring.configure_monitoring(SITE, False)
-    assert automation.distribution_setup(SITE, **PROFILE)["automation"] == "paused"
+    automation.distribution_setup(SITE, **PROFILE)
     assert monitoring.monitoring_report(SITE)["status"] == "off"
+
+
+def test_old_setup_is_retired_before_claim(setup):
+    with autopilot._store() as db:
+        state = autopilot._load(db, SITE)
+        autopilot._configure(state, dict(objective="Test the strongest buyer question for Example",
+            client="codex", mode="advisory", channels=["google"], currency="USD", monthly=0,
+            daily=0, campaign=0, target_roas=1, review=True))
+        autopilot._save(db, state)
+        article_analysis._automation(db)
+        db.execute("INSERT INTO comparison_automation(site,client) VALUES (?, 'codex')", (SITE,))
+        monitoring._tables(db)
+        config = dict(monitoring._config(), enabled=True, automatic=True, profile_version="old",
+                      connected_reports=True, engines=[], source="codex")
+        db.execute("INSERT INTO sweep_settings(site,config,due,request) VALUES (?,?,1,1)", (SITE,json.dumps(config)))
+        config.update(connected_reports=False, categories=["website"])
+        db.execute("INSERT INTO sweep_settings(site,config,due) VALUES (?,?,?)", ("other.org",json.dumps(config),9999999999))
+    assert monitoring.run_due() == []
+    assert not monitoring.monitoring_report(SITE)["enabled"]
+    assert monitoring.monitoring_report("other.org")["enabled"]
+    assert not autopilot.autopilot_status(SITE)["enabled"]
+    assert not article_analysis.automatic_client(SITE)
+    assert monitoring.configure_monitoring(SITE, True, ["website"])["enabled"]
+
+
+def test_public_report_once(setup, monkeypatch):
+    monkeypatch.setattr(sweep_checks.editorial_scan, "collect", lambda *a, **kw: [])
+    monkeypatch.setattr(subscription, "search", lambda *a: pytest.fail("unrequested search"))
+    report = board_research._save("report-once", {"site": SITE})
+    assert report["trigger"] == "requested"
+    assert not monitoring.run_due()
+    status = monitoring.monitoring_report(SITE)
+    assert not status["enabled"] and not status["next_run_at"] and len(status["reports"]) == 1
 
 
 def test_research_persists_without_ui(setup, monkeypatch):
@@ -35,12 +75,12 @@ def test_research_persists_without_ui(setup, monkeypatch):
         return dict(answer="Peer offers shipping.", citations=[])
     monkeypatch.setattr(subscription, "structured", ai)
     monkeypatch.setattr(subscription,"search",lambda *_: [dict(category="articles",title="Best",url=URL,detail="Guide")])
-    monkeypatch.setattr(automation.article_analysis,"resume_reviews",lambda *a, **kw: {})
+    monkeypatch.setattr(article_analysis,"resume_reviews",lambda *a, **kw: {})
     monkeypatch.setattr(automation,"competitor_reviews",lambda *args:None)
     monkeypatch.setattr(sweep_checks.editorial_scan, "collect", lambda urls, policies:
         [dict(source=u, status="HTTP 200",html='<h1>Best Peer alternatives</h1>'+ "Shipping logistics. "*30 +
               ('<a href="https://example.org/">Example</a>' if u==URL else '<a href="/products/a">Product</a>')) for u in urls])
-    monitoring.configure_monitoring(SITE,True,platforms=[],run_now=True)
+    monitoring.configure_monitoring(SITE,True,source="codex",platforms=[],run_now=True)
     assert monitoring.run_due()[0]["status"] == "completed"
     sections=monitoring.monitoring_report(SITE)["reports"][0]["sections"]
     assert not [r["key"] for r in sections if r["state"]=="failed"]

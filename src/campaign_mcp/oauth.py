@@ -28,6 +28,7 @@ class Grant:
     scopes: tuple[str, ...] = ()
     refresh_token: str | None = field(default=None, repr=False)
     allow_write: bool = False
+    visibility_engines: tuple[str, ...] = ()
 
 
 def credential_path(provider: str) -> Path:
@@ -64,6 +65,8 @@ def save_grant(provider: str, grant: Grant) -> None:
         "access_token": grant.access_token, "expires_at": grant.expires_at, "scopes": grant.scopes,
         "refresh_token": grant.refresh_token, "allow_write": grant.allow_write,
     }
+    if provider == "telos-wallet":
+        record["visibility_engines"] = grant.visibility_engines
     if provider in connector_store.FIELDS and connector_store.saved(provider):
         connector_store.save_login(provider, record)
     else:
@@ -96,7 +99,7 @@ def _read_grant(provider: str, login_command: str) -> Grant:
             raise ValueError
         grant = Grant(
             stored["access_token"], float(stored["expires_at"]), tuple(scopes),
-            stored.get("refresh_token"), stored.get("allow_write") is True,
+            stored.get("refresh_token"), stored.get("allow_write") is True, tuple(stored.get("visibility_engines", [])),
         )
         if not isinstance(grant.access_token, str) or not grant.access_token or not math.isfinite(grant.expires_at):
             raise ValueError

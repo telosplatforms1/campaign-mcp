@@ -26,14 +26,15 @@ class RoutingTests(unittest.TestCase):
         self.assertTrue(catalog.campaign().startswith("Welcome"))
         self.assertTrue(catalog.get_started().startswith("Welcome"))
 
-    def test_website_reply_starts_public_audit_without_confirmation(self):
+    def test_website_reply_does_not_authorize_research(self):
         initial = catalog.get_started()
         self.assertIn("Ask only for the marketing website URL", initial)
         self.assertNotIn("permission to read", initial)
         for tool in (catalog.get_started, catalog.campaign):
             for site in ("telosplatforms.com", "https://telosplatforms.com/pricing"):
                 prompt = tool(website=site)
-                self.assertIn("Read the public marketing site immediately", prompt)
+                self.assertIn("A domain alone is setup information", prompt)
+                self.assertNotIn("Read the public marketing site immediately", prompt)
                 self.assertIn("declines browsing", prompt)
                 self.assertNotIn("permission to read", prompt)
                 self.assertNotIn("wait for consent", prompt.lower())

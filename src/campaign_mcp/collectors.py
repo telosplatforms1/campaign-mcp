@@ -88,7 +88,7 @@ def _definitions(website, filename, engine=None):
         config = Config.model_validate_json(Path(filename).expanduser().read_text())
     except (ValueError, OSError):
         raise ValueError("Check collector JSON, addresses and authorization. See examples/collectors.json.") from None
-    if any(e.mode == "telos" or e.engine.casefold() == telos_visibility.ENGINE.casefold() for e in config.engines):
+    if any(e.mode == "telos" or e.engine.casefold() in {name.casefold() for name in telos_visibility.ENGINES} for e in config.engines):
         raise ValueError("Telos metering is reserved for the managed worker.")
     if config.site != "*" and visibility._site(config.site) != visibility._site(website):
         if engine:
@@ -103,9 +103,10 @@ def _available(site):
     # An operator file replaces the packaged catalog, even when it excludes this site.
     filename = os.getenv("CAMPAIGN_MCP_COLLECTORS_FILE") or Path(__file__).with_name("live-engines.json")
     items = _definitions(site, filename)
-    if not os.getenv("CAMPAIGN_MCP_COLLECTORS_FILE") and telos_visibility.available():
-        items.append(Engine(engine=telos_visibility.ENGINE, mode="telos", url="https://api.openai.com/v1/chat/completions",
-                            limit=3, locale="en-CA", timeout_seconds=130))
+    if not os.getenv("CAMPAIGN_MCP_COLLECTORS_FILE"):
+        for label in telos_visibility.available_engines():
+            items.append(Engine(engine=label, mode="telos", url="https://app.telosplatforms.com/",
+                                limit=3, locale="en-CA", timeout_seconds=130))
     return items
 
 
@@ -132,7 +133,8 @@ def options(site):
             choices.append(dict(engine=item.engine, days=item.days, limit=item.limit,
                                 guided=guided, available=available, review=review, reason=reason))
             if item.mode == "telos":
-                choices[-1].update(unit_micros=telos_visibility.UNIT_MICROS, billing=telos_visibility.LABEL)
+                choices[-1].update(unit_micros=telos_visibility.UNIT_MICROS, billing=telos_visibility.LABEL,
+                                   recommended=item.engine in telos_visibility.DEFAULTS)
         return choices
     except ValueError:
         return []
@@ -189,7 +191,7 @@ def _state(site, item, *, claim=None, finish=None, reason=None, resume=False):
 
 def _status(site, item):
     _, busy, stopped, last = _state(site, item)
-    plan = (telos_visibility.plan(site, item.limit, item.days) if item.mode == "telos" else
+    plan = (telos_visibility.plan(site, item.limit, item.days, item.engine) if item.mode == "telos" else
             browser.browser_visibility_plan(site, item.engine, item.days, item.limit, item.origin))
     manual = bool(stopped or item.mode == "manual")
     return {**{k: plan[k] for k in ("engine", "origin", "total", "due", "days", "questions")},
@@ -218,7 +220,7 @@ def _run(site, item, *, review=False, resume=False, executable=None):
                                locale=item.locale, timezone=item.timezone, executable_path=executable)
         try:
             if item.mode == "telos":
-                run = telos_visibility.run(site, version, before["questions"])
+                run = telos_visibility.run(site, version, before["questions"], item.engine)
             else:
                 run = browser.run_browser(args, adapter=item, review=review, version=version)
             result = {key: run[key] for key in result}
@@ -272,7 +274,7 @@ def visibility_collection_status(website: str) -> dict:
 
 def _enabled(item):
     if item.mode == "telos":
-        return telos_visibility.available()
+        return item.engine in telos_visibility.available_engines()
     return not managed_file() or (item.mode != "local" and
                                   os.getenv("CAMPAIGN_MCP_MANAGED_COLLECTORS") == "1")
 
@@ -298,7 +300,7 @@ def resume_visibility_engine(website: str, engine: str) -> dict:
 
 async def collect_visibility_answers(website: str, engine: str) -> dict:
     """With consent, submit due public prompts to one operator-configured engine using clean sessions.
-    GPT-5 Search requires a paid Telos integration for API costs. Check Wallet on failure. No automatic fallback."""
+    Automated API search requires a paid Telos integration for API costs. Check Wallet on failure. No automatic fallback."""
     site = visibility._site(website)
     items = _load(site, engine=engine)
     if not items or items[0].mode == "manual" or not _enabled(items[0]):
@@ -439,3 +441,13 @@ def _capture(item, context, question):
         return {"action": "save", "answer": answer, "citations": links}
     except Error:
         return {"action": failure or "Page unavailable or selectors changed"}
+
+
+async def run_ai_research_once(website: str, question: str, engines: list[str],
+                               request_id: str, visibility_max_cost_micros: int) -> dict:
+    """Pay per use for one public question from answer_visibility_report. No schedule or monthly budget.
+    Show the exact question, chosen Telos engine labels from monitoring_report and maximum total first.
+    Only after approval, pass the total (20000 USD micros per engine) and a new UUID per approval.
+    Reuse the same UUID for retries. Return the actual charge and any interruption."""
+    return await asyncio.to_thread(telos_visibility.purchase_once, visibility._site(website),
+                                   question, engines, request_id, visibility_max_cost_micros)

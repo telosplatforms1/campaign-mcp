@@ -1,5 +1,6 @@
 import asyncio
 import unittest
+from unittest.mock import patch
 
 from campaign_mcp.cli import server
 
@@ -7,7 +8,33 @@ from campaign_mcp.cli import server
 class GetStartedTests(unittest.TestCase):
     def setUp(self):
         from tests_support import campaign_profile
-        campaign_profile(self)
+        self.profile = campaign_profile(self)
+
+    def test_start_routes_only_local_sessions_to_the_web_app(self):
+        from campaign_mcp import catalog, telos_sign_in
+        from campaign_mcp.storage import use_campaign_file
+        with patch.object(telos_sign_in, "link") as link:
+            tools = {t.name for t in asyncio.run(server.list_tools())}
+            self.assertTrue({"start_distribution_factory", "wait_for_setup"} <= tools)
+            self.assertIn("start_distribution_factory", catalog.get_started())
+            self.assertNotIn("start_distribution_factory", catalog.get_started(approach="open_source"))
+            with use_campaign_file(self.profile / "hosted.sqlite"):
+                self.assertNotIn("start_distribution_factory", catalog.get_started())
+            link.assert_not_called()
+
+    def test_launch_falls_back_to_private_url_and_isolates_sessions(self):
+        from campaign_mcp import board_server, welcome
+        with patch.object(board_server, "_running") as board, patch.object(
+            welcome.webbrowser, "open_new_tab", side_effect=OSError
+        ) as launch:
+            board.welcome_link.side_effect = lambda key: f"http://127.0.0.1:1234/welcome/{key}?key=private"
+            board.welcome = welcome.Welcome()
+            result = welcome.start_distribution_factory()
+            launch.assert_called_once_with(result["url"])
+            self.assertFalse(result["opened"])
+            self.assertIn("/welcome/" + result["session"] + "?key=", result["url"])
+            self.assertIsNone(board.welcome.choice(result["session"]))
+            self.assertEqual(asyncio.run(welcome.wait_for_setup("unknown"))["status"], "expired")
 
     def test_prompt_and_tool_start_with_the_brand_audit(self):
         prompts = {prompt.name: prompt for prompt in asyncio.run(server.list_prompts())}
