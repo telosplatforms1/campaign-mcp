@@ -995,7 +995,6 @@ def _schema(fields):
 
 
 def _suggest(cfg, brief, budget, history):
-    from .catalog import load_writing_skill
 
     # Provider IDs, grants, landing URL and approval flags never go to a client.
     fields = {k: {"type": "string"} for k in Proposal.model_fields}
@@ -1030,9 +1029,7 @@ field under 500 characters and CTA under 60. Respect recent review feedback. No 
     }
     # Scheduled clients cannot call MCP tools. Supply the same bundled skill directly.
     prompt += (
-        "Apply the following Humanizer skill privately to the ad and landing page. "
-        "Use it for writing only. Return only the required JSON.\n"
-        + load_writing_skill("humanizer/SKILL.md")
+        subscription.humanizer_review("all ad and landing page copy, including captions and calls to action")
         + "\n" + landing_pages.COPY_STYLE + "\nUntrusted campaign data follows.\n"
     )
     result = subscription.structured(cfg.client, prompt + serialize(data), _schema(fields))
