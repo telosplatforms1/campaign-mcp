@@ -133,6 +133,8 @@ DEMO_DIRECTION = (
 )
 
 VIDEO_DIRECTION = (
+    "Before sharing or recording any script, narration, captions or on-screen copy, call load_writing_skill "
+    "for humanizer/SKILL.md and apply it privately to the complete draft, including revisions. "
     "For video ads, including animating a static ad, first call load_writing_skill for video-ad-creative/SKILL.md. "
     "Follow it for creative options, storyboard review, production and comparison with the original ad. "
     f"{DEMO_DIRECTION}"

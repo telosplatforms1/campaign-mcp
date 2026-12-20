@@ -96,3 +96,7 @@ Distribution Factory research defaults to SQLite in the Distribution Factory pro
 worker can use configured providers for X, Reddit and news or a selected local subscription for public web leads. Opt in to hosted
 Telos research with CAMPAIGN_MCP_RESEARCH_BACKEND=telos. Only hosted research
 uses the user's Telos account credential. Ad consent is independent.
+
+## Customer-facing writing
+
+Use the full bundled src/campaign_mcp/writing_skills/humanizer/SKILL.md on new copy and revisions before presenting or saving a draft. Include tables, subject lines, ads, landing pages, scripts, captions, journalist responses, outreach and WordPress posts. Preserve source restrictions, exact quotes, approved text, code and prices. For unattended writing use subscription.humanizer_review so the model receives the full skill even without tool access. Keep delivery approvals separate.

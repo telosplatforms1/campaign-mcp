@@ -25,6 +25,7 @@ def scan(tmp_path, monkeypatch):
 
 def test_review(scan, monkeypatch):
     def generate(client, prompt, schema):
+        assert "# Humanizer" in prompt and "outreach subject" in prompt
         assert client == "codex" and FACT in prompt and "Compare monthly costs" in prompt
         return dict(recommendation="Add Cloud to the monthly comparison.", article_quote="Compare monthly costs.",
                     row=[dict(column="Pricing", value="$10 monthly", source=PROOF, quote=FACT),

@@ -198,7 +198,10 @@ def _validate(raw, article, sources):
 def _generate(client, packet, correction=""):
     docs = packet["documentation"]
     schema = _DocumentedReview if docs else _Review
-    raw = subscription.structured(client, (_FIT_PROMPT if docs else "") + _PROMPT + correction + json.dumps(packet), schema.model_json_schema())
+    raw = subscription.structured(client, (
+        subscription.humanizer_review("the outreach subject, email body and proposed comparison copy")
+        + (_FIT_PROMPT if docs else "") + _PROMPT + correction + json.dumps(packet)
+    ), schema.model_json_schema())
     evidence = {}
     if docs:
         try:

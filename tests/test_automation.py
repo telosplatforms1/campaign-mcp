@@ -71,6 +71,7 @@ def test_research_persists_without_ui(setup, monkeypatch):
         if "scores" in schema["required"]:
             return dict(scores=[dict(index=i,score=60+i,reason="Comparing options") for i in range(3)])
         if "comments" in schema["required"]:
+            assert "# Humanizer" in prompt and "expert comment" in prompt
             return dict(comments=["Compare delivery lead times."])
         return dict(answer="Peer offers shipping.", citations=[])
     monkeypatch.setattr(subscription, "structured", ai)
