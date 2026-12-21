@@ -365,6 +365,7 @@ def test_connectors_in_chrome(hosted, monkeypatch):
             browser_api.expect(guide.locator("ol")).to_contain_text("Reporting only → Continue")
             browser_api.expect(guide.locator("ol")).not_to_contain_text("select Refresh")
             page.get_by_role("button", name="Close", exact=True).click()
+            page.get_by_label("Access", exact=True).select_option("read")
             with page.expect_popup() as popup:
                 page.get_by_text("Sign in to Telos", exact=True).click()
             browser_api.expect(popup.value.locator("body")).to_contain_text("You are signed in to Telos")
@@ -561,13 +562,15 @@ def test_web_onboarding(hosted, monkeypatch):
             page.set_viewport_size({"width": 1280, "height": 800})
             page.goto(remote["url"])
             assert page.evaluate("fetch(location.pathname+'?choice=telos',{method:'POST'}).then(r=>r.status)") == 400
+            pw.expect(page.locator("#access")).to_have_value("ads")
+            page.locator("#access").select_option("read")
             with page.expect_popup() as popup:
                 page.get_by_role("button", name="Sign in with Telos").click()
             pw.expect(popup.value.locator("body")).to_contain_text("You are signed in to Telos")
             page.wait_for_url("**/connectors#telos")
             assert board.welcome.choice(remote["session"]) == "telos"
             pw.expect(page.get_by_role("table", name="Signed in to Telos")).to_be_visible()
-            pw.expect(page.locator(".connectors .cx-intro")).to_have_count(0)
+            pw.expect(page.get_by_role("button", name="Enable ad management")).to_be_visible()
             pw.expect(page.get_by_role("button", name="Allow ads")).to_have_count(0)
             assert hosted["registered"] == 1 and "campaign:ads" not in hosted["scope"]
             returning = welcome.start_distribution_factory()
@@ -602,3 +605,26 @@ def test_multi_wallet_limits_choices_and_records_separate_answers(hosted):
     report = visibility.answer_visibility_report(site)
     assert set(report["by_engine"]) == {e.casefold() for e in engines[1:]}
     assert len(hosted["queries"]) == 6
+
+
+def test_management_requires_granted_scope(hosted):
+    hosted["returned_scope"] = SCOPES.replace(" campaign:ads", "")
+    assert approve(telos_sign_in.link(False)).status_code == 403
+    assert not telos_sign_in.grant()
+
+
+def test_reporting_cannot_replace_management(hosted):
+    assert approve(telos_sign_in.link(False)).is_redirect
+    assert approve(telos_sign_in.link(True)).status_code == 409
+    assert telos_sign_in.WRITE_SCOPE in telos_sign_in.grant().scopes
+
+
+@pytest.mark.anyio
+async def test_reporting_catalog_hides_management(hosted):
+    from campaign_mcp.catalog import AD_MANAGEMENT_TOOLS
+    assert approve(telos_sign_in.link(True)).status_code == 200
+    names = {t.name for t in await cli.server.list_tools()}
+    assert names.isdisjoint(AD_MANAGEMENT_TOOLS)
+    assert "connect_ad_accounts" in names
+    with pytest.raises(telos_sign_in.TelosError, match="campaign:ads"):
+        await cli.server.call_tool("prepare_ad", {})

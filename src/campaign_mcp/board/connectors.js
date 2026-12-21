@@ -200,11 +200,13 @@ export async function connectors(page, request) {
 
   function levelSelect(allowAds) {
     return h('select', { 'aria-label': 'Access' }, h('option', { value: 'read' }, 'Reporting only'),
-      allowAds && !data.reporting_only && h('option', { value: 'ads' }, 'Reporting and ads'));
+      allowAds && !data.reporting_only && h('option', { value: 'ads', selected: hosted }, 'Reporting and ads'));
   }
 
-  function login(platform) {
+  function login(platform, previousAccess) {
     const level = levelSelect(!hosted || data.telos.can_write);
+    if (previousAccess === 'read') level.value = 'read';
+    if (previousAccess === 'read_and_write' && level.options.length > 1) level.value = 'ads';
     const apiKey = hosted && platform === 'openai';
     show('Connect ' + names[platform], [note(hosted
       ? apiKey ? 'Enter your advertiser API key on the Telos page.' : 'Approve this platform in Telos, then return here.'
@@ -322,12 +324,12 @@ export async function connectors(page, request) {
     const actions = [];
     if (hosted) {
       if (row && ['not_connected', 'reconnect', 'expiring'].includes(status)) {
-        actions.push(button(saved ? 'Reconnect' : 'Connect', () => login(p)));
+        actions.push(button(saved ? 'Reconnect' : 'Connect', () => login(p, saved ? row.access : null)));
       } else if (row?.access === 'read' && data.telos.can_write && !data.reporting_only) {
         actions.push(button('Change access', () => login(p)));
       }
     } else {
-      if (row.ready) actions.push(button(saved ? 'Reconnect' : 'Connect', () => login(p)));
+      if (row.ready) actions.push(button(saved ? 'Reconnect' : 'Connect', () => login(p, saved ? row.access : null)));
       if (row.saved.length || row.environment.length < Object.keys(data.guides.open_source[p].fields).length)
         actions.push(button(row.saved.length ? 'Manage' : 'Setup', () => setup(row)));
       if (saved && !row.external) actions.push(button('Disconnect', () => forget(p)));
@@ -337,7 +339,8 @@ export async function connectors(page, request) {
     return h('tr', {}, h('th', { scope: 'row' }, guideButton(p)),
       h('td', {}, h('span', { class: 'cx-state', 'data-state': status },
         !hosted && !checks.has(p) && status === 'connected' ? 'Sign-in saved' : states[status])),
-      h('td', { 'data-label': 'Access' }, status === 'not_connected' ? '—' : access[row?.access] || '—'),
+      h('td', { 'data-label': 'Access' }, status === 'not_connected' ? '—' : row?.access === 'read_and_write' && (data.reporting_only || (hosted && !data.telos.can_write))
+        ? 'Reporting only (account supports ads)' : access[row?.access] || '—'),
       h('td', { 'data-label': 'Sign-in' }, method),
       h('td', {}, h('div', { class: 'cx-actions' }, actions)));
   }
@@ -374,12 +377,16 @@ export async function connectors(page, request) {
     telosTab.setAttribute('aria-pressed', String(hosted));
     const title = hosted ? (signed_in ? 'Signed in to Telos' : 'Connect through Telos') : 'Ad accounts on this device';
     const level = levelSelect(true);
+    const upgrade = hosted && signed_in && !data.reporting_only && !data.telos.can_write &&
+      h('div', { class: 'cx-intro' },
+        note('This session has reporting access only. Each ad still requires approval.'),
+        button('Enable ad management', () => telosLogin(false)));
     const controls = hosted && !signed_in && h('div', { class: 'cx-actions' },
       !data.reporting_only && level,
       button('Sign in to Telos', () => telosLogin(level.value === 'read'), true));
     const headers = ['Platform', 'Status', 'Access', 'Sign-in', 'Actions'];
     const providers = hosted ? remote || [...data.local, { platform: 'microsoft' }] : data.local;
-    panel.replaceChildren(...[controls,
+    panel.replaceChildren(...[controls, upgrade,
       !hosted && signed_in && h('div', { class: 'cx-intro' },
         note('Telos is active. Sign out to use local credentials.'), button('Sign out', () => forget())),
       hosted && !signed_in

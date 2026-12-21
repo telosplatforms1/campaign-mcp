@@ -172,6 +172,50 @@ class PlatformToolTests(unittest.TestCase):
             ad_creation.create_approved_ad(ident, revision, "tiktok")
         self.assertEqual(self.session.calls, [("create_campaign", {"status": "PAUSED"})])
 
+    def test_meta_paused_only_tools_require_exact_one_time_approval(self):
+        self.connect(META)
+        for tool, fields in (
+            ("ads_create_campaign", {"campaign_name": "DF", "objective": "OUTCOME_TRAFFIC",
+                                     "buying_type": "AUCTION", "campaign_lifetime_budget": 7000}),
+            ("ads_create_ad_set", {"campaign_id": "10", "ad_set_name": "Feed", "billing_event": "IMPRESSIONS",
+                                   "optimization_goal": "LANDING_PAGE_VIEWS", "targeting": "{}"}),
+            ("ads_create_creative", {"page_id": "12", "cards": [{"image_hash": "a"}, {"image_hash": "b"}]}),
+            ("ads_creative_upload_media", {"upload_source": "LOCAL"}),
+            ("ads_create_ad", {"ad_set_id": "11", "ad_name": "Carousel", "creative": '{"creative_id":"12"}'}),
+        ):
+            with self.subTest(tool=tool):
+                self.session.calls.clear()
+                self.session.write_tool = tool
+                args = {"ad_account_id": "123", **fields}
+                draft = drafts.save_proposal("meta", {"tool": tool, "arguments": args})
+                ident, rev = draft["draft_id"], draft["revision"]
+                with self.assertRaises(drafts.DraftError):
+                    ad_creation.create_approved_ad(ident, rev, "meta")
+                drafts.approve_ad(ident, rev, ["meta"])
+                with self.assertRaises(drafts.DraftError):
+                    ad_creation.create_approved_ad(ident, "outdated", "meta")
+                self.assertEqual(self.session.calls, [])
+                ad_creation.create_approved_ad(ident, rev, "meta")
+                with self.assertRaises(drafts.DraftError):
+                    ad_creation.create_approved_ad(ident, rev, "meta")
+                self.assertEqual(self.session.calls, [(tool, args)])
+
+    def test_meta_paused_adapter_rejects_activation_and_other_providers(self):
+        for platform, tool, extra in (
+            ("meta", "ads_activate_entity", {}),
+            ("meta", "ads_create_ad", {"status": "ACTIVE"}),
+            ("meta", "ads_create_campaign", {"activate": True}),
+            ("meta", "ads_create_ad_set", {"campaign_spec": {"status": "ACTIVE"}}),
+            ("x", "ads_create_campaign", {}),
+        ):
+            proposal = {"tool": tool, "arguments": {"ad_account_id": "123", **extra}}
+            draft = drafts.save_proposal(platform, proposal)
+            ident, rev = draft["draft_id"], draft["revision"]
+            drafts.approve_ad(ident, rev, [platform])
+            with self.assertRaises(drafts.DraftError):
+                ad_creation.create_approved_ad(ident, rev, platform)
+            self.assertEqual(drafts.get_preview(ident)["approved_platforms"], [platform])
+
     def test_an_approved_change_runs_once_with_the_saved_arguments(self):
         self.connect(META)
         arguments = {"account_id": "a", "name": "Launch", "status": "PAUSED"}

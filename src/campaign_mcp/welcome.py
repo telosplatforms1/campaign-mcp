@@ -1,5 +1,6 @@
 """Local, per-launch handoff between the MCP client and the private board."""
 
+import os
 import secrets
 import threading
 import time
@@ -57,7 +58,8 @@ class Welcome:
                     return JSONResponse({"error": "Setup expired."}, 410)
                 if session.choice is None:
                     session.choice = choice
-        return JSONResponse({"signed_in": signed_in, "choice": self.choice(key)})
+        reporting = os.getenv("CAMPAIGN_MCP_REPORTING_ONLY") == "1"
+        return JSONResponse({"signed_in": signed_in, "choice": self.choice(key), "reporting_only": reporting})
 
     def route(self):
         return Route("/welcome/{session}", self.page, methods=["GET", "POST"])

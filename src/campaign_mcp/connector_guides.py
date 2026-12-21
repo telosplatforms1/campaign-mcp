@@ -169,7 +169,7 @@ _HOSTED_ADS = {
 
 def _hosted(origin):
     directory = ("Telos connectors", origin + "/platform/connectors")
-    start = ("In Distribution Factory choose Connectors → Telos. For reports keep Reporting only. "
+    start = ("In Distribution Factory choose Connectors → Telos. For reports choose Reporting only. To create ads choose Reporting and ads or Enable ad management. "
              "If signed out select Sign in to Telos, approve access and return. Accounts load automatically. Refresh the page if the list is stale.")
     finish = "Return to Connectors, confirm the platform and access level."
     guides = {}

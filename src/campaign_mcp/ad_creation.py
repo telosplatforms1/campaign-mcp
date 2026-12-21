@@ -25,12 +25,45 @@ def verified_campaign(card):
         _verified.reset(token)
 
 
+# Meta Ads MCP creates these three entities paused and accepts no status input.
+# Keep a narrow field set so future activation options cannot be forwarded.
+_META_NONDELIVERY_FIELDS = {
+    # Asset creation never activates delivery. Still require a one-time approved proposal.
+    "ads_create_creative": {
+        "ad_account_id", "page_id", "instagram_user_id", "cards", "link_url", "message",
+        "call_to_action_type", "name", "url_tags", "headline", "description", "objective",
+        "advantage_plus_creative_defaults", "advantage_plus_creative_opt_out_features",
+    },
+    "ads_creative_upload_media": {"ad_account_id", "upload_source", "media_type", "media_url", "name", "media_creation_source"},
+    "ads_creative_upload_local_image": {"ad_account_id", "media_kind", "image_name", "mime_type", "file_size", "image_sha256"},
+    "ads_finalize_local_ad_image_upload": {"ad_account_id", "completion_token"},
+    "ads_create_campaign": {
+        "ad_account_id", "campaign_name", "objective", "buying_type", "special_ad_categories",
+        "campaign_bid_strategy", "campaign_daily_budget", "campaign_lifetime_budget",
+        "campaign_start_time", "campaign_stop_time", "campaign_spend_cap",
+    },
+    "ads_create_ad_set": {
+        "ad_account_id", "campaign_id", "ad_set_name", "billing_event", "optimization_goal",
+        "targeting", "start_time", "end_time", "promoted_object", "destination_type",
+        "daily_budget", "lifetime_budget", "bid_strategy", "advantage_audience_off_reason",
+    },
+    "ads_create_ad": {
+        "ad_account_id", "ad_set_id", "ad_name", "creative", "tracking_specs", "conversion_domain",
+    },
+}
+
+
 def _delivery_guard(provider, draft_id, revision):
     if _verified.get() == (provider, draft_id, revision):
         return
     action = drafts.variant_at(drafts.get_preview(draft_id), revision, provider, approved=True)
     args = action.get("arguments", {})
     # Keep standalone, explicitly paused drafts and emergency stops available.
+    if not isinstance(action.get("tool"), str):
+        raise drafts.DraftError("Prepare an exact provider action before requesting creation.")
+    if provider == "meta" and action["tool"] in _META_NONDELIVERY_FIELDS:
+        if args.get("ad_account_id") and args.keys() <= _META_NONDELIVERY_FIELDS[action["tool"]]:
+            return
     name = action["tool"].lower()
     if name.startswith(("pause_", "stop_", "disable_")):
         return

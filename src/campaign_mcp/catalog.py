@@ -704,6 +704,7 @@ TOOLS = (
 
 
 # These work on the user's ad accounts, so they run through Telos once the user signs in there.
+AD_MANAGEMENT_TOOLS = {tool.name or tool.function.__name__ for tool in TOOLS if tool.access in {"draft", "write"}}
 AD_ACCOUNT_TOOLS = {tool.name or tool.function.__name__ for tool in TOOLS if tool.access in {"connection", "report", "draft", "write"}}
 
 

@@ -13,7 +13,7 @@ from . import monitoring, visibility
 
 from . import competitor_tracking, history_sources, sales_sources
 
-from .catalog import AD_ACCOUNT_TOOLS, AD_CREATIVE_CHECK, CONNECTION_META, CREATIVE_DIRECTION, EXISTING_CONNECTORS, KEEP_HYPOTHESES_CURRENT, LANDING_PAGE_GUIDANCE, ONBOARDING, REPLY_STYLE, ROAS_POLICY, campaign, find_wedge, get_started, register_tools
+from .catalog import AD_MANAGEMENT_TOOLS, AD_ACCOUNT_TOOLS, AD_CREATIVE_CHECK, CONNECTION_META, CREATIVE_DIRECTION, EXISTING_CONNECTORS, KEEP_HYPOTHESES_CURRENT, LANDING_PAGE_GUIDANCE, ONBOARDING, REPLY_STYLE, ROAS_POLICY, campaign, find_wedge, get_started, register_tools
 from . import ads_mcp, board_server, connector_guides, connector_store, boards, drafts, instinct, linkedin, local_research, oauth, openai_ads, reddit, research, summary, telos_sign_in
 
 
@@ -25,18 +25,23 @@ class LocalServer(FastMCP):
         # A signed-in client delegates connections to Telos, which can offer
         # platforms beyond the ones supported by local developer apps.
         hosted = {}
+        available = set()
+        if telos_sign_in.WRITE_SCOPE not in grant.scopes:
+            tools = [t for t in tools if t.name not in AD_MANAGEMENT_TOOLS]
         try:
             with anyio.fail_after(8):
                 async with telos_sign_in.mcp_session(telos_sign_in.mcp_url(), grant.access_token) as remote:
                     cursor = None
                     while True:
                         page = await remote.list_tools(cursor=cursor)
+                        available.update(t.name for t in page.tools)
                         hosted.update({t.name: t for t in page.tools if (t.meta or {}).get(CONNECTION_META)})
                         cursor = page.nextCursor
                         if not cursor:
                             break
         except (TimeoutError, ExceptionGroup):
             return tools
+        tools = [t for t in tools if t.name not in AD_MANAGEMENT_TOOLS or t.name in available]
         for tool in tools:
             if (tool.meta or {}).get(CONNECTION_META) and tool.name in hosted:
                 tool.inputSchema = hosted[tool.name].inputSchema
@@ -75,6 +80,11 @@ class LocalServer(FastMCP):
             # The gateway may default to management for a write-capable grant.
             arguments = {"read_only": True, **(arguments or {})}
         if name in AD_ACCOUNT_TOOLS and (grant := telos_sign_in.grant()):
+            if name in AD_MANAGEMENT_TOOLS and telos_sign_in.WRITE_SCOPE not in grant.scopes:
+                raise telos_sign_in.TelosError(
+                    "Ad management requires campaign:ads. Choose Enable ad management in Connectors → Telos "
+                    "or request connect_ad_accounts with read_only=false. Each ad still requires approval."
+                )
             needs_write = name == "connect_ad_accounts" and not arguments.get("read_only")
             if not needs_write or telos_sign_in.WRITE_SCOPE in grant.scopes:
                 result = await telos_sign_in.call_tool(grant, name, arguments)

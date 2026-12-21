@@ -30,6 +30,8 @@ async function check() {
   const state = await post(endpoint);
   if (state.choice) return location.replace('/connectors#' + state.choice);
   signedIn = state.signed_in;
+  document.querySelector('#access-choice').hidden = signedIn || state.reporting_only;
+  document.querySelector('#access').value = state.reporting_only ? 'read' : 'ads';
   if (signedIn) {
     telos.textContent = 'Continue with Telos';
   }
@@ -56,7 +58,7 @@ telos.onclick = async () => {
   if (tab) tab.opener = null;
   telos.disabled = true;
   try {
-    const {url} = await post('/api/connectors', { action:'telos_login', read_only:true });
+    const {url} = await post('/api/connectors', { action:'telos_login', read_only:document.querySelector('#access').value === 'read' });
     if (tab && !tab.closed) tab.location.replace(url);
     else { fallback.href = url; fallback.hidden = false; }
     status.textContent = 'Finish signing in with Telos in the new tab. Setup will continue automatically.';

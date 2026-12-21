@@ -59,6 +59,19 @@ def connections_page() -> str:
     return platform_page("ad-connections")
 
 
+_grant_lock = threading.Lock()
+
+
+def _save_session(candidate):
+    # Re-check at callback time. A slower reporting login may finish after an upgrade.
+    with _grant_lock:
+        current = grant()
+        if current and not set(current.scopes).issubset(candidate.scopes):
+            return False
+        oauth.save_grant("telos", candidate)
+        return True
+
+
 def grant() -> oauth.Grant | None:
     try:
         return oauth.load_grant("telos", "connect_ad_accounts")
@@ -130,6 +143,7 @@ class _Flow:
         else:
             requested = [scope for scope in requested if scope not in (WALLET_SCOPE, VISIBILITY_SCOPE, SEARCH_SCOPE)]
         query["scope"] = " ".join(scope for scope in requested if not self.read_only or scope != WRITE_SCOPE)
+        self.requested_scopes = set(query["scope"].split())
         self.page.flows[query["state"]] = self
         self.url.set_result(parts._replace(query=urlencode(query)).geturl())
 
@@ -232,7 +246,18 @@ class _SignInPage:
                         self._say(502, "Could not verify available AI engines. Reconnect Wallet.")
                         return
                     grant = replace(grant, visibility_engines=tuple(engines))
-                oauth.save_grant("telos-wallet" if flow.wallet else "telos", grant)
+                if flow.wallet:
+                    oauth.save_grant("telos-wallet", grant)
+                else:
+                    required = flow.requested_scopes | {"campaign:read"}
+                    if not flow.read_only:
+                        required.add(WRITE_SCOPE)
+                    if not required.issubset(scopes) or set(scopes) - flow.requested_scopes:
+                        self._say(403, "Telos permissions differ from the request. Sign-in was not saved. Retry from Connectors.")
+                        return
+                    if not _save_session(grant):
+                        self._say(409, "Your existing access was preserved. To reduce access, sign out in Connectors first.")
+                        return
                 if flow.deposit:
                     from .history_sources import payload
                     grant = wallet_grant()
