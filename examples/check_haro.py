@@ -55,6 +55,7 @@ class TestFeed(Feed):
 parser=argparse.ArgumentParser()
 parser.add_argument("--board",action="store_true",help="Test the integrated Campaigns navigation and private routes")
 parser.add_argument("--screenshots",type=Path,help="Existing directory for synthetic browser previews")
+parser.add_argument("--answers",action="store_true",help="Exercise drafting, cancellation and submission with mocks")
 args=parser.parse_args()
 
 @contextmanager
@@ -112,6 +113,42 @@ with sync_playwright() as pw:
     if w<=1080:
      p.get_by_role("button",name="Open navigation").click()
      p.locator(".df-drawer[open]").wait_for()
+   if args.answers:
+    from unittest.mock import Mock
+    f.profiles=Mock(return_value=[dict(id=8,name="Jane Smith")])
+    f.submit=Mock(return_value="sent")
+    p.goto(link)
+    if args.board:
+     p.goto("http://"+urlsplit(link).netloc+"/haro/")
+    p.click("#feed")
+    p.click("#confirm")
+    p.wait_for_selector("#list button")
+    print(w,p.inner_text("#prepare"),flush=True)
+    assert "2" in p.inner_text("#prepare")
+    draft="We check each running sandbox once per minute. We stop it after five minutes without a job, then restart it on demand."
+    with patch("campaign_mcp.subscription.structured",return_value={"answer":draft,"missing":""}) as model:
+     p.once("dialog",lambda d:d.accept())
+     p.click("#prepare")
+     expect(p.locator("#progress")).to_contain_text("2 of 2 ready")
+     assert model.call_count==2
+    p.click("#tabDrafts")
+    p.locator("#list button").first.click()
+    assert p.input_value("#draft")==draft
+    p.fill("#draft",draft+" Edited.")
+    p.click("#profiles")
+    p.select_option("#expert","8")
+    p.once("dialog",lambda d:d.dismiss())
+    p.click("#send")
+    f.submit.assert_not_called()
+    p.once("dialog",lambda d:d.accept())
+    p.click("#send")
+    expect(p.locator("#result")).to_have_text("Submitted to Connectively.")
+    f.submit.assert_called_once_with(2,8,draft+" Edited.")
+    assert not errors,errors
+    assert p.evaluate("document.documentElement.scrollWidth<=innerWidth")
+    print(w,"passed",flush=True)
+    context.close()
+    continue
    p.goto(link)
    if args.board:
     p.get_by_role("link",name="Example launch").click()

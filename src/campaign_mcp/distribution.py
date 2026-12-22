@@ -44,7 +44,9 @@ HARO = {
     "self_managed": (
         "The user reports having their own HARO account. They receive requests there and submit "
         "responses themselves. Offer the local campaign-mcp haro <website> reader to check a connected free feed or review email digests, "
-        "write answers privately and copy them for manual use. Only if explicitly asked this session, "
+        "use Draft matches with Humanizer after sharing consent, and review each answer. "
+        "Connectively Business users can submit reviewed answers in the inbox. Email stays manual. "
+        "Only if explicitly asked this session, "
         "use their authorized Gmail or "
         "Outlook connector to find recent HARO digests from helpareporter.com or helpareporter.net. "
         "Offer the client's normal connection flow if needed. No matches does not prove no subscription. "

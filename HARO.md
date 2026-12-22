@@ -22,21 +22,34 @@ No shared API keys, paid seat, AI provider or mailbox permission is needed.
 1. Open **HARO inbox**. Choose **Sign in with Connectively**.
 2. In the authorization window use your own free Connectively account. Return
    to this inbox after approval. Use **Continue sign-in** if a popup was blocked.
-3. The reader calls only [questions_listOpen](https://www.connectively.us/mcp)
+3. The reader calls [questions_listOpen](https://www.connectively.us/mcp)
    over MCP, selects HARO records and shows deadlines and AI restrictions.
    It checks topics from your local profile on your device. No website details,
-   inbox content or draft text go to Connectively. The app sends the OAuth
+   notes or drafts go to Connectively during refresh. The app sends the OAuth
    and MCP requests necessary to identify the app and retrieve the feed.
 4. Choose **Topic matches** to narrow the list. Use **Refresh questions** or
    enable 15-minute refresh while this tab remains open. A successful full
    refresh updates matching provider IDs in place and retains drafts. Removed
    questions become read-only. Email imports remain separate. If the same
    opportunity arrives through both channels, respond only once.
-5. Start writing to move the request to **Drafts**. On phones, use the back arrow
-   to return to the current folder. Drafts live only in this tab until you reload or close it.
-   Write the answer yourself. Click **Copy answer** and **Open on Connectively**
-   to review the original and respond there. No premium listing or submission
-   tool is used. Respect no-AI requests and all original source instructions.
+5. Choose **Draft matches** to prepare up to five relevant, unanswered questions,
+   ordered by topic fit and deadline. Or open one question, add experience or
+   evidence and select **Draft with Humanizer**. Confirm sharing the listed
+   questions, outlets, limits, site, matching topics and notes with your selected
+   signed-in Codex or Claude Code client. This uses your subscription. DF applies
+   its full Humanizer skill and asks for missing facts when needed. No email
+   digests go to the model. Requests without a verified deadline, question ID
+   or permission for AI stay manual.
+6. Open **Drafts** to check the answer against the original and edit it. Drafts
+   last until you reload, clear or close this tab. Use **Copy answer** or
+   **Open on Connectively** for manual handling. Follow the reporter’s rules.
+7. For [Connectively Business](https://www.connectively.us/mcp), choose **Load
+   expert profiles**, select the author and choose **Review & submit**.
+   Confirm the exact text and profile for that question. DF checks the feed
+   again and sends only that answer. Submitted answers move to **Done**.
+   If delivery is uncertain, check your submitted answers on Connectively.
+   DF blocks repeat attempts for that question during this server session.
+   Confirm prior submissions yourself after a restart or when using another channel.
 
 The optional extension uses browser OAuth with PKCE and a random loopback
 callback port. A sign-in attempt expires after ten minutes. Tokens stay in the
@@ -90,13 +103,13 @@ when a hint is missing.
 Write from personal experience. For email requests, copy the answer and the verified masked address
 into your own mail client, review, and submit there. **Mark done** only changes
 the local list. Follow the [HARO source rules](https://www.helpareporter.com/terms).
-No bulk outreach, automatic submissions, attachments or unsolicited product pitches.
+Email replies stay manual. There is no bulk submission.
 
 Questions and drafts stay in memory. Copy any answer you want to keep before
 reloading the page, clearing the session, or closing the tab. Reopen the terminal's
 private link after a refresh. The clipboard and any saved email files are under
 your control. No private requests, addresses or answers are written to the
-research database, analytics or logs. Connectively is contacted only for the optional feed. Keep the
+research database, analytics or logs. Connectively receives profile lookups and individually approved submissions. Keep the
 private link in your own browser.
 
 
@@ -107,3 +120,6 @@ installed, run `node tests/haro_topics.cjs` to check phrase boundaries. With
 Google Chrome available, run `uv run --extra browser python examples/check_haro.py`
 for desktop and mobile browser tests. They use fictional questions and a
 mock authorization and MCP transport. No provider credentials are required.
+
+Run `python examples/check_haro.py --board --answers` in the project environment
+to test matched drafting, editing, cancellation and delivery with mock accounts.

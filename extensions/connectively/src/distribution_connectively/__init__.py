@@ -1,4 +1,4 @@
-"""Connectively's free read-only MCP surface. All identity state is per reader process."""
+"""Connectively's MCP question feed and reviewed answers. All identity state is per reader process."""
 import asyncio
 import base64
 import hashlib
@@ -49,7 +49,7 @@ def _item(row):
     text = row.get("question")
     if not link or not isinstance(text, str) or not text.strip() or len(text) > 50000:
         return None
-    when = row.get("due_date")
+    when = row.get("due_date") or row.get("closeDate")
     due = None
     if isinstance(when, str):
         try:
@@ -67,11 +67,13 @@ def _item(row):
     title = text.splitlines()[0]
     return dict(id="connectively:" + hashlib.sha256(key.encode()).hexdigest(),
                 title=title[:107].rstrip()+"…" if len(title)>110 else title,
+                questionId=ident if type(ident) is int and ident > 0 else None,
                 body=text, address="", outlet=str(row.get("source") or "")[:180],
                 category=category[:400] if isinstance(category, str) else "",
                 when=str(when or "")[:140], due=due, url=link, feed="Connectively",
                 human=row.get("rejectsAi") is not False or bool(re.search(
-                    r"\b(no (?:generative )?(?:AI|ChatGPT)|human[- ]only|do not use AI)\b", text, re.I)),
+                    r"\b(no (?:generative )?(?:AI|ChatGPT)|human[- ]only|(?:do not|don't|never) use (?:AI|ChatGPT)"
+                    r"|(?:AI|ChatGPT).{0,40}(?:not allowed|prohibited|not accepted|rejected|ignored))\b", text, re.I)),
                 rules="Check the original requirements." if row.get("rejectsAi") is None else "")
 
 
@@ -100,15 +102,54 @@ def normalize(result):
     return {"items": list(items.values()), "skipped": skipped, "other": other}
 
 
-async def read_open(access_token, *, transport=None):
+async def _call(access_token, tool, arguments, *, transport=None):
     async with asyncio.timeout(45):
         async with httpx.AsyncClient(headers={"Authorization": "Bearer " + access_token},
                                      timeout=30, transport=transport, follow_redirects=False) as client:
             async with streamable_http_client(RESOURCE, http_client=client) as (rx, tx, _):
                 async with ClientSession(rx, tx) as session:
                     await session.initialize()
-                    result = await session.call_tool(TOOL, arguments={})
-                    return normalize(result)
+                    return await session.call_tool(tool, arguments=arguments)
+
+
+async def read_open(access_token, *, transport=None):
+    return normalize(await _call(access_token, TOOL, {}, transport=transport))
+
+
+def profiles(result):
+    if result.isError:
+        raise ValueError("Profile lookup failed")
+    data = result.structuredContent
+    if data is None:
+        data = json.loads(next(b.text for b in result.content if b.type == "text"))
+    for _ in range(4):
+        if isinstance(data, list):
+            break
+        data = next(data[k] for k in ("profileList", "profiles", "data", "result") if k in data)
+    choices = []
+    for row in data:
+        key = row.get("profileId")
+        if type(key) is int and key > 0 and row.get("isActive", True) and not row.get("isFlagged"):
+            name = " ".join(str(row.get(k) or "") for k in ("firstName", "lastName")).strip()
+            choices.append({"id": key, "name": f"{name or 'Expert'} (#{key})"})
+    return choices
+
+
+def accepted(result):
+    if result.isError:
+        return False
+    data = result.structuredContent
+    if data is None:
+        data = next((b.text.strip() for b in result.content if b.type == "text"), "")
+        try:
+            data = json.loads(data)
+        except ValueError:
+            pass
+    if isinstance(data, dict):
+        if "success" in data:
+            return data["success"] is True
+        data = data.get("result")
+    return isinstance(data, str) and data.strip().lower() == "success"
 
 
 class Feed:
@@ -178,7 +219,7 @@ class Feed:
         self.refresh = response.get("refresh_token") or self.refresh
         self.access = token
 
-    def fetch(self):
+    def _token(self):
         if self.status != "connected":
             raise ValueError("Connect first")
         if time.monotonic() >= self.expires:
@@ -190,8 +231,21 @@ class Feed:
             except Exception:
                 self.disconnect()
                 raise
+        return self.access
+
+    def profiles(self):
+        return profiles(asyncio.run(_call(self._token(), "profiles_list", {})))
+
+    def submit(self, question, profile, answer):
+        args = {"featuredQuestionId": question, "profileId": profile, "answer": answer}
+        result = asyncio.run(_call(self._token(), "questions_submitAnswer", args))
+        if result.isError:
+            return "declined"
+        return "sent" if accepted(result) else "unknown"
+
+    def fetch(self):
         try:
-            return asyncio.run(read_open(self.access))
+            return asyncio.run(read_open(self._token()))
         except Exception:
             # An invalid session should never silently fall through to mailbox access.
             self.disconnect()
