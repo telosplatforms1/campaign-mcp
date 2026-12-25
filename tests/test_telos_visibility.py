@@ -1,9 +1,11 @@
+import asyncio
 from datetime import datetime, timezone
 from uuid import uuid4
 
 import httpx
 import pytest
-from campaign_mcp import collectors, distribution, managed, monitoring, telos_visibility as tv, visibility
+from mcp.server.fastmcp import FastMCP
+from campaign_mcp import catalog, collectors, distribution, managed, monitoring, telos_visibility as tv, visibility
 from campaign_mcp.storage import use_campaign_file
 
 SITE = "telosplatforms.com"
@@ -21,6 +23,17 @@ def hosted(tmp_path, monkeypatch):
     with use_campaign_file(path):
         distribution.distribution_setup(SITE, "Telos", ["AI agent memory"], ["Mem0"], approach="telos")
         yield path, owner
+
+
+def test_every_paid_tool_publishes_the_telos_engine_behind_each_label():
+    server = FastMCP("test")
+    catalog.register_tools(server, hosted=True, state_enabled=True)
+    tools = asyncio.run(server.list_tools())
+    paid = {t.name for t in tools if "visibility_max_cost_micros" in t.inputSchema["properties"]}
+    assert paid == {"configure_monitoring", "run_ai_research_once"}
+    assert {t.name: t.meta["campaignEngines"] for t in tools if "campaignEngines" in (t.meta or {})} == {
+        name: tv.ENGINES for name in paid}
+    assert all(t.meta["campaignManaged"] for t in tools if t.name in paid)
 
 
 def test_explicit_charge_and_scheduler(hosted, monkeypatch):

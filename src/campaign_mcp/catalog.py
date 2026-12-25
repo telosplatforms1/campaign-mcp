@@ -18,11 +18,13 @@ from . import welcome, autopilot, monitoring, buyer_intent, connector_guides, vi
 from . import backlinks, distribution, sales_sources, onboarding, discovery, discovery_history, hook_text, history_sources, experiment_planning
 from . import ad_library_history, meta_advertisers, strong_ads, website_audit
 from . import automation, article_analysis
-from . import ad_creation, ad_results, ads_mcp, board_server, boards, competitor_ads, competitor_sampling, competitor_signals, competitor_tracking, connections, conversion_tracking, designs, drafts, google, linkedin, linkedin_ads, logos, managed, media, openai_ads, reddit, research, sample_ads, summary
+from . import ad_creation, ad_results, ads_mcp, board_server, boards, competitor_ads, competitor_sampling, competitor_signals, competitor_tracking, connections, conversion_tracking, designs, drafts, google, linkedin, linkedin_ads, logos, managed, media, openai_ads, reddit, research, sample_ads, summary, telos_visibility
 
 CONNECTION_META = "campaignConnection"
 DRAFT_META = "campaignDraft"
 WRITE_META = "campaignWrite"
+# Engine label to Telos engine key, so Telos can authorize a paid check without reading the label.
+ENGINES_META = "campaignEngines"
 APPROVE_TOOL = "approve_ad_revision"
 
 ROAS_POLICY = (
@@ -536,6 +538,7 @@ class Tool:
     provider: str | None = None
     description: str | None = None
     connection_action: Literal["begin", "status", "list", "disconnect"] | None = None
+    paid_engines: bool = False
 
 
 READ_PROVIDER = ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=True)
@@ -660,7 +663,7 @@ TOOLS = (
     Tool(openai_ads.create_paused_ad, CONNECT, "openai_ads_create_paused_ad",
          description=f"{getdoc(openai_ads.create_paused_ad)}\n\n{AD_CREATIVE_CHECK} {SIGNUP_CHECK}"),
     Tool(collectors.visibility_collection_status, READ_LOCAL, access="managed"),
-    Tool(collectors.run_ai_research_once, CONNECT, access="managed"),
+    Tool(collectors.run_ai_research_once, CONNECT, access="managed", paid_engines=True),
     Tool(collectors.collect_visibility_answers, CONNECT, access="managed"),
     Tool(collectors.resume_visibility_engine, SAVE_STATE, access="managed"),
     Tool(visibility_browser.browser_visibility_plan, READ_LOCAL, access="managed"),
@@ -679,7 +682,7 @@ TOOLS = (
     Tool(automation.distribution_setup, SAVE_STATE, access="managed"),
     Tool(monitoring.run_public_report_once, CONNECT, access="managed"),
     Tool(monitoring.configure_monitoring,
-         ToolAnnotations(destructiveHint=False, idempotentHint=False, openWorldHint=True), access="managed"),
+         ToolAnnotations(destructiveHint=False, idempotentHint=False, openWorldHint=True), access="managed", paid_engines=True),
     Tool(monitoring.monitoring_report, READ_LOCAL, access="managed"),
     Tool(backlinks.backlink_search_plan, READ_LOCAL, access="managed"),
     Tool(backlinks.record_backlink_observations, SAVE_STATE, access="managed"),
@@ -737,6 +740,8 @@ def register_tools(server, *, hosted: bool = False, state_enabled: bool = False,
             meta = {WRITE_META: True}
         if tool.provider:
             meta = {**(meta or {}), "reportingProvider": tool.provider}
+        if tool.paid_engines:
+            meta = {**(meta or {}), ENGINES_META: telos_visibility.ENGINES}
         function = tool.function
         if (hosted or tool.access in {"report", "local_report"}) and not iscoroutinefunction(function):
             function = _threaded(function)
