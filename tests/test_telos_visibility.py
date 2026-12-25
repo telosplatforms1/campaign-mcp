@@ -187,6 +187,19 @@ def test_shared_cap_independent_cadence(hosted, monkeypatch, budget, expected):
     assert len(calls) == expected
 
 
+def test_new_budget_without_engines_covers_gpt5_only(hosted, monkeypatch):
+    monkeypatch.setenv("TELOS_VISIBILITY_MULTIMODEL", "1")
+    gemini = next(label for label, key in tv.ENGINES.items() if key == "gemini")
+    approval = dict(aeo_only=True, visibility_max_cost_micros=20000, aeo_frequency="weekly")
+    monitoring.configure_monitoring(SITE, True, engines=[gemini], aeo_budget_micros=1_000_000, **approval)
+    with monitoring.jobs._db() as db:
+        db.execute("UPDATE sweep_settings SET config=json_insert(config,'$.engines[#]','Browser engine') WHERE site=?", (SITE,))
+    saved = monitoring.configure_monitoring(SITE, True, aeo_budget_micros=50_000_000, **approval)
+    assert saved["engines"] == ["Browser engine", tv.ENGINE] and saved["aeo_budget_micros"] == 50_000_000
+    saved = monitoring.configure_monitoring(SITE, True, engines=[tv.ENGINE, gemini], aeo_budget_micros=2_000_000, **approval)
+    assert saved["engines"] == ["Browser engine", tv.ENGINE, gemini]
+
+
 def test_pay_per_use_without_schedule(hosted, monkeypatch):
     import asyncio
     monkeypatch.setenv("TELOS_VISIBILITY_MULTIMODEL", "1")
