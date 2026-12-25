@@ -3,6 +3,7 @@
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from typing import Literal
+from urllib.parse import urlsplit
 from uuid import uuid4
 
 from . import ads_mcp, drafts, meta_paused
@@ -28,8 +29,10 @@ def _request(ad, state):
 
     def call(name, read_only=True, **args):
         nonlocal conversation
-        args.update(ad_account_id=ad["account_id"], client_conversation_id=conversation,
-                    advertiser_job="update_existing_campaigns", scheduled_task_run=False)
+        if "dataset_id" not in args:  # Meta rejects an account on dataset reads.
+            args["ad_account_id"] = ad["account_id"]
+        args.update(client_conversation_id=conversation, advertiser_job="update_existing_campaigns",
+                    scheduled_task_run=False)
         result = meta_paused.unpack(meta._run(meta._call(name, args, read_only=read_only, grant=grant)), name)
         candidate = result.get("client_conversation_id")
         if isinstance(candidate, str) and len(candidate) == 20 and candidate.isascii() and candidate.isalnum():
@@ -100,14 +103,41 @@ def _snapshot(call, ad, state):
     return result
 
 
+def _require_tracking(call, ad):
+    """One pixel must have received visits to this landing site and a purchase in the last seven days."""
+    def site(host):
+        return str(host).lower().removeprefix("www.")
+
+    def seen(dataset, event, aggregation):
+        read = call("ads_get_dataset_stats", dataset_id=str(dataset["dataset_id"]), event_name=event,
+                    aggregation=aggregation, granularity="day")
+        return {site(item.get("value")) for day in meta_paused.rows(read, "stats")
+                for item in meta_paused.rows(day, "data") if item.get("count")}
+
+    page = site(urlsplit(ad["destination_url"]).hostname)
+    datasets = meta_paused.rows(call("ads_get_datasets", limit=100), "datasets")
+    visited = [row for row in datasets if row.get("is_active") and page in seen(row, "PageView", "host")]
+    if not visited:
+        raise drafts.DraftError(f"Verify tracking before launching. No Meta pixel on this ad account "
+                                f"received a visit to {page} in the last seven days.")
+    if not any(seen(row, "Purchase", "event") for row in visited):
+        raise drafts.DraftError(f"Verify tracking before launching. The Meta pixel on {page} "
+                                f"received no purchase in the last seven days.")
+
+
 def prepare_instagram_carousel_launch(publish_draft_id: str, publish_revision: str, provider: Literal["meta"]) -> dict:
-    """Verify the existing published carousel and prepare a separate, exact launch review in Telos."""
+    """Verify the existing published carousel and prepare a separate, exact launch review in Telos.
+
+    The ad account's Meta pixel must have received visits to the landing site and a purchase in the last
+    seven days. This shows the pixel works, not that a sale came from this ad.
+    """
     with drafts.change_hosted_draft():
         ad, state = _job(publish_draft_id, publish_revision)
         launch = state.get("launch")
         if launch:
             return drafts.get_preview(launch["draft_id"])
-        live = _snapshot(_request(ad, state), ad, state)
+        call = _request(ad, state)
+        live = _snapshot(call, ad, state)
         statuses = [row.get("status") for row in live]
         if statuses == ["ACTIVE"] * 3:
             ad_row = live[-1]
@@ -115,6 +145,7 @@ def prepare_instagram_carousel_launch(publish_draft_id: str, publish_revision: s
                     "delivery": (ad_row.get("delivery") or {}).get("status")}
         if any(status not in ("ACTIVE", "PAUSED") for status in statuses):
             raise drafts.DraftError("Review the current Meta delivery settings before launching.")
+        _require_tracking(call, ad)
         extra = ad["extra_creative"]
         preview = drafts.save_proposal(provider, {
             "tool": ACTION, "headline": f"Launch {ad['headline']}", "arguments": {
@@ -132,7 +163,7 @@ def prepare_instagram_carousel_launch(publish_draft_id: str, publish_revision: s
 
 
 def launch_approved_instagram_carousel(draft_id: str, revision: str, provider: Literal["meta"]) -> dict:
-    """Advance the separately approved Meta carousel launch, verifying one change per call."""
+    """Advance the separately approved Meta carousel launch, verifying tracking and one change per call."""
     with drafts.change_hosted_draft():
         preview = drafts.get_preview(draft_id)
         variant = drafts.variant_at(preview, revision, provider)
@@ -173,6 +204,7 @@ def launch_approved_instagram_carousel(draft_id: str, revision: str, provider: L
             return {"status": "delivering" if delivering else "enabled",
                     "ad_id": args["ad_id"], "delivery": delivery, "effective_status": ad_row.get("effective_status")}
 
+        _require_tracking(call, ad)
         index = confirmed.index("PAUSED")
         launch["sending"] = index
         with drafts._database() as db:

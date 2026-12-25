@@ -28,6 +28,10 @@ The Factory reads the live page, looks for a call to action and identifies famil
 
 All seven need a trusted test of the site's signup and first payment. The Factory cannot infer individual receipts from account totals. A platform without suitable test evidence stays unverified. Standalone paused drafts do not authorize delivery.
 
+### Instagram carousel launches
+
+A carousel launch asks Meta directly, so it needs no site test. One active pixel on the ad account must have received a visit to the ad's landing site and a `Purchase` event in the last seven days. The Factory checks before it prepares the launch review and again before it turns on the campaign, ad set and ad. This confirms that the pixel records sales. It does not prove that a sale came from the ad.
+
 ## Connect the site's test flow
 
 Reuse the site's analytics, signup and payment tests. The local operator sets `CAMPAIGN_MCP_TRACKING_PROBE` to the absolute path of a trusted executable in the board, MCP server and worker environments. Restart those processes after changing it. The program runs with local privileges. Keep it outside untrusted projects, allowlist sites and accounts, and keep secrets out of chat and output. Tool callers cannot choose the program or send results.
