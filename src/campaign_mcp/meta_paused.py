@@ -110,6 +110,35 @@ def settings(ad):
     return extra, place, target
 
 
+def audience_changes(actual, target):
+    """Name the settings that differ from the approved audience, ignoring values Meta derives from it."""
+    actual = json.loads(actual) if isinstance(actual, str) else actual
+    if not isinstance(actual, dict) or not actual:
+        return ["targeting"]
+    target = {"age_max": 65, **target}
+    actual = {"age_max": 65, **{key: value for key, value in actual.items()
+              if not key.startswith("effective_") and key not in ("page_types", "dt_consolidation_state")}}
+    changes = []
+    if actual.pop("age_range", None) not in (None, [target["age_min"], target["age_max"]]):
+        changes.append("age_range")
+    if actual.pop("targeting_optimization", None) not in (None, "none", "expansion_all"):
+        changes.append("targeting_optimization")
+    geo = dict(actual.get("geo_locations") or {})
+    if ("location_types" not in target["geo_locations"]
+            and {"home", "recent"} <= set(geo.get("location_types", ())) <= {"home", "recent", "frequently_in"}):
+        # Meta's default when the advertiser does not choose.
+        del geo["location_types"]
+        actual["geo_locations"] = geo
+
+    def plain(value):
+        if isinstance(value, dict):
+            return {key: plain(item) for key, item in value.items()}
+        return sorted(map(plain, value), key=json.dumps) if isinstance(value, list) else value
+
+    return changes + sorted(key for key in actual.keys() | target.keys()
+                            if plain(actual.get(key)) != plain(target.get(key)))
+
+
 def verify_meta_draft(source, ad, ad_id=None, creative_id=None, paused=False, pending_validation=False):
     extra, place, target = settings(ad)
     ids = [place["campaign_id"], place["group_id"]] + ([ad_id] if ad_id else [])
@@ -135,12 +164,7 @@ def verify_meta_draft(source, ad, ad_id=None, creative_id=None, paused=False, pe
             or campaign.get("daily_budget") not in (None, 0)
             or campaign.get("special_ad_categories") not in (None, [])):
         raise drafts.DraftError("The Meta campaign budget, name or objective differs from the approved plan.")
-    staged_target = dict(adset.get("targeting") or {})
-    age_range = staged_target.pop("age_range", None)
-    optimization = staged_target.pop("targeting_optimization", None)
-    if (adset.get("name") != place["group_name"] or staged_target != target
-            or age_range not in (None, [target["age_min"], target.get("age_max", 65)])
-            or optimization not in (None, "expansion_all")
+    if (adset.get("name") != place["group_name"] or audience_changes(adset.get("targeting"), target)
             or adset.get("optimization_goal") != extra["optimization_goal"]
             or adset.get("destination_type") != "WEBSITE"
             or adset.get("daily_budget") not in (None, 0) or adset.get("lifetime_budget") not in (None, 0)

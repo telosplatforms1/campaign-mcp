@@ -52,7 +52,7 @@ def _money(value, currency):
 
 
 def _snapshot(call, ad, state):
-    extra, place, _ = meta_paused.settings(ad)
+    extra, place, target = meta_paused.settings(ad)
     end = meta_paused.time(extra["end"])
     if end <= datetime.now(timezone.utc):
         raise drafts.DraftError("The approved end date has passed.")
@@ -63,7 +63,7 @@ def _snapshot(call, ad, state):
     result = []
     specs = (
         ("campaign", {"object_ids": [cid]}, ["lifetime_budget", "daily_budget", "objective"], cid),
-        ("adset", {}, ["campaign_id", "start_time", "end_time", "daily_budget", "lifetime_budget", "optimization_goal"], gid),
+        ("adset", {}, ["campaign_id", "start_time", "end_time", "daily_budget", "lifetime_budget", "optimization_goal", "targeting"], gid),
         ("ad", {}, ["campaign_id", "adset_id", "creative_id"], aid),
     )
     for level, selection, details, ident in specs:
@@ -89,6 +89,8 @@ def _snapshot(call, ad, state):
             or creative.get("name") != ad["headline"] or str(creative.get("campaign_id")) != cid
             or str(creative.get("adset_id")) != gid or str(creative.get("creative_id")) != state["creative_id"]):
         raise drafts.DraftError("The live Meta campaign, ad set or creative differs from the approved carousel.")
+    if changes := meta_paused.audience_changes(adset.get("targeting"), target):
+        raise drafts.DraftError(f"The live Meta audience differs from the approved one: {', '.join(changes)}.")
     try:
         dates = [meta_paused.time(adset.get(field)) for field in ("start_time", "end_time")]
     except (TypeError, ValueError):
