@@ -2,7 +2,9 @@
 
 from contextlib import contextmanager
 from contextvars import ContextVar
+from typing import Literal
 
+from . import meta_paused
 from . import ads_mcp, credential_context, drafts, google, linkedin_ads, openai_ads, reddit, telos_sign_in
 from .storage import managed_file
 from .shared_auth import Provider as AdProvider
@@ -80,6 +82,17 @@ def require_local_account():
         raise ValueError("Use a local ad connection for campaign submissions.")
 
 
+def publish_staged_carousel_paused(draft_id: str, revision: str, provider: Literal["meta"],
+                                   campaign_id: str, ad_set_id: str, ad_id: str) -> dict:
+    """Pause and publish only the three existing Meta draft IDs in a previously approved carousel job.
+
+    This operation cannot create a campaign, ad set, creative or ad. Steps only
+    advance after read-back validation. The published result is verified separately.
+    """
+    with drafts.change_hosted_draft():
+        return meta_paused.advance(draft_id, revision, staged_ids=[campaign_id, ad_set_id, ad_id])
+
+
 def create_approved_ad(draft_id: str, revision: str, provider: AdProvider) -> dict:
     """Create the exact approved ad on the selected provider.
 
@@ -94,6 +107,11 @@ def create_approved_ad(draft_id: str, revision: str, provider: AdProvider) -> di
     For X, Meta and TikTok, run only the exact approved MCP proposal once.
     """
     with drafts.change_hosted_draft():
+        if provider == "meta":
+            draft = drafts.get_preview(draft_id)
+            variant = drafts.variant_at(draft, revision, provider)
+            if variant.get("format") == meta_paused.FORMAT:
+                return meta_paused.advance(draft_id, revision)
         if provider in ads_mcp.PLATFORMS:
             _delivery_guard(provider, draft_id, revision)
             return ads_mcp.PLATFORMS[provider].run_approved_action(draft_id, revision)

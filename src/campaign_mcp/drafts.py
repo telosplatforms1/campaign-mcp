@@ -387,8 +387,12 @@ def use_approval(draft_id: str, revision: str, platform: Platform) -> dict:
     """Spend one approval, so an uncertain write is never repeated without a new approval."""
     with _database() as connection:
         connection.execute("BEGIN IMMEDIATE")
-        draft = _read(connection, draft_id)
-        variant = variant_at(draft, revision, platform, approved=True)
-        approvals = [approved for approved in draft["approved_platforms"] if approved != platform]
-        connection.execute("UPDATE drafts SET approvals = ? WHERE id = ?", (json.dumps(approvals), draft_id))
-        return variant
+        return _use_approval(connection, draft_id, revision, platform)
+
+
+def _use_approval(connection, draft_id: str, revision: str, platform: Platform) -> dict:
+    draft = _read(connection, draft_id)
+    variant = variant_at(draft, revision, platform, approved=True)
+    approvals = [approved for approved in draft["approved_platforms"] if approved != platform]
+    connection.execute("UPDATE drafts SET approvals = ? WHERE id = ?", (json.dumps(approvals), draft_id))
+    return variant
