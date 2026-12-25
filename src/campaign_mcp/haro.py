@@ -1,4 +1,4 @@
-"""Local-only HARO reader. No sender, remote UI, storage or background worker."""
+"""Local-only HARO reader. Reviewed Connectively submissions only."""
 from importlib.metadata import entry_points
 from urllib.parse import parse_qs, urlsplit
 
@@ -15,8 +15,8 @@ from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import distribution
-from .haro_digest import LIMIT, decode, parse, word_limits
+from . import distribution, haro_answers
+from .haro_digest import LIMIT, decode, parse
 
 ROOT = Path(__file__).with_name("haro_ui")
 ASSETS = {"/topics.js": ("topics.js", "text/javascript"), "/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
@@ -115,7 +115,7 @@ def installed_feed():
 
 
 class Inbox:
-    """One in-memory provider session per local server. Drafts never reach this object."""
+    """One in-memory provider session per local server. Draft text is never persisted."""
 
     def __init__(self, config, reader=None, feed=None):
         self.config = dict(config, feed=feed.name if feed else "")
@@ -123,6 +123,7 @@ class Inbox:
         self.feed = feed
         self.lock = threading.Lock()
         self.feed_lock = threading.Lock()
+        self.answers = haro_answers.Answers()
 
     def finish(self, query):
         try:
@@ -139,20 +140,41 @@ class Inbox:
             feed, config, reader = self.feed, self.config, self.reader
             if path == "/config":
                 return (200, dict(config, feedState=feed.status if feed else "off"))
+            if path.startswith("/answers/") and feed:
+                try:
+                    data = json.loads(raw)
+                    with self.feed_lock:
+                        if feed.status != "connected":
+                            return 409, {"error": "Reconnect and refresh the feed."}
+                        if path == "/answers/profiles":
+                            choices = feed.profiles()
+                            self.answers.experts = {p["id"]: p["name"] for p in choices}
+                            return 200, {"profiles": choices}
+                        if path == "/answers/submit":
+                            return self.answers.deliver(feed, data)
+                        if path != "/answers/draft":
+                            return 404, {}
+                        item = self.answers.current(data)
+                        if not item:
+                            return 409, {"error": "This request is unavailable for drafting. Refresh the feed."}
+                    return haro_answers.prepare(item, data)
+                except Exception:
+                    return 502, {"error": "Could not verify Connectively access. Refresh and try again."}
             if path.startswith("/feed/") and feed:
                 try:
                     with self.feed_lock:
                         if path == "/feed/connect":
+                            self.answers.reset()
                             value = {"url": feed.begin(callback_url)}
                         elif path == "/feed/status":
                             value = {"state": feed.status}
                         elif path == "/feed/disconnect":
+                            self.answers.reset()
                             feed.disconnect()
                             value = {"state": "off"}
                         elif path == "/feed/refresh":
                             value = feed.fetch()
-                            for row in value["items"]:
-                                row["minimum"], row["words"] = word_limits(row["body"])
+                            self.answers.remember(value["items"])
                         else:
                             return (404, {})
                 except Exception:

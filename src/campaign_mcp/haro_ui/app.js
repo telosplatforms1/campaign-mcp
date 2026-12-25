@@ -30,7 +30,7 @@ const node = (tag, text, cls="") => {
 async function request(path, data="") {
   const res = await fetch((inBoard ? "/haro/" : "./")+path, {method:"POST", headers:inBoard ? {} : {"X-Session":token}, body:data});
   const info = await res.json();
-  if (!res.ok) throw new Error(info.error || "Could not read the digest.");
+  if (!res.ok) throw Object.assign(new Error(info.error || "Could not read the digest."),{server:true});
   return info;
 }
 function notify(text) {
@@ -152,7 +152,8 @@ function render() {
   }
   $("blank").hidden=!!selected;
   $("reader").hidden=!selected;
-  if(!selected) { $("draft").value=""; return }
+  answerControls();
+  if(!selected) { $("draft").value=""; $("facts").value=""; $("result").textContent=""; return }
   const q=selected;
   $("outlet").textContent=q.outlet||"Unknown outlet";
   // A feed may supply only one long passage. Never repeat its first line as a heading.
@@ -168,7 +169,7 @@ function render() {
     $("original").replaceChildren("Open on "+q.feed,icon("link"));
   }
   $("instruction").textContent=expired(q)?"Closed for replies.":sample?"This is a fictional request.":q.url
-    ?"Submit your answer on "+q.feed+".":"Verify the original request before replying by email.";
+    ?"Check the original request on "+q.feed+".":"Verify the original request before replying by email.";
   $("rules").textContent=q.rules;
   $("requirements").hidden=!q.rules;
   $("tags").replaceChildren();
@@ -183,14 +184,14 @@ function render() {
   $("deadline").textContent=q.withdrawn?"No longer listed":absolute
     ?(expired(q)?"Closed ":"Due ")+absolute:q.when||"Verify deadline";
   $("deadline").title=q.when||"Check the original request";
-  $("done").textContent=q.done?"Reopen":"Mark done";
+
   $("address").hidden=!!q.url||sample;
   $("address").textContent=q.address || (sample?"Example · no recipient":"Check the reply address in the original digest");
   $("copyAddress").hidden=!q.address || expired(q);
   if(q.human || expired(q)) { q.suggestion=""; if(!q.edited) q.draft=""; }
   if(!q.edited && q.suggestion) q.draft=q.suggestion;
   if($("draft").value!==q.draft) $("draft").value=q.draft;
-  $("draft").readOnly=expired(q);
+  $("draft").readOnly=expired(q)||!!q.sending||!!q.delivery;
   updateCount();
 }
 function updateCount(){
@@ -200,11 +201,14 @@ function updateCount(){
   $("count").textContent=n+(q.words!=null?" / "+(q.minimum?q.minimum+"–":"")+q.words:"")+" words";
   $("count").classList.toggle("over",!!n && over);
   $("copy").disabled=!n || over || expired(q);
+  const size=Array.from(q.draft.trim()).length;
+  if(eligible(q))$("count").textContent+=" · "+size+" chars";
+  $("send").disabled=!eligible(q)||!$("expert").value||over||size<100||size>2500||drafting;
 }
 $("draft").oninput=()=>{
   if (!selected) return;
   const old=tab;
-  selected.edited=true; selected.draft=$("draft").value;
+  selected.version++;selected.edited=true; selected.draft=$("draft").value;
   tab=state(selected);
   if(tab!==old) render(); else updateCount();
 };
@@ -221,6 +225,96 @@ async function copy(value) {
 }
 $("copy").onclick=()=>copy(selected.draft.trim());
 $("copyAddress").onclick=()=>copy(selected.address);
+let drafting=false;
+const eligible=q=>q.feed && q.questionId && q.due && !q.human && !expired(q) &&
+  !q.done && !q.delivery && !q.sending && feedState==="connected";
+const candidates=()=>[...rows.values()].filter(q=>eligible(q) && !q.edited && matches(q).length)
+  .sort((a,b)=>matches(b).length-matches(a).length || expiry(a)-expiry(b)).slice(0,5);
+const postAnswer=(action,data)=>request("answers/"+action,JSON.stringify(data));
+function answerControls(){
+  $("batch").hidden=feedState!=="connected" || sample;
+  const count=candidates().length;
+  $("prepare").textContent=drafting?"Drafting…":"Draft matches"+(count?" ("+count+")":"");
+  $("prepare").disabled=drafting || !count;
+  $("client").disabled=drafting;
+  const q=selected;
+  if(!q)return;
+  $("assist").hidden=$("delivery").hidden=!eligible(q);
+  $("facts").value=q.notes||"";
+  $("generate").disabled=drafting;
+  $("generate").textContent=(q.draft?"Redraft":"Draft")+" with Humanizer";
+  $("result").textContent=q.delivery==="sent"?"Submitted to Connectively.":q.delivery==="unknown"?
+    "Delivery unconfirmed. Check submitted answers on Connectively before trying again.":q.message||"";
+  $("done").disabled=!!q.delivery || !!q.sending;
+  $("done").textContent=q.delivery==="sent"?"Submitted":q.done?"Reopen":"Mark done";
+}
+$("facts").oninput=()=>{selected.notes=$("facts").value;selected.version++};
+async function prepare(list){
+  if(drafting || !list.length)return;
+  const client=$("client").value, version=feedVersion, site=cfg.site||"";
+  const jobs=list.map(q=>({q,revision:q.revision,edit:q.version,topics:matches(q).join(", ")}));
+  const labels=list.map(q=>q.title).join("\n\n");
+  if(!confirm("Share these questions, outlets, matching topics, site ("+(site||"none")+
+    ") and your notes with "+$("client").selectedOptions[0].text+"? This uses your plan. Humanizer will edit each draft. Nothing will be sent to reporters.\n\n"+
+    labels+(list.some(q=>q.draft)?"\n\nReplace the current draft if successful?":"")))return;
+  drafting=true;
+  let ready=0;
+  try{
+    for(const [i,{q,revision,edit,topics}] of jobs.entries()){
+      if(version!==feedVersion || site!==(cfg.site||"") || !$("app").isConnected)break;
+      if(!eligible(q)||q.version!==edit||q.revision!==revision)continue;
+      $("progress").textContent="Drafting "+(i+1)+" of "+jobs.length+"…";
+      q.message="Preparing a draft with Humanizer…";answerControls();if(selected)updateCount();
+      try{
+        const r=await postAnswer("draft",{client,share:true,id:q.id,revision,site,topics,notes:q.notes||""});
+        if(version!==feedVersion || !eligible(q)||q.version!==edit||q.revision!==revision || site!==(cfg.site||"")){
+          q.message="Question or notes changed. Draft discarded.";continue;
+        }
+        q.draft=r.answer;q.edited=true;q.version++;ready++;
+        q.message="Humanizer draft"+(site?" for "+site:"")+" · Verify claims before submitting.";
+        if(jobs.length===1 && selected===q)tab="Drafts";
+      }catch(e){q.message=e.message}
+      render();
+    }
+  }finally{
+    drafting=false;
+    $("progress").textContent=version===feedVersion?ready+" of "+jobs.length+" ready in Drafts.":"";
+    render();
+  }
+}
+$("prepare").onclick=()=>prepare(candidates());
+$("generate").onclick=()=>prepare([selected]);
+$("profiles").onclick=async()=>{
+  const version=feedVersion;
+  $("profiles").disabled=true;
+  try{
+    const {profiles}=await postAnswer("profiles",{});
+    if(version!==feedVersion)return;
+    if(!profiles.length)throw new Error("No active expert profiles available.");
+    $("expert").replaceChildren(new Option("Choose expert",""),...profiles.map(p=>new Option(p.name,p.id)));
+    $("expert").hidden=false;$("profiles").hidden=true;if(selected)updateCount();
+  }catch(e){notify(e.message)}
+  finally{$("profiles").disabled=false}
+};
+$("expert").onchange=updateCount;
+$("send").onclick=async()=>{
+  const q=selected, answer=q.draft.trim(), profile=Number($("expert").value);
+  if(!eligible(q)||!profile||$("send").disabled)return;
+  if(!confirm("Submit to "+q.outlet+" as "+$("expert").selectedOptions[0].text+" on Connectively?\n\n"+q.body+"\n\nYour answer\n\n"+answer))return;
+  if(!eligible(q))return;
+  q.sending=true;q.message="Submitting…";render();
+  try{
+    const result=await postAnswer("submit",{approved:true,id:q.id,revision:q.revision,profile,answer});
+    q.delivery=result.delivery;
+  }catch(e){
+    if(e.server)q.message=e.message;
+    else q.delivery="unknown";
+  }finally{
+    q.sending=false;
+    if(q.delivery==="sent"){q.done=true;if(selected===q)tab="Done"}
+    render();
+  }
+};
 function suggest(q){
   const topic=matches(q)[0];
   if(!topic || sample || q.human || expired(q) || q.draft || !cfg.site) return;
@@ -231,9 +325,9 @@ function suggest(q){
 function add(items){
   let count=0;
   for(const item of items) if(!rows.has(item.id)){
-    const row={...item,draft:"",done:false};
+    const row={...item,draft:"",version:0,done:item.delivery==="sent"};
     rows.set(item.id,row);count++;
-    suggest(row);
+    if(!row.feed)suggest(row);
   }
   return count;
 }
@@ -368,6 +462,8 @@ function feedControls(){
   $("explain").textContent = active ? "No open requests." : "";
 }
 function pauseFeed(){
+  $("expert").replaceChildren();$("expert").hidden=true;$("profiles").hidden=false;
+  $("progress").textContent="";
   lastFeed=null;clearInterval(feedTimer);feedTimer=null;clearTimeout(authTimer);
   $("poll").checked=false;
   $("loginLink").removeAttribute("href");
@@ -403,7 +499,12 @@ async function refreshFeed(){
     const count=add(result.items);
     for(const [id, q] of rows){
       if(!q.feed)continue;
-      if(current.has(id))Object.assign(q,current.get(id),{withdrawn:false});
+      if(current.has(id)){
+        const next=current.get(id);
+        if(q.revision!==next.revision && q.edited)q.message="Question updated. Review the original and your draft again.";
+        Object.assign(q,next,{withdrawn:false,delivery:next.delivery||q.delivery});
+        if(q.delivery==="sent")q.done=true;
+      }
       else if(!result.skipped)q.withdrawn=true;
     }
     lastFeed={size:result.items.length,count,skipped:result.skipped,

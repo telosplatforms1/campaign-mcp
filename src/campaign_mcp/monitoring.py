@@ -140,7 +140,8 @@ def configure_monitoring(website: str, enabled: StrictBool, categories: list[Sec
     Pass its exact unit_micros as visibility_max_cost_micros. Include the approved monthly USD cap in
     aeo_budget_micros (1 USD = 1000000) and aeo_frequency. For aeo_only pass the exact approved paid engine labels. Suggest only recommended choices for new sites.
     Never default to paid collection.
-    Omit engines to preserve the selection. Pass [] to schedule no automatic runs or guided queues.
+    Omit engines to preserve the selection, except with aeo_only, where that selects GPT-5 as the only paid engine.
+    Pass [] to schedule no automatic runs or guided queues.
     run_now queues a report for the worker. This never grants account access, publishes or sends anything."""
     site = visibility._site(website)
     now = jobs._now()
@@ -157,13 +158,12 @@ def configure_monitoring(website: str, enabled: StrictBool, categories: list[Sec
                 config = _config()
                 config["categories"] = []
             categories = [*config["categories"], "visibility"]
-            # Older clients approved GPT-5 only. New clients submit exact checked labels.
+            # No engines means GPT-5 only. A new budget never extends to paid engines saved earlier.
             if engines is None:
-                engines = [*config.get("engines", []), telos_visibility.ENGINE]
-            else:
-                if not engines or set(engines) - telos_visibility.ENGINES.keys():
-                    raise ValueError("Select at least one Telos API engine.")
-                engines = [e for e in config.get("engines", []) if e not in telos_visibility.ENGINES] + engines
+                engines = [telos_visibility.ENGINE]
+            if not engines or set(engines) - telos_visibility.ENGINES.keys():
+                raise ValueError("Select at least one Telos API engine.")
+            engines = [e for e in config.get("engines", []) if e not in telos_visibility.ENGINES] + engines
         for key, value in (("categories", categories), ("platforms", platforms)):
             if value is not None:
                 config[key] = list(dict.fromkeys(value))

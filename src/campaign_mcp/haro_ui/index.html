@@ -80,6 +80,11 @@
           <div class="row"><label><input id="match" type="checkbox"> Topic matches</label>
             <select id="sort" aria-label="Sort questions"><option value="soon">Deadline</option><option value="fit">Best match</option></select>
           </div>
+          <div class="actions" id="batch" hidden>
+            <select id="client" aria-label="Drafting client"><option value="codex">Codex</option><option value="claude">Claude Code</option></select>
+            <button id="prepare">Draft matches</button>
+          </div>
+          <div id="progress" role="status"></div>
         </div>
         <div id="list"></div>
       </div>
@@ -91,9 +96,23 @@
           <h2 id="title"></h2>
           <p id="body"></p>
           <div id="requirements"><p id="rules"></p></div>
+          <div id="assist" hidden>
+            <label for="facts">Your experience or evidence</label>
+            <textarea id="facts" rows="2" maxlength="4000" placeholder="Add a specific example or result you can share."></textarea>
+            <button id="generate">Draft with Humanizer</button>
+          </div>
+          <p class="fine" id="result" role="status"></p>
           <div class="editor">
             <textarea id="draft" rows="6" aria-label="Your answer" aria-describedby="draftNote" autocomplete="off" placeholder="Write your answer in your own words…"></textarea>
             <div class="row"><span id="count"></span><button id="copy" class="primary"><svg aria-hidden="true"><use href="#i-copy"/></svg>Copy answer</button></div>
+          </div>
+          <div id="delivery" hidden>
+            <div class="actions">
+              <button id="profiles">Load expert profiles</button>
+              <select id="expert" aria-label="Expert profile" hidden></select>
+              <button id="send" class="primary">Review &amp; submit</button>
+            </div>
+            <p class="fine">Connectively Business · 100–2,500 characters · Check the facts and source requirements before sending.</p>
           </div>
           <p class="fine" id="draftNote">Reloading or closing this tab clears your drafts.</p>
           <div class="contact"><a id="original" rel="noopener noreferrer" target="_blank" hidden></a>
@@ -122,7 +141,7 @@
   <div id="syncPane" hidden><p id="permission"></p>
     <p>Checks up to 30 HARO emails from the last seven days. Verify the sender before replying.</p>
     <label><input id="auto" type="checkbox"> Check every 15 minutes while this tab is open</label></div>
-  <div id="feedPane" hidden><p id="authText"></p><p>You review and submit answers on the original site.</p></div>
+  <div id="feedPane" hidden><p id="authText"></p><p>Free accounts can copy drafts. Business accounts can submit individual answers here after review.</p></div>
   <p id="notice" role="alert"></p>
   <button id="confirm" class="primary">Import questions</button>
 </dialog>

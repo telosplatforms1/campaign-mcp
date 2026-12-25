@@ -176,3 +176,11 @@ input[type=file] {display:block;width:100%;font-size:13px;margin-top:9px}
   :host #tabs svg { display:none }
   :host #tabs button { padding:6px; gap:4px }
 }
+
+.actions {display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:10px 0}
+.actions select {max-width:100%;flex:1}
+#assist {margin-top:18px;font-size:14px}
+#facts {display:block;width:100%;resize:vertical;margin:8px 0}
+#progress,#result {line-height:1.5;overflow-wrap:anywhere}
+#progress:empty,#result:empty {display:none}
+#delivery {margin:12px 0 18px}

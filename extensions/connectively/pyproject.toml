@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "distribution-connectively"
 version = "0.1.0"
-description = "Read-only Connectively MCP source for the Distribution Factory inbox"
+description = "Connectively MCP feed and reviewed answers for the Distribution Factory inbox"
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.11"
