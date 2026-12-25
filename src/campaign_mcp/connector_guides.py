@@ -22,6 +22,8 @@ INSTRUCTIONS = (
     "Ad Connections management page. Respect setup_required as unavailable. Verify only after the user finishes."
 )
 NAMES = {
+    "ad_export": "PostHog ad clicks", "wordpress": "WordPress publishing",
+    "search_console": "Google Search Console",
     "reddit": "Reddit Ads", "linkedin": "LinkedIn Ads", "google": "Google Ads", "x": "X Ads",
     "meta": "Meta Ads", "openai": "ChatGPT Ads", "tiktok": "TikTok Ads", "microsoft": "Microsoft Advertising",
     "github": "GitHub", "posthog": "PostHog", "research": "Research signals", "xai": "xAI",
@@ -29,6 +31,10 @@ NAMES = {
     "email": "Email digests",
 }
 FIELD_LABELS = {
+    "DF_WP_SITE": "Website domain", "DF_WP_USER": "WordPress username",
+    "DF_WP_APP_PASSWORD": "Application password (without spaces)",
+    "DF_POSTHOG_SITE": "Website domain", "DF_AD_ACCOUNTS": "Ad accounts (JSON)",
+    "DF_POSTHOG_REGION": "Project region (us or eu)", "DF_POSTHOG_PROJECT_KEY": "Project ingestion key",
     "META_ADS_CLIENT_ID": "App ID", "GOOGLE_ADS_CLIENT_ID": "Desktop client ID",
     "GOOGLE_ADS_CLIENT_SECRET": "Client secret", "REDDIT_ADS_CLIENT_SECRET": "Client secret",
     "OPENAI_ADS_API_KEY": "Advertiser API key", "XAI_API_KEY": "API key", "PERPLEXITY_API_KEY": "API key",
@@ -54,6 +60,18 @@ def _entry(links, steps, access, fix, cost=AD_COST, callback=None):
 
 def _local():
     return {
+        "wordpress": _entry([("Application passwords", "https://wordpress.org/documentation/article/users-your-profile-screen/")],
+            ["Create an application password in your WordPress user profile.",
+             "Enter the exact domain without https://, username and application password.",
+             "Review each queued article before approving its category and publication time."],
+            "Use a dedicated author account on this domain.", "Verify the site and application password.",
+            "Only approved posts are eligible for the publication queue."),
+        "ad_export": _entry([POSTHOG],
+            ["Choose the project and enter the exact website domain, project region and ingestion key.",
+             'Use one account per provider, for example [{"platform":"google","account_id":"123","timezone":"UTC"}].',
+             "Preview with sync_ad_clicks before approving recurring exports."],
+            "Read-only ad access through Telos and a PostHog project ingestion key.",
+            "Check the account IDs, time zones, project and region.", "PostHog usage limits apply."),
         "reddit": _entry(
             [("Reddit Developer Portal", "https://ads.reddit.com/business/developer-applications"),
              ("Reddit setup help", "https://ads-api.reddit.com/docs/v3/guides/quick-start/create-dev-app")],
@@ -213,6 +231,17 @@ def _hosted(origin):
 
 def _common():
     return {
+        "search_console": _entry([
+            ("Enable Search Console API", "https://console.cloud.google.com/apis/library/searchconsole.googleapis.com"),
+            ("Desktop OAuth clients", "https://console.cloud.google.com/auth/clients"),
+            ("Verified properties", "https://search.google.com/search-console")], [
+            "Use local Distribution Factory. Enable Search Console API in your Google Cloud project.",
+            "Use your local Google Desktop client or save its downloaded JSON privately as search-console-client.json in the campaign-mcp config directory.",
+            "Run search_console_connect with authorize=true and the verified property. Approve in your browser. Only enable allow_sitemaps for sitemap submission.",
+            "Verify with search_console_connect without authorization. The callback is http://127.0.0.1 on a temporary port at /callback."],
+            "webmasters.readonly for reports or webmasters for sitemap submission. Google Ads consent is separate.",
+            "Check property access, API enablement and the device credential store. Reconnect after revocation.",
+            "Subject to Google Search Console quotas."),
         "ai_search": _entry([("Telos billing", "https://app.telosplatforms.com/platform/billing"),
                               ("OpenAI pricing", "https://developers.openai.com/api/docs/pricing/")], [
             "Open Wallet, sign in to Telos to see your existing credit balance.",
@@ -263,7 +292,7 @@ def catalog(approach: Approach) -> dict:
     guides.update(_common())
     for key, guide in guides.items():
         fields = connector_store.FIELDS.get(key, ()) if approach == "open_source" else ()
-        if approach == "open_source" and fields and key != "tiktok":
+        if approach == "open_source" and fields and key not in {"tiktok", "search_console"}:
             guide["steps"].insert(0, f"In Connectors → Open source find {NAMES[key]} and select Setup, or Manage for saved credentials.")
         guide.update(provider=key, name=NAMES[key], approach=approach,
                      fields={k: FIELD_LABELS.get(k, "Client ID") for k in fields})

@@ -21,6 +21,8 @@ from . import ad_library_history, meta_advertisers, strong_ads, website_audit
 from . import automation, article_analysis, meta_launch
 from . import ad_creation, ad_results, ads_mcp, board_server, boards, competitor_ads, competitor_sampling, competitor_signals, competitor_tracking, connections, conversion_tracking, designs, drafts, google, linkedin, linkedin_ads, logos, managed, media, openai_ads, reddit, research, sample_ads, summary, telos_visibility
 
+from . import routine_ads, routines, routine_content, routine_clicks, routine_search, search_console
+
 CONNECTION_META = "campaignConnection"
 DRAFT_META = "campaignDraft"
 WRITE_META = "campaignWrite"
@@ -551,8 +553,42 @@ START_CAMPAIGN = ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWor
 CONNECT = ToolAnnotations(destructiveHint=False, openWorldHint=True)
 DISCONNECT = ToolAnnotations(destructiveHint=True, idempotentHint=True, openWorldHint=False)
 
+ROUTINE_TOOLS = (
+    Tool(routines.distribution_automations, READ_LOCAL),
+    Tool(routines.configure_distribution_automations, SAVE_STATE),
+    Tool(routines.pause_distribution_automations, SAVE_STATE),
+    Tool(routines.automation_history, READ_LOCAL),
+    Tool(routines.automation_digest, READ_LOCAL),
+    Tool(routines.run_distribution_automation, ToolAnnotations(destructiveHint=True, openWorldHint=True)),
+    Tool(routines.run_due_automations, ToolAnnotations(destructiveHint=True, openWorldHint=True)),
+    Tool(routines.journalist_requests, READ_PROVIDER),
+    Tool(routine_ads.ad_performance_last_day, READ_PROVIDER),
+    Tool(routine_clicks.sync_ad_clicks, ToolAnnotations(destructiveHint=True, openWorldHint=True)),
+    Tool(routine_content.content_briefs, READ_LOCAL),
+    Tool(routine_content.draft_seo_articles, CONNECT),
+    Tool(routine_content.save_article_draft, SAVE_STATE),
+    Tool(routine_content.article_queue, READ_LOCAL),
+    Tool(routine_content.schedule_article_publication, ToolAnnotations(destructiveHint=True, openWorldHint=True)),
+    Tool(routine_content.cancel_article_publication, SAVE_STATE),
+    Tool(routine_content.publish_due_articles, ToolAnnotations(destructiveHint=True, openWorldHint=True)),
+    Tool(routine_search.search_console_last_day, READ_PROVIDER),
+    Tool(routine_search.search_performance_review, READ_PROVIDER),
+    Tool(routine_search.review_article_sitemap, CONNECT),
+    Tool(routine_search.check_article_indexing, CONNECT),
+    Tool(routine_search.article_index_request, SAVE_STATE),
+    Tool(routine_search.audit_published_articles, CONNECT),
+)
+
 TOOLS = (
+    *ROUTINE_TOOLS,
     Tool(get_started, SAVE_STATE, access="managed"),
+    Tool(search_console.search_console_connect, CONNECT, access="local_report"),
+    Tool(search_console.search_console_performance, READ_PROVIDER, access="local_report"),
+    Tool(search_console.search_console_keywords, READ_PROVIDER, access="local_report"),
+    Tool(search_console.search_console_opportunities, READ_PROVIDER, access="local_report"),
+    Tool(search_console.search_console_inspect_url, READ_PROVIDER, access="local_report"),
+    Tool(search_console.search_console_sitemap_status, READ_PROVIDER, access="local_report"),
+    Tool(search_console.search_console_submit_sitemap, CONNECT, access="local_report"),
     Tool(welcome.start_distribution_factory, SAVE_STATE),
     Tool(welcome.wait_for_setup, READ_LOCAL),
     Tool(website_audit.audit_website, SAVE_RESEARCH, access="managed"),
@@ -748,6 +784,6 @@ def register_tools(server, *, hosted: bool = False, state_enabled: bool = False,
         if tool.paid_engines:
             meta = {**(meta or {}), ENGINES_META: telos_visibility.ENGINES}
         function = tool.function
-        if (hosted or tool.access in {"report", "local_report"}) and not iscoroutinefunction(function):
+        if (hosted or tool in ROUTINE_TOOLS or tool.access in {"report", "local_report"}) and not iscoroutinefunction(function):
             function = _threaded(function)
         server.add_tool(function, name=tool.name, annotations=tool.annotations, description=tool.description, meta=meta)

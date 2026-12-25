@@ -151,7 +151,7 @@ def test_public_publisher_sample_and_blocked_read(monkeypatch):
 
 def test_feed_and_platform_consent(monkeypatch):
     feed = SimpleNamespace(name="local", status="connected", fetch=lambda: {"items": [
-        dict(title="Agent memory", body="Private discussion", due=(START+timedelta(hours=2)).isoformat())]})
+        dict(id="example-request", title="Agent memory", body="Private discussion", due=(START+timedelta(hours=2)).isoformat())]})
     inbox = haro.Inbox({}, feed=feed)
     monkeypatch.setitem(board_inbox._inboxes, str(jobs._path()), inbox)
     monkeypatch.setattr(telos_sign_in, "grant", lambda: None)

@@ -10,6 +10,9 @@ from . import credential_context, oauth, storage
 # Only these values can be entered from the board. Never accept an arbitrary
 # environment variable, endpoint, credential path or keyring service from a client.
 FIELDS = {
+    "ad_export": ("DF_POSTHOG_SITE", "DF_AD_ACCOUNTS", "DF_POSTHOG_REGION", "DF_POSTHOG_PROJECT_KEY"),
+    "wordpress": ("DF_WP_SITE", "DF_WP_USER", "DF_WP_APP_PASSWORD"),
+    "search_console": ("client_id",),
     "reddit": ("REDDIT_ADS_CLIENT_ID", "REDDIT_ADS_CLIENT_SECRET"),
     "linkedin": ("LINKEDIN_CLIENT_ID",),
     "x": ("X_ADS_CLIENT_ID",),
@@ -85,6 +88,14 @@ def read(provider):
     if not all(isinstance(v, str) for v in values.values()):
         raise Unavailable()
     return values
+
+
+def bundle(provider):
+    """Never mix a device secret with a destination configured in another environment."""
+    fields = FIELDS[provider]
+    if any(os.getenv(k) for k in fields):
+        return {k: os.getenv(k, "").strip() for k in fields}
+    return read(provider)
 
 
 def get(name):

@@ -30,7 +30,7 @@ async def test_agent_and_board_serve_the_same_guides(tmp_path, monkeypatch):
     tools = {tool.name: tool for tool in await cli.server.list_tools()}
     assert tools["connector_setup_guide"].annotations.readOnlyHint
     assert set(guides["open_source"]) == set(connector_guides.NAMES) - {"microsoft"}
-    assert set(guides["telos"]) == set(connector_guides.NAMES) - {"xai", "perplexity"}
+    assert set(guides["telos"]) == set(connector_guides.NAMES) - {"xai", "perplexity", "wordpress", "ad_export"}
     assert set(shared_auth.PROVIDERS) <= set(guides["telos"])
     assert set(connector_store.FIELDS) <= set(guides["open_source"])
     for mode, entries in guides.items():

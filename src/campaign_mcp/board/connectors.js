@@ -256,7 +256,8 @@ export async function connectors(page, request) {
     const inputs = new Map();
     const controls = Object.entries(data.guides.open_source[p].fields).map(([key, label]) => {
       if (row.environment.includes(key)) return note(label + ' is managed by your environment.');
-      const input = h('input', { type: key.endsWith('_ID') ? 'text' : 'password', required: true,
+      const visible = key.endsWith('_ID') || ['DF_WP_SITE', 'DF_WP_USER', 'DF_POSTHOG_SITE', 'DF_AD_ACCOUNTS', 'DF_POSTHOG_REGION'].includes(key);
+      const input = h('input', { type: visible ? 'text' : 'password', required: true,
         autocomplete: key.endsWith('_ID') ? 'off' : 'new-password', spellcheck: false, autocapitalize: 'none',
         maxlength: 1024, placeholder: saved ? 'Enter a replacement' : '' });
       inputs.set(key, input);
@@ -272,7 +273,11 @@ export async function connectors(page, request) {
       if (save.disabled || !inputs.size) return;
       const values = {};
       for (const [key, input] of inputs) {
-        const value = input.value.trim();
+        let value = input.value.trim();
+        if (key === 'DF_AD_ACCOUNTS') {
+          try { value = JSON.stringify(JSON.parse(value)); }
+          catch { error.textContent = 'Enter the account list as JSON.'; return; }
+        }
         if (!value || /[^!-~]/.test(value)) {
           error.textContent = 'Enter each credential without spaces or line breaks.';
           input.focus();
@@ -352,21 +357,22 @@ export async function connectors(page, request) {
     const open = (href, text) => h('a', { href }, text);
     const keyRow = platform => {
       const row = { ...research.keys[platform], platform };
-      const state = row.environment.length ? 'Managed by environment' : row.saved.length ? 'Key saved' : '';
-      return details(platform, (!row.environment.length || row.saved.length) &&
+      const managed = (['wordpress', 'ad_export'].includes(platform) && row.environment.length > 0) || row.environment.length === Object.keys(data.guides.open_source[platform].fields).length;
+      const state = managed ? 'Managed by environment' : row.saved.length ? 'Key saved' : '';
+      return details(platform, (!managed || row.saved.length) &&
         button(row.saved.length ? 'Manage' : 'Setup', () => setup(row)), undefined, state);
     };
-    const setup = (key) => telos.origin && external(data.guides.telos[key].links[0].url, 'Open in Telos');
+    const hostedSetup = (key) => telos.origin && external(data.guides.telos[key].links[0].url, 'Open in Telos');
     return h('section', { class: 'cx-sources', 'aria-label': 'Other connectors' },
       hosted && telos.signed_in && telos.can_write && !data.reporting_only && telos.manage_url &&
         external(telos.manage_url, 'Manage in Telos'),
       hosted && telos.origin && external(telos.origin + '/platform/connectors', 'All Telos connectors'),
-      hosted ? details('github', setup('github'))
+      hosted ? details('github', hostedSetup('github'))
         : details('github', button('Setup', () => guideDialog('github')), 'Project files'),
-      hosted ? details('posthog', setup('posthog'))
+      hosted ? details('posthog', hostedSetup('posthog'))
         : details('posthog', button('Setup', () => guideDialog('posthog')), 'Analytics & revenue'),
       details('research', open('/signals', 'View signals')),
-      !hosted && [keyRow('xai'), keyRow('perplexity')],
+      !hosted && [keyRow('xai'), keyRow('perplexity'), research.keys.ad_export && keyRow('ad_export'), research.keys.wordpress && keyRow('wordpress')],
       details('ai_search', open('/wallet', 'Wallet')),
       details('haro', open('/haro/', 'HARO inbox')));
   }

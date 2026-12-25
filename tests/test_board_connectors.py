@@ -236,3 +236,26 @@ async def test_google_desktop_refresh(client, device, monkeypatch):
     assert google._headers() == {"Authorization": "Bearer new-token"}
     assert exchange.call_args.args[1]["refresh_token"] == "refresh"
     assert "sensitive" not in (await client.get(API)).text
+
+
+async def test_automation_bundles_are_private(client, device, monkeypatch):
+    from campaign_mcp import publishing, routine_clicks
+
+    values = {
+        "wordpress": {"DF_WP_SITE": "example.org", "DF_WP_USER": "author", "DF_WP_APP_PASSWORD": "fixturepass"},
+        "ad_export": {"DF_POSTHOG_SITE": "example.org", "DF_POSTHOG_REGION": "eu",
+                      "DF_POSTHOG_PROJECT_KEY": "phc_fixture", "DF_AD_ACCOUNTS": '[{"platform":"google","account_id":"123"}]'},
+    }
+    await client.get("/?key=private")
+    for platform, data in values.items():
+        for key in data:
+            monkeypatch.delenv(key, raising=False)
+        response = await client.post(EDIT, json={"action": "save", "platform": platform, "values": data})
+        assert response.is_success
+        snapshot = (await client.get(API)).text
+        assert "phc_fixture" not in snapshot and "fixturepass" not in snapshot
+    assert publishing.credentials("example.org") == ("author", "fixturepass")
+    assert routine_clicks.binding("example.org")
+    monkeypatch.setenv("DF_WP_SITE", "other.org")
+    with pytest.raises(ValueError):
+        publishing.credentials("other.org")

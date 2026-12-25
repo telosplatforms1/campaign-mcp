@@ -104,6 +104,9 @@ server = LocalServer(
         f"{visibility.CONTENT} For AEO/GEO call distribution_setup and answer_visibility_report. "
         "For backlinks and HARO use distribution_setup. The user receives and submits through their own "
         "HARO account. Never route HARO through ad sign-in. "
+        "For custom recurring tasks use distribution_automations after website setup. Preview selected tasks with "
+        "configure_distribution_automations, avoid duplicate schedules and confirm only with explicit consent. "
+        "Review outcomes with automation_history. Never ask for credentials in chat. "
         "For Start Distribution Factory Autopilot, call start_autopilot first. Share its private board link. "
         "Do not enable scheduling or spending yourself. For regular Autopilot reviews use autopilot_status. "
         "For 'Start Distribution Factory' or explicit onboarding, always call start_distribution_factory first, "
@@ -294,6 +297,8 @@ def main() -> None:
         competitor_tracking.start()
         if args.command != "research-worker":
             monitoring.start()
+            from . import routines
+            routines.start()
     if args.command == "competitor-due":
         print(json.dumps(anyio.run(competitor_tracking.due)))
         return

@@ -68,4 +68,4 @@ Run `uv run campaign-mcp board` to review your work in a browser. You approve pu
 | Build a page in my site's style for this ad. Test the signup button on mobile and desktop. | [Landing pages](docs/campaigns.md#build-a-landing-page-from-a-reference-site) |
 | Which campaigns led to sales? | [Ad performance](docs/reporting.md) |
 
-[All guides](docs/README.md) · [Setup](docs/getting-started.md) · [Connect ad accounts](docs/ad-accounts.md) · [Monitoring and costs](docs/monitoring.md#monitor-a-website) · [MIT license](LICENSE) · [Lato license](src/campaign_mcp/board/fonts/OFL.txt)
+[All guides](docs/README.md) · [Schedule automations](docs/automations.md) · [Setup](docs/getting-started.md) · [Connect ad accounts](docs/ad-accounts.md) · [Monitoring and costs](docs/monitoring.md#monitor-a-website) · [MIT license](LICENSE) · [Lato license](src/campaign_mcp/board/fonts/OFL.txt)
