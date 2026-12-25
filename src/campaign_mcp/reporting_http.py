@@ -99,7 +99,7 @@ class ReportingCredentials:
                 provider: Grant(access_token=grant["access_token"], expires_at=grant["expires_at"],
                                 scopes=tuple(grant["scopes"]), allow_write=grant.get("allow_write") is True)
                 for provider, grant in payload.items()
-                if provider in shared_auth.PROVIDERS and grant["expires_at"] > time()
+                if provider in (*shared_auth.PROVIDERS, "microsoft") and grant["expires_at"] > time()
             }
         except (AttributeError, ValueError, KeyError, TypeError):
             await Response(status_code=400)(scope, receive, send)

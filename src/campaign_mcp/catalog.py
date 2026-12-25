@@ -12,12 +12,13 @@ from mcp.server.fastmcp import Image
 from mcp.types import ToolAnnotations
 
 from .storage import managed_file
+from .microsoft_reporting import microsoft_ads_report
 from .landing_pages import LANDING_PAGE_GUIDANCE, COPY_STYLE
 from . import welcome, autopilot, monitoring, buyer_intent, connector_guides, visibility, visibility_browser, collectors, editorial
 
 from . import backlinks, distribution, sales_sources, onboarding, discovery, discovery_history, hook_text, history_sources, experiment_planning
 from . import ad_library_history, meta_advertisers, strong_ads, website_audit
-from . import automation, article_analysis
+from . import automation, article_analysis, meta_launch
 from . import ad_creation, ad_results, ads_mcp, board_server, boards, competitor_ads, competitor_sampling, competitor_signals, competitor_tracking, connections, conversion_tracking, designs, drafts, google, linkedin, linkedin_ads, logos, managed, media, openai_ads, reddit, research, sample_ads, summary
 
 CONNECTION_META = "campaignConnection"
@@ -589,6 +590,7 @@ TOOLS = (
     Tool(openai_ads.connection_status, READ_PROVIDER, "openai_ads_auth_status", "report", "openai"),
     Tool(openai_ads.list_inventory, READ_PROVIDER, "openai_ads_list_inventory", "report", "openai"),
     Tool(openai_ads.get_performance, READ_PROVIDER, "openai_ads_get_performance", "report", "openai"),
+    Tool(microsoft_ads_report, READ_PROVIDER, access="report", provider="microsoft"),
     Tool(summary.ads_summary, READ_PROVIDER, access="report"),
     Tool(conversion_tracking.check_conversion_tracking, READ_PROVIDER, access="report"),
     Tool(sample_ads.sample_ads_summary, READ_LOCAL, access="demo"),
@@ -649,6 +651,9 @@ TOOLS = (
     Tool(competitor_tracking.refresh_competitor_signals, SAVE_RESEARCH),
     Tool(boards.wait_for_board_review, READ_LOCAL),
     Tool(board_server.open_creative_board, ToolAnnotations(destructiveHint=False, idempotentHint=True, openWorldHint=False)),
+    Tool(ad_creation.publish_staged_carousel_paused, CONNECT, access="write"),
+    Tool(meta_launch.prepare_instagram_carousel_launch, CONNECT, access="write"),
+    Tool(meta_launch.launch_approved_instagram_carousel, CONNECT, access="write"),
     Tool(ad_creation.create_approved_ad, CONNECT, access="write",
          description=f"{getdoc(ad_creation.create_approved_ad)}\n\n{SIGNUP_CHECK}"),
     Tool(reddit.create_paused_copy, SAVE_RESEARCH, "reddit_ads_create_paused_copy",
