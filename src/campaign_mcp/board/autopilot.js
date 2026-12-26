@@ -108,7 +108,9 @@ function settings(data, { form, send }, load) {
   const toggle = (action, title, detail) => button(title, () => form(title, [note(detail)], () => send(action), title));
   const controls = bar(enabled && toggle('disable', 'Stop scheduling',
     'This stops research and optimization. Active ads keep running until paused or their end date.'),
-    enabled && !data.running && toggle('Run now', 'Queue one review with your current settings.'),
+    enabled && !data.running && toggle('run', 'Run now', 'Queue one review with your current settings.'),
+    unresolved && toggle('resolve_post', 'I checked WordPress',
+      'Look for “' + unresolved.title + '” in WordPress first. This clears the paused submission without sending it again.'),
     enabled && execution.preference === 'auto' && execution.mode === 'local' &&
       copy('Call marketing_check_in for ' + site + ' with your available heartbeat and recurring task capabilities. Follow its registration instructions.', 'Copy agent setup'),
     !data.running && button(enabled ? 'Settings' : 'Resume setup', setup, true));

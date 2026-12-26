@@ -105,15 +105,36 @@ def _prepare(db):
 SOURCE_REQUEST = " Please include source URLs."
 
 
-def _signals(db, site, version):
+def _saved_signals(db, site, version):
     return {question: json.loads(data) for question, data in db.execute(
         "SELECT question, evidence FROM aeo_buyer_signals WHERE site=? AND version=? ORDER BY rowid", (site, version))}
+
+
+def _signals(db, site, version):
+    signals = _saved_signals(db, site, version)
+    if any("candidate" in row for row in signals.values()):
+        return signals
+    # Sites measured before buyer plans keep the questions they already track until a plan is saved.
+    measured = {q.removesuffix(SOURCE_REQUEST) for q, in db.execute(
+        "SELECT DISTINCT question FROM answer_samples WHERE site=? AND version=?", (site, version))}
+    if not measured and not signals:
+        return signals
+    profile, _ = _profile(db, site)
+    tracked = {}
+    for topic in dict.fromkeys(profile["topics"]):
+        tracked[f"What criteria matter most when comparing options for “{topic}”?"] = dict(topic=topic, intent="explanation")
+        tracked[f"I am researching “{topic}”. Which providers would you recommend and why?"] = dict(topic=topic, intent="selection")
+    for competitor in dict.fromkeys(profile["competitors"]):
+        tracked[f"What are the alternatives to {competitor}?"] = dict(topic=competitor, intent="comparison")
+    if not tracked.keys() & (measured | signals.keys()):
+        return signals
+    return {**signals, **{q: dict(signals.get(q, {}), candidate=c) for q, c in tracked.items()}}
 
 
 def save_plan(db, site, version, profile, plan):
     # Keep a stable panel per profile. Never replace a concurrent generation or
     # delete scores/metrics attached to historical questions.
-    prior = _signals(db, site, version)
+    prior = _saved_signals(db, site, version)
     candidates = buyer_queries.ranked(plan, site, profile)
     existing = {q: row["candidate"] for q, row in prior.items() if "candidate" in row}
     if existing:
@@ -160,7 +181,7 @@ def save_aeo_buyer_signals(website: str, signals: list[buyer_intent.AeoSignal]) 
         db.execute("BEGIN IMMEDIATE")
         profile, version = _profile(db, site)
         _prepare(db)
-        previous = _signals(db, site, version)
+        saved, previous = _saved_signals(db, site, version), _signals(db, site, version)
         valid = {p["question"] for p in prompts(profile, previous)}
         for signal in signals:
             if signal.question not in valid:
@@ -172,9 +193,13 @@ def save_aeo_buyer_signals(website: str, signals: list[buyer_intent.AeoSignal]) 
             elif "source" in signal.model_fields_set and "assessment" not in signal.model_fields_set and "assessment" in prior:
                 data["assessment"] = prior["assessment"]
             key = (site, version, signal.question)
-            data["candidate"] = prior["candidate"]
+            data.pop("candidate", None)
+            if "candidate" in saved.get(signal.question, {}):
+                data["candidate"] = prior["candidate"]
             db.execute("UPDATE aeo_buyer_signals SET evidence=? WHERE site=? AND version=? AND question=?",
                        (json.dumps(data), *key))
+            if signal.question not in saved:
+                db.execute("INSERT OR REPLACE INTO aeo_buyer_signals VALUES (?,?,?,?)", (*key, json.dumps(data)))
         current = _signals(db, site, version)
         if len({s["currency"] for s in current.values() if "currency" in s}) > 1:
             raise ValueError("Use the same currency for every CPC in this profile.")

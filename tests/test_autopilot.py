@@ -1421,6 +1421,20 @@ def test_execution_board(monkeypatch):
             page.locator("dialog.automation-dialog").wait_for(state="hidden")
             assert status()["execution_status"]["mode"] == "manual"
             assert status()["authority"]["launch"] and status()["settings"]["reallocate"]
+            page.get_by_role("button", name="Automation settings", exact=True).click()
+            page.get_by_role("button", name="Run now", exact=True).click()
+            page.locator("dialog").get_by_role("button", name="Run now", exact=True).click()
+            page.locator("dialog.automation-dialog").wait_for(state="hidden")
+            with ap._store() as db:
+                state = ap._load(db, SITE)
+                assert state["run_once"]
+                state["posts"] = [dict(day="2026-12-26", title="A guide", hash="h", category=1, status="uncertain")]
+                ap._save(db, state)
+            page.get_by_role("button", name="Automation settings", exact=True).click()
+            page.get_by_role("button", name="I checked WordPress", exact=True).click()
+            page.locator("dialog").get_by_role("button", name="I checked WordPress", exact=True).click()
+            page.locator("dialog.automation-dialog").wait_for(state="hidden")
+            assert status()["posts"][0]["status"] == "checked"
             browser.close()
     finally:
         board.server.should_exit = True

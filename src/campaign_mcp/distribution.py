@@ -146,9 +146,10 @@ def distribution_setup(website: str, brand: str | None = None, topics: list[str]
             if buyer_plan is not None:
                 visibility.save_plan(db, site, version, saved, buyer_plan)
             signals = visibility._signals(db, site, version)
+            planned = any("candidate" in row for row in visibility._saved_signals(db, site, version).values())
     questions = visibility.prompts(saved, signals) if saved else []
     generation = {}
-    if saved and not questions:
+    if saved and not planned:
         themes = []
         if search_console_property:
             from . import search_console
