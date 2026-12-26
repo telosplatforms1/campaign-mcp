@@ -44,6 +44,10 @@ def _belongs(host, site):
     return host == site or host.endswith("." + site)
 
 
+def own_citations(site, citations):
+    return [url for url in citations if _belongs(_host(url), site)]
+
+
 class Observation(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     source: HttpUrl

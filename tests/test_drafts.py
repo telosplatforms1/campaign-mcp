@@ -52,6 +52,16 @@ class AdPreviewTests(unittest.TestCase):
         again = drafts.prepare_ad(self.brief, variants, first["draft_id"], first["revision"])
         self.assertEqual(again["revision"], first["revision"])
 
+    def test_draft_page_selects_by_id_even_outside_latest_fifty(self):
+        from campaign_mcp.board_research import _report
+
+        first = drafts.prepare_ad(self.brief, {"reddit": self.variant})
+        for _ in range(50):
+            drafts.prepare_ad(self.brief, {"reddit": self.variant})
+        selected = _report("ad-drafts", {"draft": first["draft_id"]})
+        self.assertEqual([d["draft_id"] for d in selected["drafts"]], [first["draft_id"]])
+        self.assertEqual(_report("ad-drafts", {"draft": "missing"})["drafts"], [])
+
     def test_approval_follows_the_exact_proposal(self):
         variants = {"reddit": self.variant, "meta": self.variant}
         original = drafts.prepare_ad(self.brief, variants)

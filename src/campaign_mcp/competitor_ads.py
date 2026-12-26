@@ -228,9 +228,10 @@ def _browser_tasks(name, site, found):
     return tasks
 
 
-async def find_competitor_ads(name: str, website: str) -> Annotated[types.CallToolResult, dict[str, Any]]:
+async def find_competitor_ads(name: str, website: str, campaign_brand: str = "") -> Annotated[types.CallToolResult, dict[str, Any]]:
     """Find current and previous ads for one competitor, from the ad platforms' ad libraries.
 
+    For paid campaign research pass the advertiser domain in campaign_brand.
     Use it when the user asks what a competitor advertises, and in the competitor
     audit. bing_ads come from Microsoft's official API and cover Europe only.
     Search saved ads with search_competitor_history when available. Check live and historical

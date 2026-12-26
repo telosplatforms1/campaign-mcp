@@ -56,7 +56,7 @@ def test_persistent_sidebar(tmp_path, monkeypatch):
             page.locator("#draft").fill("Local draft")
             visit("Website setup")
             page.go_back()
-            pw.expect(page.locator("#draft")).to_have_value("Local draft")
+            pw.expect(page.locator("#draft")).to_have_text("Local draft")
             page.locator("#draft").fill("")
             page.set_viewport_size({"width": 390, "height": 844})
             page.get_by_role("button", name="Open navigation").click()

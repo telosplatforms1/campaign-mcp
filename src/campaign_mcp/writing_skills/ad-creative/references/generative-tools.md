@@ -1,5 +1,7 @@
 # Generative AI Tools for Ad Creative
 
+**Distribution Factory video workflow** — Load `video-ad-creative/SKILL.md` through `load_writing_skill`. Generate video only through Telos. Provider names and prices below are background information. Use the live Telos catalog and obtain approval before spending.
+
 Reference for using AI image generators, video generators, and code-based video tools to produce ad visuals at scale.
 
 ---
@@ -10,8 +12,8 @@ Reference for using AI image generators, video generators, and code-based video 
 |------|---------------|----------|
 | Static ad images (banners, social) | Image generation | GPT Image, Gemini image, Flux, Ideogram |
 | Ad images with text overlays | Image generation (text-capable) | Ideogram, Gemini image, Recraft |
-| Short video ads (6-30 sec) | Video generation | Veo, Kling, Runway, Seedance |
-| Video ads with voiceover | Video gen + voice | Veo (native), or Runway + ElevenLabs |
+| Short video ads (6-30 sec) | Video generation | Telos video catalog |
+| Video ads with voiceover | Video gen + voice | Telos with supported audio or a separate approved track |
 | Voiceover tracks for ads | Voice generation | ElevenLabs, OpenAI TTS, Cartesia |
 | Multi-language ad versions | Voice generation | ElevenLabs, Cartesia |
 | Brand voice cloning | Voice generation | ElevenLabs, Resemble AI |
@@ -119,6 +121,8 @@ Image models focused on typography and text rendering within images.
 ---
 
 ## Video Generation
+
+Use `video-prompt-engineering/SKILL.md` through `load_writing_skill` for the current Distribution Factory workflow. The vendor notes below describe model families. They do not establish availability, pricing or parameters in Telos. Never submit jobs to those external endpoints.
 
 Models, limits, and prices here were checked on 2026-11-19. They change every few months, so follow the links before planning around a clip length or quoting a price. Where a vendor's own docs did not load, the row says which listing the fact came from.
 
@@ -534,18 +538,16 @@ npx remotion render src/index.ts MyComposition --props='{"data": [...]}'
 
 ### Options by Need
 
-Start from the approach (code-based vs AI generation), then pick a tool. The tools listed are options to evaluate, not rankings: models change quickly, so run the same brief through two or three and compare the output, and check current versions and pricing on each vendor's site.
+Check the live Telos catalog for generated footage. Quote all variants together and obtain approval before creating any jobs.
 
 ```
 Need video ads?
 ├── Templated, data-driven (same structure, different data)
 │   └── Code-based video (Remotion, Hyperframes; see the video skill)
-├── Unique creative from prompts (exploratory)
-│   ├── Dialogue/voiceover in the clip → options include Veo, Kling, Seedance
-│   ├── Consistency across scenes → options include models that take reference images (Veo, Seedance, Kling)
-│   ├── Native vertical (9:16) output → options include Veo
-│   ├── High volume at low cost → options include the Fast, Lite, or Mini tiers of Veo, Kling, and Seedance
-│   └── Cinematic camera work → options include Higgsfield, Kling
+├── Generated footage → Telos via create_media
+│   ├── Dialogue → verify audio support for the selected operation
+│   ├── Consistency → check supported references and their roles
+│   └── Vertical delivery → confirm ratio, duration and resolution together
 └── Both → AI generation for hero creative, code-based video for variations
 
 Need image ads?
@@ -563,9 +565,9 @@ Rough order-of-magnitude estimates to compare approaches, not quotes. Prices cha
 | Approach | Tool | Approximate Cost |
 |----------|------|-----------------|
 | 100 static images | An image API | ~$3-25, at the $0.03-0.25 per image published by the vendors checked on 2026-11-19 |
-| 100 × 15-sec videos | Veo 3.1 Fast through Runway's API ($0.15 per second with audio, checked 2026-11-19) | ~$225 |
+| 100 × 15-sec videos | Telos | Quote 100 jobs at the selected settings |
 | 100 × 15-sec videos | Code-based video (templated) | Render compute only (self-hosted); check license terms |
-| 10 hero videos + 90 templated | Veo + code-based video | ~$22 + render time |
+| 10 hero videos + 90 templated | Telos and local editing | Quote 10 jobs plus rendering costs |
 
 ### Workflow for Scaled Ad Production
 

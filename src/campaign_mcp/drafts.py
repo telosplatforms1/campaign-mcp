@@ -238,13 +238,18 @@ def list_ad_drafts(limit: Annotated[int, Field(ge=1, le=50)] = 20) -> dict:
 
     links gives each ad's tagged link. A signup whose utm_content matches came from that ad.
     """
+    return _draft_rows(limit)
+
+
+def _draft_rows(limit: int, selected_id: str | None = None) -> dict:
     drafts = []
     with _database() as connection:
         rows = connection.execute("""
             SELECT d.id, d.revision, d.preview, d.approvals, a.draft_id
             FROM drafts d LEFT JOIN pending_ad_actions a ON d.id=a.draft_id AND d.revision=a.revision
+            WHERE (? IS NULL OR d.id = ?)
             ORDER BY d.rowid DESC LIMIT ?
-        """, (limit,))
+        """, (selected_id, selected_id, limit))
         for draft_id, revision, preview, approvals, pending in rows:
             view = json.loads(preview)
             proposal = next(iter(view["platforms"].values()))

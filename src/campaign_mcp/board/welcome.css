@@ -1,3 +1,4 @@
+@import "./dropdown.css";
 * { box-sizing: border-box }
 body { margin:0; color:#143e35; background:#f7f6ef; font:16px/1.5 Lato,system-ui,sans-serif }
 header { padding:24px 4% }

@@ -202,7 +202,11 @@ class BoardToolTests(unittest.IsolatedAsyncioTestCase):
         for doc in onboarding.AUDIT[:-1]:
             designs.save_brand_profile("example.com", doc, "Saved")
         designs.save_brand_design("example.com", "Saved")
-        steps = campaign("trails")
+        from campaign_mcp.catalog import _campaign_plan
+        research = campaign("trails")
+        self.assertIn("record_campaign_research", research)
+        self.assertNotIn("Generate the graphics", research)
+        steps = _campaign_plan("trails")
         self.assertLess(steps.index("open_creative_board"), steps.index("4. Build the accompanying landing page"))
         self.assertIn("When those tools or a browser are unavailable, show the actual graphics", steps)
 
@@ -211,7 +215,11 @@ class BoardToolTests(unittest.IsolatedAsyncioTestCase):
         for doc in onboarding.AUDIT[:-1]:
             designs.save_brand_profile("example.com", doc, "Saved")
         designs.save_brand_design("example.com", "Saved")
-        steps = campaign("trails")
+        from campaign_mcp.catalog import _campaign_plan
+        research = campaign("trails")
+        self.assertIn("record_campaign_research", research)
+        self.assertNotIn("Generate the graphics", research)
+        steps = _campaign_plan("trails")
         self.assertIn("If the two differ, the campaign is right", steps)
         self.assertLess(steps.index("create the campaign with it"), steps.index("agree the tagline"))
         order = ["agree the tagline", "show a storyboard", "Generate the graphics", "Make one picture first"]

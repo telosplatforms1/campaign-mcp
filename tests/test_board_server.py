@@ -1,3 +1,5 @@
+import asyncio
+import json
 import threading
 import unittest
 from unittest.mock import patch
@@ -96,6 +98,61 @@ class BoardServerTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual((await client.patch(self.path, json={"name": name})).status_code, 400)
             listed = (await client.get("/api/campaigns")).json()["campaigns"]
             self.assertEqual([(one["name"], one["proposed"]) for one in listed], [("Spring launch", 2)])
+
+    async def test_private_competitor_refresh_runs_once_and_reports_results(self):
+        release = asyncio.Event()
+
+        async def refresh(*, force):
+            self.assertTrue(force)
+            await release.wait()
+            return [{"checks": [{"observations": 2}, {"observations": 0}]}, {"gap": "Unavailable"}]
+
+        path = "/api/competitor-refresh"
+        with patch.object(board_server.competitor_tracking, "due", side_effect=refresh) as run:
+            async with self.client(signed_in=False) as client:
+                self.assertEqual((await client.post(path, headers={"Origin": HOST})).status_code, 403)
+            async with self.client() as client:
+                self.assertEqual((await client.get(path)).json(), {"status": "idle"})
+                self.assertEqual((await client.post(path)).status_code, 403)
+                for _ in range(2):
+                    response = await client.post(path, headers={"Origin": HOST})
+                    self.assertEqual((response.status_code, response.json()), (202, {"status": "running"}))
+                self.assertEqual((await client.get(path)).json(), {"status": "running"})
+                release.set()
+                await asyncio.sleep(0)
+                self.assertEqual((await client.get(path)).json(), {
+                    "status": "complete", "checked": 2, "observations": 2, "failed_boards": 1,
+                })
+            run.assert_awaited_once_with(force=True)
+
+    async def test_creative_list_can_use_the_linked_meta_campaign_name(self):
+        board = boards.save_creative_board(boards.Board(
+            brand="Example", name="Review title", items=[
+                {"hook": "AI campaigns", "placement": "instagram_carousel", "media_ids": [self.image, self.image],
+                 "text": {"primary_text": "Ad caption"}},
+            ],
+        ))
+        board_id = board["board_id"]
+        item_id = board["board"]["items"][0]["id"]
+        path = f"/api/campaigns/{board_id}"
+        async with self.client() as client:
+            self.assertNotIn("provider_campaign_names", (await client.get(path)).json())
+            with boards._database() as db:
+                db.execute("CREATE TABLE instagram_steps (board TEXT, item TEXT, state TEXT, PRIMARY KEY(board,item))")
+                draft = {"platforms": {"meta": {
+                    "format": "instagram_carousel", "extra_creative": {"board_id": board_id},
+                    "placement": {"campaign_name": "df-instagram-carousel"},
+                }}}
+                db.execute("INSERT INTO drafts VALUES (?, ?, ?, ?)", ("draft", "revision", json.dumps(draft), "{}"))
+                db.execute("INSERT INTO instagram_steps VALUES (?, ?, ?)", (board_id, item_id, json.dumps({
+                    "campaign_id": "123", "key": ["draft", "revision", board["revision"]],
+                })))
+            loaded = (await client.get(path)).json()
+            self.assertEqual(loaded["provider_campaign_names"], {item_id: "df-instagram-carousel"})
+            self.assertEqual(loaded["board"]["items"][0]["text"]["primary_text"], "Ad caption")
+            with boards._database() as db:
+                db.execute("UPDATE drafts SET revision = 'unlinked' WHERE id = 'draft'")
+            self.assertNotIn("provider_campaign_names", (await client.get(path)).json())
 
     async def test_open_tool_serves_one_page_beside_the_mcp_server(self):
         with patch.object(board_server, "_running", None):

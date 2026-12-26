@@ -467,7 +467,7 @@ def _ad_next_step(action: str) -> dict[str, Any]:
         "if_budget_zero": "Offer private ad drafts only.",
         "hooks": 2,
         "metric": "paid_roas",
-        "fix_attribution_first": action == "verify_paid_revenue",
+        "attribution_warning": action == "verify_paid_revenue",
         "requires_approval": True,
     }
 

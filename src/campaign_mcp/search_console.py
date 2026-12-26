@@ -36,7 +36,7 @@ def endpoint(fn):
             return {"status": error.status, "message": str(error)}
         except connector_store.Unavailable:
             return {"status": "locked", "message": "Unlock the device credential store."}
-        except (httpx.HTTPError, OSError):
+        except (httpx.HTTPError, oauth.TemporarySignInError, OSError):
             return {"status": "unavailable", "message": "Check connectivity and the local profile."}
         except oauth.SignInError:
             return {"status": "reconnect", "message": "Complete Google Search Console consent again."}

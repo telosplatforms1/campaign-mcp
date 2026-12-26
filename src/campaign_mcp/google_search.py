@@ -164,7 +164,11 @@ def validate(card):
 
 def launch(card, payload):
     campaign_tracking.require_current(card)
+    if (not isinstance(payload, list) or not payload
+            or payload[-1].get("adGroupAdOperation", {}).get("create", {}).get("ad") != search_ad(card)):
+        raise ValueError("The Search ad differs from the verified landing page or creative.")
     with _client() as client:
+        campaign_tracking.require_current(card)
         result = google.mutate(client, card["account"], payload, validate_only=False)
         resource = result["mutateOperationResponses"][1]["campaignResult"]["resourceName"]
         found = _lookup(client, dict(card, resource=resource))
@@ -182,6 +186,13 @@ def change(card, enable):
         resource = _resource(card)
         if enable and (today.isoformat() > card["end"] or _lookup(client, card)["status"] != "PAUSED"):
             raise ValueError("Review campaign dates and current status first.")
+        if enable:
+            rows = google._query(client, card["account"],
+                "SELECT ad_group_ad.ad.final_urls FROM ad_group_ad "
+                f"WHERE campaign.resource_name = {google._quote(resource)} AND ad_group_ad.status = 'ENABLED'")
+            if len(rows) != 1 or rows[0]["adGroupAd"]["ad"].get("finalUrls") != [card["url"]]:
+                raise ValueError("The active ad destination changed. Review its tracking before resuming.")
+            campaign_tracking.require_current(card)
         op = {"update": {"resourceName": resource, "status": status}, "updateMask": "status"}
         google.mutate(client, card["account"], [{"campaignOperation": op}], validate_only=False)
         if _lookup(client, card)["status"] != status:
@@ -200,28 +211,28 @@ def read(card):
         rows = google._query(client, card["account"], "SELECT metrics.cost_micros, metrics.clicks " + where)
         metrics = rows[0]["metrics"]
         spend = Decimal(metrics["costMicros"]) / 1_000_000
-        action = f"customers/{card['account']}/conversionActions/{card['purchase_action']}"
-        sales = google._query(
-            client,
-            card["account"],
-            "SELECT segments.conversion_action, metrics.conversions, metrics.conversions_value "
-            + where
-            + f" AND segments.conversion_action = {google._quote(action)}",
-        )
-        revenue = None
-        if len(sales) == 1 and sales[0]["segments"]["conversionAction"] == action:
-            data = sales[0]["metrics"]
-            if Decimal(str(data["conversions"])) > 0 and data.get("conversionsValue") is not None:
-                revenue = Decimal(str(data["conversionsValue"]))
         status = {"ENABLED": "active", "PAUSED": "paused", "REMOVED": "ended"}[campaign["status"]]
         if today.isoformat() > card["end"]:
             status = "ended"
+        revenue = None
         try:
+            action = f"customers/{card['account']}/conversionActions/{card['purchase_action']}"
+            sales = google._query(
+                client,
+                card["account"],
+                "SELECT segments.conversion_action, metrics.conversions, metrics.conversions_value "
+                + where
+                + f" AND segments.conversion_action = {google._quote(action)}",
+            ) if card["purchase_action"] else []
+            if len(sales) == 1 and sales[0]["segments"]["conversionAction"] == action:
+                data = sales[0]["metrics"]
+                if Decimal(str(data["conversions"])) > 0 and data.get("conversionsValue") is not None:
+                    revenue = Decimal(str(data["conversionsValue"]))
             if status == "active":
                 _tracking(card)
             tracking = "verified" if status == "active" else "inactive"
         except Exception:  # noqa: BLE001 - preserve spend and fail closed on any tracking error
-            tracking = "unverified"
+            tracking, revenue = "unverified", None
         return {
             "resource": resource,
             "status": status,

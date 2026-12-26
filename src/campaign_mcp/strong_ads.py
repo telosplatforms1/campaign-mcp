@@ -59,7 +59,7 @@ def board_view():
     items = [item for batch in zip_longest(*groups.values()) for item in batch if item]
     revision = hashlib.sha256(json.dumps(revisions).encode()).hexdigest()
     return {"kind": "strong_ads", "board_id": VIEW_ID, "revision": revision,
-            "board": {"name": "Likely strong ads", "competitor_of": "All", "items": items, "text": {}},
+            "board": {"name": "Strong ads", "competitor_of": "All", "items": items, "text": {}},
             "media": media, "performance": performance, "creative_changes": creative_history.summary(performance)}
 
 

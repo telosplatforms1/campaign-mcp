@@ -4,7 +4,7 @@ import logging
 
 from pydantic import BaseModel, ConfigDict
 
-from . import buyer_intent, distribution, local_research as jobs, subscription, visibility
+from . import buyer_intent, buyer_queries, distribution, local_research as jobs, subscription, visibility
 
 LOG = logging.getLogger(__name__)
 
@@ -28,6 +28,17 @@ def score_questions(site, profile, client):
         if active != profile:
             return
         prior = visibility._signals(db, site, version)
+    if not visibility.prompts(profile, prior):
+        raw = subscription.structured(client, buyer_queries.prompt(profile),
+                                      buyer_queries.Plan.model_json_schema())
+        plan = buyer_queries.Plan.model_validate(raw)
+        with jobs._db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if visibility._profile(db, site)[1] != version:
+                return
+            if not visibility.prompts(profile, visibility._signals(db, site, version)):
+                visibility.save_plan(db, site, version, profile, plan)
+        return
     questions = [p["question"] for p in visibility.prompts(profile, prior) if p["buyer_intent"]["score"] is None]
     if not questions:
         return

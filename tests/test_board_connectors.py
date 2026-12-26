@@ -197,7 +197,7 @@ async def test_untrusted_fields_and_locked_store(client, device, tmp_path, monke
     assert not device and not list(tmp_path.rglob("*.json"))
 
 
-@pytest.mark.parametrize("platform", ["linkedin", "x", "meta", "tiktok", "openai", "xai", "perplexity"])
+@pytest.mark.parametrize("platform", ["linkedin", "x", "meta", "tiktok", "openai", "xai", "perplexity", "x_library"])
 async def test_live_lookup_profile_isolation_and_env(client, device, tmp_path, monkeypatch, platform):
     from campaign_mcp import ads_mcp, connector_store, credential_context, openai_ads, research_sources
 
@@ -238,8 +238,22 @@ async def test_google_desktop_refresh(client, device, monkeypatch):
     assert "sensitive" not in (await client.get(API)).text
 
 
+async def test_dataforseo_login_pair_is_private(client, device, monkeypatch):
+    from campaign_mcp import google_tracking
+    for name in ["DATAFORSEO_LOGIN", "DATAFORSEO_PASSWORD"]:
+        monkeypatch.delenv(name, raising=False)
+    await client.get("/?key=private")
+    command = {"action": "save", "platform": "dataforseo",
+               "values": {"DATAFORSEO_LOGIN": "login@test.invalid"}}
+    assert (await client.post(EDIT, json=command)).status_code == 400
+    command["values"]["DATAFORSEO_PASSWORD"] = "secret-fixture"
+    response = await client.post(EDIT, json=command)
+    assert response.is_success and "secret-fixture" not in response.text
+    assert google_tracking.credentials() == ("login@test.invalid", "secret-fixture")
+
+
 async def test_automation_bundles_are_private(client, device, monkeypatch):
-    from campaign_mcp import publishing, routine_clicks
+    from campaign_mcp import connector_store, publishing, routine_clicks
 
     values = {
         "wordpress": {"DF_WP_SITE": "example.org", "DF_WP_USER": "author", "DF_WP_APP_PASSWORD": "fixturepass"},
@@ -259,3 +273,23 @@ async def test_automation_bundles_are_private(client, device, monkeypatch):
     monkeypatch.setenv("DF_WP_SITE", "other.org")
     with pytest.raises(ValueError):
         publishing.credentials("other.org")
+
+
+async def test_add_named_telos_connection_and_reconnect_only_that_row(client):
+    await client.get("/?key=private")
+    grant = oauth.Grant("hidden", time() + 300, ("campaign:read",))
+    oauth.save_grant("telos", grant)
+    cid = "1400793f-0eda-4c30-be9b-694c7f88b35e"
+    result = SimpleNamespace(isError=False, structuredContent={"connections": [
+        {"platform": "x", "connection_id": cid, "label": "Personal", "status": "connected", "access_token": "hidden"}]})
+    telos_sign_in.call_tool.return_value = result
+    response = await client.post(API, json={"action": "telos_status"})
+    assert "hidden" not in response.text
+    assert response.json()["connections"][0]["label"] == "Personal"
+    link = "https://api.telosplatforms.com/api/campaign-mcp/browser/x?state=demo"
+    result.structuredContent = {"connections": {"x": {"sign_in_url": link}}}
+    for target in ({"add_label": "Personal"}, {"connection_id": cid}):
+        command = {"action": "telos_connect", "platform": "x", **target}
+        assert (await client.post(API, json=command)).json() == {"url": link}
+        telos_sign_in.call_tool.assert_awaited_with(grant, "connect_ad_accounts",
+                                                    {"platforms": ["x"], "read_only": True, **target})

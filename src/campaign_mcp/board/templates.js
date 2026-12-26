@@ -182,7 +182,9 @@ function searchResult(context) {
     h('strong', { class: 'sponsored' }, 'Sponsored'),
     h('div', { class: 'account' }, avatar(context), h('span', { class: 'names' }, h('span', {}, board.brand),
       h('small', {}, [domain(board.destination_url), ...list(text.path).filter(Boolean)].join(' › ')))),
-    h('p', { class: 'result' }, pick(headlines, 3).join(' | ') || 'Add headlines'),
+    h(view.landingUrl ? 'a' : 'p', view.landingUrl
+      ? { class: 'result', href: view.landingUrl, target: '_blank', rel: 'noopener noreferrer' }
+      : { class: 'result' }, pick(headlines, 3).join(' | ') || 'Add headlines'),
     h('p', { class: 'copy' }, pick(descriptions, 2).join(' ') || 'Add descriptions'),
     h('div', { class: 'lines' }, h('i'), h('i'), h('i')),
     view.proposal || headlines.length > 3 || descriptions.length > 2

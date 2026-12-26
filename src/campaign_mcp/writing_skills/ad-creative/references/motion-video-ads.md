@@ -1,5 +1,7 @@
 # Motion-Style Video Ads (Faceless, Fully Generated)
 
+**Distribution Factory video workflow** — Load `video-ad-creative/SKILL.md` through `load_writing_skill`. Generate video only through Telos. Provider names and prices below are background information. Use the live Telos catalog and obtain approval before spending.
+
 > Format popularized by Borja ([@borjafat](https://x.com/borjafat)) and the open `super-video-maker` motion-collage recipe by [Bomx](https://github.com/Bomx/super-video-maker-skill); this guide is an original re-expression of the method, extended with a multi-style library and production lessons from building and shipping it end-to-end.
 
 Produce a 15–45s faceless video ad or explainer from nothing but a concept: a styled
@@ -19,26 +21,26 @@ video do the storytelling — this is animated poster design, not filmmaking.
 - NOT for: demo/proof ads (screen recordings win), testimonial/UGC formats,
   anything requiring a real product shot as evidence
 
-## Pipeline (provider-agnostic)
+## Motion workflow
 
 1. **Script** 3–6 beats, 20–45s of VO. One idea per beat. Calm and specific beats
    hype. End on a single CTA line.
 2. **Poster stills** — one per beat, using a *style formula* (below). Generate beat 1,
    approve it, then pass it as a reference image for every later beat so the set reads
-   as one series. Fix garbled label text by regenerating with a shorter phrase.
-3. **Animate** each approved still with an image-to-video model (5–8s per beat).
+   as one series. Composite exact labels separately.
+3. **Animate** each approved still through Telos after confirming live duration options and total cost.
    Motion belongs to the objects in the frame; the composition must not change.
 4. **VO + captions**: one continuous TTS take, transcribe with word timestamps
    (whisper), cut beats at sentence boundaries, burn 2–3-word caption groups.
 5. **Assemble**: concat beats trimmed to their VO spans (hold the last frame to pad),
    loudness-normalize to `I=-16:TP=-1.5:LRA=11`, export per-placement aspect.
 
-**Provider options** (any combination works; the recipe is model-agnostic):
+**Production options**
 
-| Stage | One-key Gemini path | Alternatives |
+| Stage | Suggested approach | Alternatives |
 |---|---|---|
 | Stills | Nano Banana Pro (`gemini-3-pro-image`), used here for label typography | GPT-Image, Flux, Ideogram |
-| Motion | Veo 3.1 fast image-to-video (note: 1080p requires 8s clips) | Seedance via fal.ai, Kling, Runway |
+| Motion | Telos image-to-video with approved references | Supplied footage or local compositing |
 | VO | Gemini TTS (calm voices: Charon/Kore) | ElevenLabs, OpenAI TTS |
 | Captions | whisper word timings + PIL/ASS burn-in | CapCut, platform auto-captions |
 

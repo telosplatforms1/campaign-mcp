@@ -6,7 +6,7 @@ import anyio
 import httpx
 import pytest
 
-from campaign_mcp import cli, oauth, search_console as sc
+from campaign_mcp import cli, oauth, scheduled_reviews, search_console as sc
 from campaign_mcp.catalog import register_tools
 
 SITE = "sc-domain:example.com"
@@ -112,11 +112,12 @@ def test_inspect(client):
 
 
 def test_registration(client, monkeypatch):
-    monkeypatch.setattr(cli.telos_sign_in, "grant", lambda: None)
+    monkeypatch.setattr(cli.telos_sign_in, "connector_grant", lambda: None)
     names = lambda srv: {t.name for t in anyio.run(srv.list_tools) if t.name.startswith("search_console_")}
     local = names(cli.server)
     assert "search_console_last_day" in local
     assert len(local) == 8
+    assert local - scheduled_reviews.TOOLS == {"search_console_connect", "search_console_submit_sitemap"}
     hosted = cli.FastMCP("hosted")
     register_tools(hosted, hosted=True, state_enabled=True)
     assert not names(hosted)
@@ -125,6 +126,26 @@ def test_registration(client, monkeypatch):
     from campaign_mcp.history_sources import payload
     from mcp.types import CallToolResult
     assert payload(CallToolResult(content=result) if isinstance(result, list) else result)["status"] == "no_data"
+
+
+def test_production_read_only(tmp_path, monkeypatch, client):
+    from campaign_mcp import local_research, telos_sign_in
+    from campaign_mcp.history_sources import payload
+    from mcp.types import CallToolResult
+    monkeypatch.setattr(sc.oauth.Path, "home", lambda: tmp_path)
+    monkeypatch.delenv("CAMPAIGN_MCP_TEST_PROFILE", raising=False)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "production"))
+    monkeypatch.setattr(telos_sign_in, "connector_grant", lambda: None)
+    ledger = local_research._path()
+    ledger.parent.mkdir(parents=True)
+    ledger.touch()
+    server = scheduled_reviews.review_server(ledger.parent.parent)
+    client[1].return_value = httpx.Response(200, json={"path":MAP,"isPending":False})
+    response = anyio.run(server.call_tool, "search_console_sitemap_status", {"site":SITE, "sitemap":MAP})
+    assert payload(CallToolResult(content=response) if isinstance(response, list) else response)["path"] == MAP
+    with pytest.raises(ValueError, match="Unavailable"):
+        anyio.run(server.call_tool, "search_console_submit_sitemap", {"site":SITE, "sitemap":MAP, "confirm":True})
+    assert client[1].call_count == 1
 
 
 def test_no_credential_fallback_in_hosted_requests(client):

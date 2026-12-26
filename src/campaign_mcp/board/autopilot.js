@@ -1,7 +1,7 @@
 import { h, icon } from './dom.js';
 import { copy, dialogForm, field, button, note, strong, bar, row, group, stats, external, select } from './workspace.js';
 
-const modes = { advisory: 'Advisory', supervised: 'Supervised' };
+const modes = { advisory: 'Advisory', supervised: 'Supervised', autonomous: 'Autonomous' };
 const stamp = value => new Date(value).toLocaleString(undefined, {
   timeZone: 'America/Toronto', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 const check = (name, text, checked = false) => h('label', { class: 'ws-check' },
@@ -31,7 +31,11 @@ function actions(data, request, dialog, onSaved) {
 function settings(data, { form, send }, load) {
   if (data.unavailable) return [note('Open your local Distribution Factory board to use Autopilot.')];
   const { site, settings: cfg, budget, enabled, channels: platforms } = data;
+  const execution = data.execution_status || { preference: cfg ? 'local' : 'auto', mode: 'local' };
+  const triggers = { heartbeat: 'Agent heartbeat', scheduled: 'Agent schedule', local: 'Local worker', manual: 'Manual', off: 'Off' };
   const money = value => cfg.currency + ' ' + Number(value).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const grant = data.authority || {};
+  const unresolved = data.posts?.find(p => ['pending', 'uncertain'].includes(p.status));
   function setup() {
     const s = cfg || {};
     const amount = (label, name, value, step = 0.01) => {
@@ -41,13 +45,32 @@ function settings(data, { form, send }, load) {
     };
     const optional = (title, key) => field(title, key, s[key], { optional: true, max: 1500 });
     const guards = [
-      check('optimize', 'Allow automatic pauses for tracking failures or poor returns', s.optimize),
+      check('optimize', 'Allow automatic pauses for spending limits or poor verified returns', s.optimize),
       check('reallocate', 'Use unallocated funds to repeat validated winners at the same or lower cost', s.reallocate)];
+    const mode = field('Mode', 'mode', s.mode || 'supervised', { options: Object.entries(modes) });
+    const live = h('fieldset', {},
+      h('legend', {}, 'Standing permissions'),
+      note('Saving allows these actions without further review. Choose Codex or Claude Code. Stop scheduling to revoke access.'),
+      check('launch', 'Launch Google Search ads within these limits, including validated repeats if selected above', grant.launch),
+      note('Select only Google, provide all Google fields and use an existing live page. Verified tracking is required.'),
+      check('publish', 'Publish WordPress articles on ' + site + ' without review', !!grant.posts_daily),
+      grid(amount('Posts per day', 'posts_daily', grant.posts_daily || 0, 1),
+        amount('WordPress category ID', 'category', grant.category || 0, 1)),
+      field('Article topic', 'topic', grant.topic || '', { optional: true, max: 250 }),
+      note('Configure DF_WP_SITE, DF_WP_USER and DF_WP_APP_PASSWORD in the local worker. Never paste credentials here.'));
+    const showPermissions = () => {
+      live.hidden = live.disabled = mode.lastChild.value !== 'autonomous';
+    };
+    mode.lastChild.addEventListener('change', showPermissions);
+    showPermissions();
     form('Autopilot for ' + site, [
       field('Business objective', 'objective', s.objective, { max: 500 }),
-      grid(field('Mode', 'mode', s.mode || 'supervised', { options: Object.entries(modes) }),
+      grid(mode,
         field('Model', 'client', s.client || 'chat', { options: [['chat','Current chat only'], ['codex','Codex'], ['claude','Claude Code']] })),
-      note('Chat prepares drafts on request. A signed-in client uses your plan for scheduled drafts and reviews. It receives public profile details, research, targets, feedback and campaign results.'),
+      field('Run reviews', 'execution', execution.preference, { options: [
+        ['auto', 'Automatic · prefer agent'], ['local', 'Local worker'], ['manual', 'Manual only']] }),
+      note('Automatic uses an agent heartbeat, then a recurring task, with local fallback after 45 minutes offline. With Current chat, a connected agent can prepare private drafts during check-ins. Manual waits for Run now.'),
+      note('A signed-in client uses your plan for scheduled drafts and reviews. It receives public profile details, research, targets, feedback and campaign results.'),
       check('web', 'Use the selected client to search the web for public leads', s.web),
       grid(strong('Channels'), Object.entries(platforms).map(([key, name]) => check(key, name, (s.channels || ['google']).includes(key)))),
       grid(field('Currency code', 'currency', s.currency, { max: 3 }),
@@ -59,17 +82,22 @@ function settings(data, { form, send }, load) {
       guards,
       grid(optional('Google customer ID', 'account'), optional('Country code', 'country'), optional('Purchase action ID', 'purchase_action')),
       optional('Published landing page URL', 'destination'),
-      check('test_confirmed', 'I tested this page, signup and purchase attribution. This action measures actual paid revenue. The ads are not EU political ads.'),
-      note('Leave launch fields blank for planning. Page publication always requires separate approval.'),
+      optional('Signup URL for a new page', 'signup_url'),
+      check('test_confirmed', 'The ads are not EU political ads.', s.test_confirmed),
+      live,
+      note('Leave launch fields blank for planning. New landing pages require separate approval.'),
     ], async v => {
       const settings = { objective: v.objective, client: v.client, mode: v.mode,
         currency: v.currency.toUpperCase(), country: v.country.toUpperCase(), account: v.account.replaceAll('-', ''),
-        destination: v.destination, purchase_action: v.purchase_action, channels: Object.keys(platforms).filter(k => v[k]),
-        review: true, web: !!v.web, optimize: !!v.optimize, reallocate: !!v.reallocate, test_confirmed: !!v.test_confirmed,
+        destination: v.destination, signup_url: v.signup_url || "", purchase_action: v.purchase_action, channels: Object.keys(platforms).filter(k => v[k]),
+        review: !v.launch, web: !!v.web, optimize: !!v.optimize, reallocate: !!v.reallocate, test_confirmed: !!v.test_confirmed,
         monthly: v.monthly, daily: v.daily, campaign: v.campaign, target_roas: v.target_roas,
         experiment_percent: Number(v.experiment_percent), reserve_percent: Number(v.reserve_percent) };
       if (!settings.channels.length) throw Error('Select at least one channel.');
-      return send('configure', { settings });
+      if (v.publish && !(Number(v.posts_daily) > 0)) throw Error('Choose a positive daily post limit.');
+      const standing = { launch: !!v.launch, posts_daily: v.publish ? Number(v.posts_daily) : 0,
+        category: v.publish ? Number(v.category) : 0, topic: v.publish ? v.topic : '' };
+      return send('configure', { settings, execution: v.execution, standing });
     }, enabled ? 'Save settings' : 'Enable Autopilot');
   }
 
@@ -80,13 +108,23 @@ function settings(data, { form, send }, load) {
   const toggle = (action, title, detail) => button(title, () => form(title, [note(detail)], () => send(action), title));
   const controls = bar(enabled && toggle('disable', 'Stop scheduling',
     'This stops research and optimization. Active ads keep running until paused or their end date.'),
+    enabled && !data.running && toggle('Run now', 'Queue one review with your current settings.'),
+    enabled && execution.preference === 'auto' && execution.mode === 'local' &&
+      copy('Call marketing_check_in for ' + site + ' with your available heartbeat and recurring task capabilities. Follow its registration instructions.', 'Copy agent setup'),
     !data.running && button(enabled ? 'Settings' : 'Resume setup', setup, true));
   const summary = h('section', { class: 'ap-panel' },
     h('div', { class: 'wallet-label' }, icon('pulse'), (enabled ? (modes[cfg.mode] || 'Supervised') : 'Off') + ' · ' +
-      'Launch review on'),
+      (grant.launch ? 'Automatic launches' : 'Launch review on')),
+    grant.launch && row(strong('Google Search'), cfg.account + ' · ' + cfg.country +
+      (cfg.reallocate ? ' · Validated repeats enabled' : ' · Experiments only')),
+    grant.posts_daily > 0 && row(strong('WordPress'), unresolved ? 'Paused · Check submission' :
+      grant.posts_daily + ' per day · Category ' + grant.category + ' · ' + grant.topic),
     row(strong('Objective'), cfg.objective),
-    row(strong('Schedule'), (data.running ? 'Review in progress' : data.next_run_at ? 'Next check ' + stamp(data.next_run_at) + ' Toronto' : 'Scheduling stopped') +
-      ' · ' + data.worker + ' · ' + cfg.client),
+    row(strong('Execution'), triggers[execution.mode] + (execution.mode === 'heartbeat' || execution.mode === 'scheduled'
+      ? ' · ' + execution.host + ' · Last check-in ' + stamp(execution.last_seen) + ' Toronto'
+      : execution.preference === 'auto' && enabled ? ' · Waiting for agent check-in' : '')),
+    row(strong('Schedule'), (data.running ? 'Review in progress' : data.next_run_at ? 'Next check ' + stamp(data.next_run_at) + ' Toronto' : enabled ? 'On request' : 'Scheduling stopped') +
+      (execution.mode === 'local' ? ' · ' + data.worker : '') + ' · ' + cfg.client),
     stats({ 'Monthly limit': money(cfg.monthly), 'Committed': money(budget.committed),
       'Reported spend': budget.awaiting_reports ? 'Incomplete' : money(budget.reported_spend), 'Available for one test': money(budget.available) }),
     h('progress', { max: Number(cfg.monthly) || 1, value: Number(budget.committed), 'aria-label': 'Monthly commitments' }),
@@ -236,10 +274,26 @@ function trackingPanel(c, send, saved) {
   return h('section', { class: 'tracking-panel', 'aria-label': 'Tracking' },
     bar(strong('Tracking'), h('span', { class: 'tracking-state ' + status }, trackingLabel(status)),
       at && note(stamp(at))),
-    issues.length > 0 && note(issues[0]),
+    button('Check tracking', async event => {
+      const button = event.currentTarget;
+      button.disabled = true;
+      try { await saved(await send('check_tracking', { campaign_id: c.id })); }
+      catch (error) { await saved(error.message); }
+      finally { button.disabled = false; }
+    }),
+    issues.length > 0 && note('Attribution warning. ' + issues[0] + ' You can continue with normal approvals.'),
+    c.tracking.observed?.length > 0 && note('Test events seen · ' + c.tracking.observed.join(' → ')),
     scripts?.length > 0 && note('Found in page scripts · ' + scripts.join(', ')),
     issues.length > 1 && h('details', {}, h('summary', {}, 'View all checks'),
       h('ul', {}, issues.slice(1).map(issue => h('li', {}, issue)))));
+}
+
+// Review the staged page before publication. Running ads use the published destination.
+export function landingDestination(c) {
+  const staged = ['ready', 'review', 'approved', 'changes'].includes(c.status);
+  const url = (staged && c.site_preview?.preview_url) || c.url || c.site_preview?.preview_url;
+  if (!/^https?:\/\//i.test(url)) return null;
+  try { return new URL(url).href; } catch { return null; }
 }
 
 function preview(data, actions, saved, onEdit, placements, drawItem) {
@@ -261,25 +315,31 @@ function preview(data, actions, saved, onEdit, placements, drawItem) {
   ], v => send(action, { campaign_id: c.id, note: v.note || '' }), title), primary);
   const needsPage = data.page_status === 'build_required';
   const tracking = trackingPanel(c, send, saved);
-  const verified = c.tracking.status === 'verified';
-  const canSubmit = verified && !needsPage && enabled && cfg.mode !== 'advisory' && Number(c.amount) > 0;
-  const canLaunch = search && canSubmit && cfg.account && cfg.country && cfg.purchase_action && cfg.test_confirmed && c.url;
+  const canSubmit = !needsPage && enabled && cfg.mode !== 'advisory' && Number(c.amount) > 0;
+  const canLaunch = search && canSubmit && cfg.account && cfg.country && cfg.test_confirmed && c.url;
   const decisions = bar(review && !needsPage && c.status !== 'approved' && act('approve_copy', 'Approve copy', !canLaunch),
     review && canLaunch && act('validate', 'Check without launching'),
     review && canLaunch && act('launch', 'Approve and launch', true),
     review && !needsPage && c.url && enabled && !search && providerControls(data, actions, canSubmit),
     review && act('changes', 'Request changes'), review && act('reject', 'Reject'),
     c.status === 'check_submission' && act('checked', 'I checked the account'),
-    c.status === 'active' && act('pause', 'Pause ad'), verified && enabled && c.status === 'paused' && act('resume', 'Resume ad'));
+    c.status === 'active' && act('pause', 'Pause ad'), enabled && c.status === 'paused' && act('resume', 'Resume ad'));
   const ad = adPreview(data, review, actions, placements, drawItem);
-  const pageLink = c.site_preview && external(c.site_preview.preview_url, 'Preview ' + c.site_preview.public_url);
-  const landing = review ? landingEditor(c, send, saved, dirty => {
+  const destination = landingDestination(c);
+  const back = button('← Back to ad', () => page.close());
+  const editor = review ? landingEditor(c, send, saved, dirty => {
+    back.disabled = dirty;
     decisions.hidden = dirty;
     tracking.hidden = dirty;
-    if (pageLink) pageLink.hidden = dirty;
-    ad.querySelectorAll('.ws-bar button, select').forEach(el => { el.disabled = dirty; });
     onEdit(dirty);
-  }) : h('div', { class: 'landing-copy' }, strong(c.page_title), h('p', {}, c.page_body), h('b', {}, c.cta));
+  }) : h('article', { class: 'landing-copy' }, strong(c.page_title), h('p', {}, c.page_body), h('b', {}, c.cta));
+  const page = h('dialog', { class: 'landing-dialog', 'aria-label': 'Landing page copy',
+    oncancel: event => { if (back.disabled) event.preventDefault(); },
+  }, bar(back, h('h2', {}, 'Landing page copy')), editor);
+  const edit = button(review ? 'Edit landing page copy' : 'View saved copy', () => page.showModal());
+  edit.setAttribute('aria-haspopup', 'dialog');
+  const viewPage = destination ? external(destination, 'Open landing page ↗') :
+    note('No landing page is connected yet.');
   const amount = Number(c.amount).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const period = c.start ? c.start + ' – ' + c.end : '7 days';
   const section = (label, ...content) => h('section', { 'aria-label': label }, content);
@@ -290,11 +350,8 @@ function preview(data, actions, saved, onEdit, placements, drawItem) {
     h('div', { class: 'ap-preview' }, section('Ad preview',
       c.delivery && workflow.kind === 'copy' && note('Reddit uses the original post and links. This preview is a concept.'),
       c.delivery && workflow.kind === 'action' && note('Only the saved account action applies. This preview is a concept.'), ad),
-      section('Landing page', h('details', {}, h('summary', {}, 'Landing page preview'),
-        h('article', { class: 'ap-panel' }, strong(c.page_title), h('p', {}, c.page_body), h('b', {}, c.cta))), landing,
-        review && needsPage && note('Build this page in the marketing site to enable review.'),
-        pageLink,
-        c.url && external(c.url, c.url))),
+      bar(viewPage, edit, data.landing && h('a', {href: data.landing.preview_path, target: '_blank', rel: 'noopener'}, 'Page & tracking kit ↗'), destination && c.url && destination !== c.url && external(c.url, 'Published page ↗')),
+      review && needsPage && note('Build this page in the marketing site to enable review.'), page),
     tracking,
     !review && c.metrics && stats({ Spend: c.currency + ' ' + c.metrics.spend, ROAS: c.metrics.roas == null ? 'Unknown' : Number(c.metrics.roas).toFixed(2) + '×',
       Checked: stamp(c.metrics.at) }),

@@ -5,6 +5,7 @@ from unittest.mock import patch
 import pytest
 from mcp.server.fastmcp import FastMCP
 
+from df_query_fixtures import panel
 from campaign_mcp import backlinks, catalog, distribution, visibility
 from campaign_mcp.storage import use_campaign_file
 
@@ -19,7 +20,7 @@ AUDIT = visibility.audit_answer_pages
 @pytest.fixture(autouse=True)
 def profile(tmp_path):
     with use_campaign_file(tmp_path / "owner.db"), patch("httpx.post", side_effect=AssertionError("network")):
-        distribution.distribution_setup(SITE, **PROFILE)
+        distribution.distribution_setup(SITE, **PROFILE, buyer_plan=panel(*PROFILE["topics"], count=4))
         yield
 
 

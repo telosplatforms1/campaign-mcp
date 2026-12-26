@@ -10,6 +10,23 @@ Tell your agent â€œTrack inference pricing and new model releases for campaignsâ
 
 By default, the app keeps topics and findings in `~/.config/campaign-mcp/research.sqlite3`. To use another profile directory, set `XDG_CONFIG_HOME` to the same value for the MCP process and the worker.
 
+### Scheduled chat reviews during testing
+
+Use a dedicated local MCP entry named `campaign_reviews` for production reviews.
+Run `campaign-mcp serve-reviews --config-home /absolute/path/to/config` with
+`XDG_CONFIG_HOME` set to that same original directory and
+`CAMPAIGN_MCP_RESEARCH_BACKEND=local`. The directory must already contain
+`campaign-mcp/research.sqlite3`. Ad reporting uses the production Telos login.
+The interactive `serve` entry continues to follow onboarding resets.
+
+Start each scheduled review with `campaign_reviews.review_preflight`.
+Pass only the required ad providers. Omit them for backlink reviews.
+If the connector or ledger is unavailable, surface the problem and stop.
+Never fall back to the interactive connector. Ask to reconnect affected
+providers with a fresh read-only link, warn about expiring access and
+continue with verified sources. After consent, verify access and repeat
+the missed date range. Keep private links in chat and out of stored reports.
+
 ### Monitor a website
 
 Saving or editing a website does not start research. In **Monitoring**, choose **Run report once** to check website health, content, competitors and backlinks using public pages and saved evidence. This leaves monitoring off.

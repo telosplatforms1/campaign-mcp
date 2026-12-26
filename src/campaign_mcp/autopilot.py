@@ -15,6 +15,7 @@ from uuid import uuid4
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
 
 from . import ad_creation, discovery, drafts, landing_pages, monitoring, subscription, visibility
+from . import google
 from . import campaign_tracking as tracking
 from . import campaign_workflows as workflows
 from . import local_research as jobs
@@ -50,6 +51,7 @@ class Settings(BaseModel):
     country: str = Field(default="", pattern="^(?:[A-Z]{2})?$")
     purchase_action: str = Field(default="", pattern=r"^[0-9]{0,20}$")
     destination: str = Field(default="", max_length=1500)
+    signup_url: str = Field(default="", max_length=1500)
     test_confirmed: StrictBool = False
     reallocate: StrictBool = False
 
@@ -63,6 +65,8 @@ class Settings(BaseModel):
             raise ValueError("Only autonomous mode can skip the launch review.")
         if self.client == "chat" and (self.web or not self.review):
             raise ValueError("Choose a signed-in client for unattended work.")
+        if self.signup_url:
+            self.signup_url = landing_pages.destination(self.signup_url)
         if self.destination:
             self.destination = landing_pages.destination(self.destination)
         if not self.review and not (
@@ -70,10 +74,9 @@ class Settings(BaseModel):
             and self.account
             and self.country
             and self.destination
-            and self.purchase_action
             and self.channels == ["google"]
         ):
-            raise ValueError("Preauthorize one Google account, country, tested page and purchase action.")
+            raise ValueError("Preauthorize one Google account, country, live page and non-political ads.")
         return self
 
 
@@ -120,6 +123,8 @@ def _store():
     with jobs._db() as db:
         db.execute("""CREATE TABLE IF NOT EXISTS autopilot(
             site TEXT PRIMARY KEY, due REAL, lease TEXT, expires REAL, payload TEXT NOT NULL)""")
+        db.execute("""CREATE TABLE IF NOT EXISTS autopilot_host(
+            site TEXT PRIMARY KEY, host TEXT, trigger TEXT, seen REAL)""")
         db.execute("BEGIN IMMEDIATE")
         yield db
 
@@ -162,7 +167,7 @@ def _log(state, action, reason, card=None, **details):
     if card and action != "tracking":
         card["updated_at"] = event["at"]
         if (action in {"draft", "prepared", "site_preview", "edit_image", "edit_landing", "edit_video"}
-                and state["enabled"] and not state["lease"] and _monitor_tracking(card)):
+                and state["enabled"] and state.get("execution") != "manual" and not state["lease"] and _monitor_tracking(card)):
             state["due"] = _clock()
     state["history"].insert(0, event)
     state["history"] = state["history"][:250]
@@ -214,6 +219,8 @@ def autopilot_status(website: str) -> dict:
     site = _site(website)
     with _store() as db:
         state = _load(db, site)
+        from .execution import describe
+        state["execution_status"] = describe(db, state)
     state["running"] = bool(state.pop("lease") and (state["expires"] or 0) > _clock())
     state.pop("expires")
     due = state.pop("due")
@@ -292,7 +299,10 @@ def campaign_detail(campaign_id, *, rename=None):
         card.pop("tracking_check", None)
         if workflow.get("stale"):
             card["tracking"] = {"status": "unverified", "issues": ["Prepare the changed provider draft again."]}
-        return dict(board_id=campaign_id, page_status=_page_status(card), kind="proposal", board=workflows.preview(card, brand), workflow=workflow,
+        from .campaign_pages import describe
+        board = workflows.preview(card, brand)
+        return dict(board_id=campaign_id, page_status=_page_status(card), kind="proposal", board=board,
+                    landing=describe(campaign_id, board, card, site), workflow=workflow,
                     media={m["id"]: {"type": m["type"]} for m in workflows.media(card)},
                     site=site, campaign=card, version=state["version"], enabled=state["enabled"],
                     settings=state["settings"], history=[e for e in state["history"] if e["campaign"] == campaign_id])
@@ -320,11 +330,12 @@ def start_autopilot(website: str = "") -> dict:
         autopilot_status(site),
         url=link + "#automation=" + site,
         next="Give the private link to the user. They choose limits, permissions and opt in there. "
+        "After Automatic is enabled, call marketing_check_in with native heartbeat and schedule capabilities. "
         "Use autopilot_brief for research and placement instructions. Attach only media used by that "
         "placement when calling save_autopilot_draft. Google Search is text only. "
         "Call autopilot_landing_page after saving. Follow its workflow and attach any required site preview "
         "before sharing the campaign detail link from open_creative_board. Publishing needs separate approval. "
-        "Run check_campaign_tracking on the current version. Only verified tracking permits delivery. "
+        "Run check_campaign_tracking on the current version. Warn about attribution gaps and continue with normal approvals. "
         "For other channels use prepare_campaign_ad with "
         "verified account inputs after copy review. "
         "Never approve in the user's place, bypass the board, duplicate a launch or change spend via chat.",
@@ -352,6 +363,7 @@ def autopilot_landing_page(website: str, campaign_id: str) -> dict:
         "status": card["page_status"], "version": state["version"], "site": state["site"],
         "copy": {key: card[key] for key in LandingCopy.model_fields},
         "destination": state["settings"]["destination"], "preview": card.get("site_preview"),
+        "landing": campaign_detail(campaign_id)["landing"],
         "workflow": landing_pages.LANDING_PAGE_GUIDANCE,
         "next": "For new or changed pages call get_brand_design, follow the workflow in the site project, "
         "then call save_autopilot_preview for this revision. If the project is missing, ask for it. "
@@ -523,6 +535,7 @@ def _insert(state, proposal, brief, automatic=False, winner=None):
         evidence=brief["action"],
         decision_id=brief["decision_id"],
         profile=brief["profile_version"],
+        signup_url=cfg.signup_url,
         settings=digest(state["settings"]),
     )
     if winner and (media := workflows.media(winner)):
@@ -531,7 +544,8 @@ def _insert(state, proposal, brief, automatic=False, winner=None):
         card["url"] = _tagged_page(cfg.destination, state["site"], card)
     else:
         card["needs_site_page"] = True
-    # Every new proposal requires explicit review, including legacy autonomous configurations.
+    if automatic and state.get("lease") and not cfg.review:
+        card["automatic_cycle"] = digest(state["lease"])
     state["campaigns"].insert(0, card)
     _log(state, "draft", proposal.reason, card, expected=proposal.expected)
     return card
@@ -572,6 +586,7 @@ def save_autopilot_draft(website: str, version: int, proposal: Proposal, image_i
         if not state["enabled"]:
             raise ValueError("Resume Autopilot before creating a proposal.")
         card = _insert(state, proposal, brief)
+        state.pop("draft_requested", None)
         if kind != "none":
             card[kind + "_id"] = image_id if kind == "image" else video_id
         _save(db, state)
@@ -595,8 +610,6 @@ def _configure(state, settings):
     site = state["site"]
     if cfg.destination:
         landing_pages.destination(cfg.destination, site)
-    if not cfg.review:
-        raise ValueError("Each launch requires approval.")
     old = state["settings"]
     if old and any(
         c["status"] in HELD and c["end"][:7] >= monitoring._day(_clock()).isoformat()[:7]
@@ -619,7 +632,7 @@ def _configure(state, settings):
                 and old["objective"] == cfg.objective
                 and card["bucket"] == "experiment"
             ):
-                card.update(status="review", settings=digest(state["settings"]))
+                card.update(status="review", settings=digest(state["settings"]), signup_url=cfg.signup_url)
                 if not card.pop("url", None) or not cfg.destination:
                     card["needs_site_page"] = True
                 if cfg.destination:
@@ -671,14 +684,13 @@ def _prepare(state, card, profile):
         workflows.WORKFLOWS[card["platform"]].kind == "search"
         and cfg.account
         and cfg.country
-        and cfg.purchase_action
         and cfg.destination
         and cfg.test_confirmed
         and card.get("url")
     ):
-        raise ValueError("Confirm the local Google account, country, test purchase and live page first.")
-    if card["evidence"] in ("fix_tracking", "select_context"):
-        raise ValueError("Resolve the discovery report's tracking or comparison warning first.")
+        raise ValueError("Confirm the local Google account, country, non-political ads and live page first.")
+    if card["evidence"] == "select_context":
+        raise ValueError("Resolve the discovery report's comparison warning first.")
     today = monitoring._day(_clock())
     end = today + timedelta(days=6)
     if end.month != today.month:
@@ -704,7 +716,7 @@ def check_campaign_tracking(website: str, campaign_id: str, version: int) -> dic
     return dict(result, version=state["version"], message="Tracking " + result["status"] + ".")
 
 
-def _test_tracking(site, cid, version, *, lease=None, required=False):
+def _test_tracking(site, cid, version, *, lease=None):
     def read(db):
         state = _load(db, site)
         if lease:
@@ -732,15 +744,25 @@ def _test_tracking(site, cid, version, *, lease=None, required=False):
         message = "Tracking " + report["status"] + "."
         _log(state, "tracking", message, current)
         _save(db, state)
-    if required and report["status"] != "verified":
-        raise ValueError(message + " " + report["issues"][0])
     return state, current
+
+
+def _check_automatic(state, card, profile, lease):
+    from .publishing import authorized
+
+    if (not authorized(state, profile, "launch") or state["settings"]["review"]
+            or card.get("automatic_cycle") != digest(lease) or card["status"] != "review"
+            or card["platform"] != "google" or _page_status(card) != "existing_destination"
+            or card["bucket"] == "proven" and not state["settings"]["reallocate"]):
+        raise ValueError("Automatic launch is outside the current authorization.")
 
 
 def _execute(site, cid, action, version, *, lease=None):
     """Persist the full reservation before network I/O. Uncertain outcomes only allow reconciliation."""
 
     def verify(state):
+        if lease and os.getenv("CAMPAIGN_MCP_REPORTING_ONLY") == "1":
+            raise ValueError("Ad changes are unavailable in reporting-only mode.")
         if lease:
             if state["lease"] != lease or not state["enabled"] or state["expires"] <= _clock():
                 raise ValueError("Review expired.")
@@ -754,10 +776,12 @@ def _execute(site, cid, action, version, *, lease=None):
             verify(state)
             card = _find(state, cid)
             if lease:
-                raise ValueError("Wait for approval.")
+                _check_automatic(state, card, profile, lease)
             _prepare(state, card, profile)
-        state, card = _test_tracking(site, cid, version, lease=lease, required=True)
+        state, card = _test_tracking(site, cid, version, lease=lease)
         version = state["version"]
+        if lease and tracking.status(card, _clock())["status"] != "verified":
+            raise ValueError("Automatic launch requires verified tracking.")
         _prepare(state, card, profile)
         if card["bucket"] == "proven":
             history = discovery.discovery_report(site)
@@ -767,14 +791,14 @@ def _execute(site, cid, action, version, *, lease=None):
             payload = workflows.live_provider(card["platform"]).validate(card)
         except Exception as exc:
             raise ValueError(
-                "Launch blocked. Check page, recent purchase event, Google access and campaign validation."
+                "Launch blocked. Check page, Google access and campaign validation."
             ) from exc
         if action == "validate":
-            return {"message": "Page, recent purchase action and Google validation passed. Nothing launched."}
+            return {"message": "Google validation passed. Nothing launched.", "tracking": card["tracking_check"]}
         # Drafts and the scheduler can share a SQLite file. Never nest their write locks.
         delivery = workflows.stage_search(card, payload)
     if action == "resume":
-        checked, _ = _test_tracking(site, cid, version, required=True)
+        checked, _ = _test_tracking(site, cid, version)
         version = checked["version"]
     pending, final = {
         "launch": ("launching", "active"),
@@ -787,6 +811,10 @@ def _execute(site, cid, action, version, *, lease=None):
         current = _find(state, cid)
         if action == "launch":
             _, profile = visibility._profile(db, site)
+            if lease:
+                _check_automatic(state, current, profile, lease)
+                if tracking.status(current, _clock())["status"] != "verified":
+                    raise ValueError("Automatic launch requires verified tracking.")
             _prepare(state, current, profile)
             if current != card:
                 raise ValueError("The launch details changed. Review again.")
@@ -807,7 +835,7 @@ def _execute(site, cid, action, version, *, lease=None):
         if action != "pause":
             tracking.require_current(current)
         current.update(status=pending, submitted=_clock())
-        state["due"] = _clock() + 900 if state["enabled"] else None
+        state["due"] = _clock() + 900 if state["enabled"] and state.get("execution") != "manual" else None
         _log(state, pending, "Scheduled rule" if lease else "Confirmed on the private board", current)
         _save(db, state)
     resource = None
@@ -828,7 +856,7 @@ def _execute(site, cid, action, version, *, lease=None):
                 card["resource"] = resource
             _log(state, result, reason, card)
             _save(db, state)
-    return {"status": result, "message": reason}
+    return {"status": result, "message": reason, "tracking": tracking.status(card, _clock())}
 
 
 @contextmanager
@@ -877,7 +905,7 @@ def _submit(site, cid, version, revision, action):
         if flow.kind == "search" or action != required or not revision or revision != card.get("delivery", {}).get("revision"):
             raise ValueError("Review this exact provider draft first.")
     ad_creation.require_local_account()
-    checked, _ = _test_tracking(site, cid, version, required=True)
+    checked, _ = _test_tracking(site, cid, version)
     version = checked["version"]
     with _review_transaction(site, cid, version, _check_delivery) as (db, state, card):
         tracking.require_current(card)
@@ -900,11 +928,11 @@ def _submit(site, cid, version, revision, action):
                     ("ad", "campaign", "campaign_id", "ad_id", "id", "ad_group_id") if k in result})
         _log(state, status, message, card)
         _save(db, state)
-    return {"status": status, "message": message}
+    return {"status": status, "message": message, "tracking": tracking.status(card, _clock())}
 
 
 def board_action(site, version, action, settings=None, campaign_id="", note="", confirmation="",
-                 landing=None, image_id=None, video_id=None, inputs=None, revision=None):
+                 landing=None, image_id=None, video_id=None, inputs=None, revision=None, execution=None, standing=None):
     """Called by LocalOnly POST only. No MCP or subscription tool grants permissions."""
     site = _site(site)
     _profile(site)
@@ -933,7 +961,13 @@ def board_action(site, version, action, settings=None, campaign_id="", note="", 
         state = _load(db, site)
         if version != state["version"]:
             raise ValueError("Refresh to review the latest decisions.")
+        if action in ("disable", "configure"):
+            db.execute("DELETE FROM autopilot_host WHERE site=?", (site,))
+            state.pop("draft_requested", None)
+            state.pop("draft_offered", None)
+            state.pop("run_once", None)
         if action == "disable":
+            state.pop("authority", None)
             state.update(enabled=False, due=None, lease=None, expires=None)
             _log(state, "disabled", "Scheduling stopped. Existing ads keep their provider end dates.")
         else:
@@ -941,9 +975,23 @@ def board_action(site, version, action, settings=None, campaign_id="", note="", 
             if action == "configure":
                 if confirmation != "configure":
                     raise ValueError("Confirm settings first.")
+                if execution is not None:
+                    if execution not in ("auto", "manual", "local"):
+                        raise ValueError("Choose a scheduling option.")
+                    state["execution"] = execution
+                from . import publishing
                 _configure(state, settings)
+                publishing.configure(state, standing, visibility._profile(db, site)[1])
+                if state.get("execution") == "manual":
+                    state["due"] = None
+            elif action == "resolve_post" and confirmation == "resolve_post":
+                post = next((p for p in state.get("posts", []) if p["status"] in ("pending", "uncertain")), None)
+                if not post:
+                    raise ValueError("No outstanding WordPress submission.")
+                post["status"] = "checked"
+                _log(state, "checked", "WordPress submission checked on the private board. No retry.")
             elif action == "run" and state["enabled"]:
-                state.update(due=_clock(), next_plan=0)
+                state.update(due=_clock(), next_plan=0, run_once=True)
             elif action in ("edit_landing", "edit_image", "edit_video"):
                 card = _find(state, campaign_id)
                 if card["status"] not in REVIEW:
@@ -982,7 +1030,7 @@ def board_action(site, version, action, settings=None, campaign_id="", note="", 
                 card["status"] = "approved" if action == "approve_copy" else action
                 reason = "Copy approved. No spend authorized." if action == "approve_copy" else note.strip()[:500]
                 _log(state, action, reason or "Board review", card)
-                if action == "changes" and state["enabled"]:
+                if action == "changes" and state["enabled"] and state.get("execution") != "manual":
                     state.update(due=_clock(), next_plan=0)
             else:
                 raise ValueError("Choose an available action.")
@@ -1010,6 +1058,9 @@ first. Use the first description as the feed post or video caption. Describe the
 Do not invent claims or returns. Use the amount supplied as a decimal string. Keep each other
 field under 500 characters and CTA under 60. Respect recent review feedback. No external actions.
 """
+    if not cfg.review:
+        prompt = prompt.replace("one private marketing test", "one public-ready Google Search test")
+        prompt += "This ad may go live automatically. Only use verifiable public claims from the brand profile. "
     safe = {
         k: brief[k]
         for k in ("site", "profile", "buyer_questions", "gaps", "briefs", "sources", "coverage", "action")
@@ -1037,10 +1088,10 @@ field under 500 characters and CTA under 60. Respect recent review feedback. No 
 
 
 def _recommend(cfg, metrics, card):
-    if metrics["tracking"] != "verified":
-        return "pause", "Landing page or purchase tracking could not be verified."
     if Decimal(metrics["spend"]) >= Decimal(card["amount"]):
         return "pause", "Campaign has reached its approved total."
+    if metrics["tracking"] != "verified":
+        return "review", "Attribution incomplete. Treat revenue as unknown."
     if cfg.client == "chat":
         return "review", "Review the latest results in chat."
     fields = {"action": {"type": "string", "enum": ["hold", "pause", "test"]}, "reason": {"type": "string"}}
@@ -1099,18 +1150,21 @@ def _refresh(site, token):
         with _store() as db:
             if _load(db, site)["lease"] != token:
                 return
+        action, reason = "check", "Provider read unavailable. Inspect the campaign. New launches blocked."
         try:
             observation = workflows.live_provider(card["platform"]).read(card)
+        except google.GoogleAccessError:
+            observation = None
+            reason = "Reconnect Google Ads in Connectors → Open source. New launches blocked."
         except Exception:  # noqa: BLE001 - isolate provider failures and block new spend
             observation = None
-        action, reason = "check", "Provider read unavailable. Inspect the campaign. New launches blocked."
         report = None
         if observation:
             action, reason = observation["status"], "Verified with Google Ads."
             if action == "active":
                 report = tracking.run(card, state["settings"], live_result=observation["metrics"]["tracking"])
                 if report["status"] != "verified":
-                    observation["metrics"]["tracking"] = "unverified"
+                    observation["metrics"].update(tracking="unverified", roas=None, revenue=None)
                 try:
                     action, reason = _recommend(cfg, observation["metrics"], card)
                 except Exception:  # noqa: BLE001 - retain verified results if model parsing fails
@@ -1126,7 +1180,7 @@ def _refresh(site, token):
                 saved.pop("tracking_check", None)
             if observation:
                 saved.update(observation)
-            saved["blocked"] = not observation or observation["metrics"]["tracking"] == "unverified"
+            saved["blocked"] = not observation
             _log(current, action, reason, saved, actual=observation and observation["metrics"])
             _save(db, current)
         if action == "pause" and cfg.optimize and cfg.mode != "advisory":
@@ -1141,6 +1195,17 @@ def _cycle(site, token):
         return
     cfg = Settings.model_validate(state["settings"])
     brief = _brief(site, cfg, online=True)
+    if (state.get("authority") or {}).get("posts_daily"):
+        from . import publishing
+        try:
+            publishing.publish(site, token, brief)
+        except Exception:
+            with _store() as db:
+                current = _load(db, site)
+                if current["lease"] != token:
+                    return
+                _log(current, "blocked", "Check WordPress credentials, content and the scheduled client.")
+                _save(db, current)
     budget = _budget(state)
     open_cards = [c for c in state["campaigns"] if c["status"] in ("ready", "review")]
     blocked = _blocked(state)
@@ -1181,6 +1246,11 @@ def _cycle(site, token):
         state = _load(db, site)
         if state["lease"] != token or state["expires"] <= _clock():
             return
+        state.pop("draft_offered", None)
+        state["draft_requested"] = bool(
+            state.get("execution") == "auto" and cfg.client == "chat" and not open_cards and not blocked
+            and (Decimal(budget["available"]) or not state["campaigns"] or state["campaigns"][0]["status"] == "changes")
+        )
         state["next_plan"] = jobs._next_run(jobs._now())
         state["research"] = {
             "questions": brief["buyer_questions"][:3],
@@ -1192,7 +1262,16 @@ def _cycle(site, token):
         _log(state, "research", brief["coverage"], decision_id=brief["decision_id"])
         card = _insert(state, proposal, brief, automatic=True, winner=winner) if proposal else None
         _save(db, state)
-    if card and card["status"] == "review" and _monitor_tracking(card):
+    if card and not cfg.review and Decimal(card["amount"]) > 0:
+        try:
+            _execute(site, card["id"], "launch", None, lease=token)
+        except ValueError as exc:
+            with _store() as db:
+                current = _load(db, site)
+                if current["lease"] == token:
+                    _log(current, "blocked", str(exc), card)
+                    _save(db, current)
+    elif card and card["status"] == "review" and _monitor_tracking(card):
         _test_tracking(site, card["id"], None, lease=token)
 
 
@@ -1210,34 +1289,51 @@ def run_due():
             )
         ]
     for site in sites:
-        token = uuid4().hex
-        with _store() as db:
-            if not _load(db, site)["enabled"]:
-                continue
-            if not db.execute(
-                """UPDATE autopilot SET lease=?,expires=? WHERE site=? AND due<=?
-                                AND coalesce(expires,0)<=?""",
-                (token, _clock() + 1200, site, _clock(), _clock()),
-            ).rowcount:
-                continue
-        failed = False
-        try:
-            _cycle(site, token)
-        except Exception as exc:  # noqa: BLE001 - isolate failures by site
-            failed = True
-            LOG.warning("Autopilot review failed (%s)", type(exc).__name__)
-        with _store() as db:
-            state = _load(db, site)
-            if state["lease"] != token:
-                continue
-            due = jobs._next_run(jobs._now())
-            if failed:
-                _log(
-                    state,
-                    "blocked",
-                    "Review incomplete. Check website setup, client sign-in and model output.",
-                )
-            if any(c["status"] in HELD - {"ended"} or _monitor_tracking(c) for c in state["campaigns"]):
-                due = min(due, _clock() + 3600)
-            state.update(due=due, lease=None, expires=None)
-            _save(db, state)
+        run_site(site)
+
+
+def run_site(site, trigger="local", host=None):
+    """All triggers compete for the same due time and expiring lease."""
+    from .execution import describe
+
+    token = uuid4().hex
+    with _store() as db:
+        state = _load(db, site)
+        info = describe(db, state)
+        if not state["enabled"]:
+            return "stop"
+        if trigger == "local":
+            if info["mode"] != "local" and not state.get("run_once"):
+                return "standby"
+        elif info["mode"] != trigger or info.get("host") != host:
+            return "standby"
+        if not db.execute(
+            """UPDATE autopilot SET lease=?,expires=? WHERE site=? AND due<=?
+                            AND coalesce(expires,0)<=?""",
+            (token, _clock() + 1200, site, _clock(), _clock()),
+        ).rowcount:
+            return "idle"
+    failed = False
+    try:
+        _cycle(site, token)
+    except Exception as exc:  # noqa: BLE001 - isolate failures by site
+        failed = True
+        LOG.warning("Autopilot review failed (%s)", type(exc).__name__)
+    with _store() as db:
+        state = _load(db, site)
+        if state["lease"] != token:
+            return "cancelled"
+        due = jobs._next_run(jobs._now())
+        if failed:
+            _log(
+                state,
+                "blocked",
+                "Review incomplete. Check website setup, client sign-in and model output.",
+            )
+        if any(c["status"] in HELD - {"ended"} or _monitor_tracking(c) for c in state["campaigns"]):
+            due = min(due, _clock() + 3600)
+        state.pop("run_once", None)
+        state.update(due=None if info["mode"] == "manual" else due, lease=None, expires=None)
+        state["last_trigger"] = trigger
+        _save(db, state)
+    return "failed" if failed else "reviewed"

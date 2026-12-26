@@ -8,6 +8,14 @@ from campaign_mcp.cli import server
 
 
 class HookWritingTests(unittest.TestCase):
+    def test_render_review_reaches_generation_and_save_instructions(self):
+        tools = {tool.name: tool.description for tool in asyncio.run(server.list_tools())}
+        for instructions in (self.creative_workflow(), server.instructions, tools["prepare_ad"],
+                             tools["create_media"], tools["save_creative_board"]):
+            self.assertIn("inspect every rendered slide and crop at phone size", instructions)
+            self.assertIn("Keep essential qualifications", instructions)
+            self.assertIn("render again and repeat the check", instructions)
+
     def setUp(self):
         from tests_support import campaign_profile
         campaign_profile(self)
@@ -16,8 +24,15 @@ class HookWritingTests(unittest.TestCase):
             designs.save_brand_profile("example.com", doc, "Saved")
         designs.save_brand_design("example.com", "Saved")
 
+    def creative_workflow(self):
+        from campaign_mcp.catalog import _campaign_plan
+        kickoff = asyncio.run(server.get_prompt("campaign", {})).messages[0].content.text
+        self.assertIn("record_campaign_research", kickoff)
+        self.assertNotIn("Generate the graphics", kickoff)
+        return _campaign_plan("")
+
     def test_hook_demo_is_discoverable_without_paid_generation(self):
-        prompt = asyncio.run(server.get_prompt("campaign", {})).messages[0].content.text
+        prompt = self.creative_workflow()
         tools = {tool.name: tool.description for tool in asyncio.run(server.list_tools())}
         path = "hook-and-demo/SKILL.md"
         for entry in (prompt, server.instructions, tools["load_writing_skill"], tools["save_creative_board"],
@@ -28,7 +43,7 @@ class HookWritingTests(unittest.TestCase):
                 asyncio.run(server.call_tool("load_writing_skill", {"document": name}))
 
     def test_video_direction_comes_before_cost_approval(self):
-        prompt = asyncio.run(server.get_prompt("campaign", {})).messages[0].content.text
+        prompt = self.creative_workflow()
         tools = {tool.name: tool.description for tool in asyncio.run(server.list_tools())}
         for instructions in (prompt, server.instructions, tools["list_media_models"], tools["create_media"]):
             self.assertIn("load_writing_skill for video-ad-creative/SKILL.md", instructions)
@@ -38,7 +53,7 @@ class HookWritingTests(unittest.TestCase):
                             instructions.index("ask separately for approval of the estimated cost"))
 
     def test_campaign_and_direct_copy_load_full_skills_in_order(self):
-        prompt = asyncio.run(server.get_prompt("campaign", {})).messages[0].content.text
+        prompt = self.creative_workflow()
         tools = {tool.name: tool for tool in asyncio.run(server.list_tools())}
         for instructions in (prompt, server.instructions, tools["prepare_ad"].description):
             with self.subTest(entry=instructions[:40]):
@@ -51,12 +66,13 @@ class HookWritingTests(unittest.TestCase):
         self.assertIn("Save the chosen tagline's hook", prompt)
 
     def test_static_concepts_pair_copy_with_visuals_before_rendering(self):
-        prompt = asyncio.run(server.get_prompt("campaign", {})).messages[0].content.text
+        prompt = self.creative_workflow()
         tools = {tool.name: tool for tool in asyncio.run(server.list_tools())}
         for instructions in (prompt, server.instructions, tools["prepare_ad"].description):
             self.assertIn("4–9 words", instructions)
             self.assertIn("primary ad copy, off the graphic", instructions)
-            self.assertIn("separate supporting line", instructions)
+            self.assertIn("Do not add subheadings", instructions)
+            self.assertNotIn("Write a separate supporting line", instructions)
             self.assertLess(instructions.index("one-line visual idea"), instructions.index("humanizer/SKILL.md"))
         self.assertLess(prompt.index("agree the tagline and visual idea"), prompt.index("Generate the graphics"))
         self.assertNotIn("describe pictures yet", prompt)
@@ -64,9 +80,11 @@ class HookWritingTests(unittest.TestCase):
         for instructions in (prompt, tools["create_media"].description, tools["save_creative_board"].description):
             self.assertIn("Keep primary ad copy in the caption or body", instructions)
             self.assertIn("legible at phone size", instructions)
+            self.assertIn("Do not add subheadings", instructions)
+            self.assertNotIn("Include the supporting line", instructions)
 
     def test_static_logo_guidance_reaches_campaign_and_direct_tools(self):
-        prompt = asyncio.run(server.get_prompt("campaign", {})).messages[0].content.text
+        prompt = self.creative_workflow()
         tools = {tool.name: tool.description for tool in asyncio.run(server.list_tools())}
         for entry, instructions in {
             "campaign": prompt, "server": server.instructions, "prepare": tools["prepare_ad"],

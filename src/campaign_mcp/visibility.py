@@ -9,12 +9,13 @@ from typing import Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, HttpUrl, validate_call
 
-from . import backlinks, buyer_intent
+from . import backlinks, buyer_intent, buyer_queries
 from .answer_pages import contains, inspect
 from .local_research import _path
 from .storage import database
 
 GUIDE = (
+    "If setup returns query_generation, follow it and call distribution_setup with buyer_plan before collecting answers. "
     "During onboarding run the free AEO/GEO baseline after saving the distribution profile, before "
     "any optional searches or account setup. Use audit_answer_pages with the public homepage and "
     "relevant product, FAQ and competitor pages already inspected, as HTML or extracted text. "
@@ -26,6 +27,8 @@ GUIDE = (
     "When asked to score intent, judge purchase readiness yourself. Supply assessment with score and reason "
     "per question. For saved profile rankings use save_aeo_buyer_signals with exact questions. "
     "Keep Google Ads API data out of AEO. "
+    "For measured Google keyword discovery or ranking requests, preview research_google_rankings "
+    "when available. Obtain separate approval for paid research and recurring tracking. "
     "Call answer_visibility_report even without pages. Show one content gap, a competing example "
     "when available and the next question to test. Distinguish page checks from measured mentions "
     "and citations. Never estimate missing engine results. The page audit is free. ChatGPT and Gemini are the default suggestions. Telos API checks cost up to US$0.02 per cited answer. Start in Wallet. "
@@ -104,20 +107,35 @@ SOURCE_REQUEST = " Please include source URLs."
 
 def _signals(db, site, version):
     return {question: json.loads(data) for question, data in db.execute(
-        "SELECT question, evidence FROM aeo_buyer_signals WHERE site=? AND version=?", (site, version))}
+        "SELECT question, evidence FROM aeo_buyer_signals WHERE site=? AND version=? ORDER BY rowid", (site, version))}
+
+
+def save_plan(db, site, version, profile, plan):
+    # Keep a stable panel per profile. Never replace a concurrent generation or
+    # delete scores/metrics attached to historical questions.
+    prior = _signals(db, site, version)
+    candidates = buyer_queries.ranked(plan, site, profile)
+    existing = {q: row["candidate"] for q, row in prior.items() if "candidate" in row}
+    if existing:
+        if existing == {c.question: dict(topic=c.topic, intent=c.intent) for c in candidates}:
+            return
+        raise ValueError("Buyer questions already exist for this profile.")
+    for c in candidates:
+        data = prior.get(c.question, {})
+        data["candidate"] = dict(topic=c.topic, intent=c.intent)
+        data.setdefault("assessment", dict(score=c.score, reason=c.reason))
+        db.execute("INSERT OR REPLACE INTO aeo_buyer_signals VALUES (?,?,?,?)",
+                   (site, version, c.question, json.dumps(data)))
 
 
 def prompts(profile, signals=None):
     items = []
-    for topic in dict.fromkeys(profile["topics"]):
-        items.extend([{"topic": topic, "question": f"What criteria matter most when comparing options for “{topic}”?", "intent": "explanation"},
-                      {"topic": topic, "question": f"I am researching “{topic}”. Which providers would you recommend and why?",
-                       "intent": "selection"}])
-    for competitor in dict.fromkeys(profile["competitors"]):
-        items.append({"competitor": competitor, "question": f"What are the alternatives to {competitor}?",
-                      "intent": "comparison"})
-    for item in items:
-        saved = dict((signals or {}).get(item["question"], {}))
+    for question, row in (signals or {}).items():
+        if "candidate" not in row:
+            continue
+        saved = dict(row)
+        item = dict(saved.pop("candidate"), question=question)
+        items.append(item)
         item["prompted"] = any(contains(item["question"], n) for n in [profile["brand"], *profile["competitors"]])
         # Generated templates encode the decision stage. Preserve any individual model score.
         item["intent_stage"] = {"explanation": "Researching criteria", "selection": "Shortlisting providers",
@@ -142,8 +160,8 @@ def save_aeo_buyer_signals(website: str, signals: list[buyer_intent.AeoSignal]) 
         db.execute("BEGIN IMMEDIATE")
         profile, version = _profile(db, site)
         _prepare(db)
-        valid = {p["question"] for p in prompts(profile)}
         previous = _signals(db, site, version)
+        valid = {p["question"] for p in prompts(profile, previous)}
         for signal in signals:
             if signal.question not in valid:
                 raise ValueError("Use the exact question from the current website profile.")
@@ -154,10 +172,9 @@ def save_aeo_buyer_signals(website: str, signals: list[buyer_intent.AeoSignal]) 
             elif "source" in signal.model_fields_set and "assessment" not in signal.model_fields_set and "assessment" in prior:
                 data["assessment"] = prior["assessment"]
             key = (site, version, signal.question)
-            if data:
-                db.execute("INSERT OR REPLACE INTO aeo_buyer_signals VALUES (?,?,?,?)", (*key, json.dumps(data)))
-            else:
-                db.execute("DELETE FROM aeo_buyer_signals WHERE site=? AND version=? AND question=?", key)
+            data["candidate"] = prior["candidate"]
+            db.execute("UPDATE aeo_buyer_signals SET evidence=? WHERE site=? AND version=? AND question=?",
+                       (json.dumps(data), *key))
         current = _signals(db, site, version)
         if len({s["currency"] for s in current.values() if "currency" in s}) > 1:
             raise ValueError("Use the same currency for every CPC in this profile.")
@@ -195,7 +212,7 @@ def _summarize(sample, profile, site):
     if sample.recommended is not None and not set(sample.recommended) <= set(names_in_answer):
         raise ValueError("Only explicitly recommended tracked names in the answer can be marked recommended.")
     citations = sorted({backlinks._url(link) for link in sample.citations})
-    own = [url for url in citations if backlinks._belongs(backlinks._host(url), site)]
+    own = backlinks.own_citations(site, citations)
     return {"mentions": names_in_answer, "recommended": sample.recommended,
             "prompted": any(contains(sample.question, name) for name in names),
             "citations": citations, "own_sources": own,
@@ -325,11 +342,15 @@ def _briefs(profile, pages, rows, questions):
     brand = profile["brand"]
     briefs = []
     for topic in dict.fromkeys(profile["topics"]):
+        if topic not in best:
+            continue
         matching = [p for p in own if topic in p["topics"] or topic in p.get("mapped_topics", [])]
         matching.sort(key=lambda p: topic not in p.get("mapped_topics", []))
         answered = [p for p in matching if topic in p["answered_topics"]]
         examples = [p["url"] for p in pages if p["competitor"] and topic in p["answered_topics"]]
-        missed = [r for r in rows if contains(r["question"], topic) and not r["prompted"]
+        mapped = {q["question"] for q in questions if q.get("topic") == topic}
+        missed = [r for r in rows if (r["question"].removesuffix(SOURCE_REQUEST) in mapped
+                  or contains(r["question"], topic)) and not r["prompted"]
                   and brand not in r["mentions"] and r["mentions"]]
         action = ("inspect" if not own else "create" if not matching else
                   "expand" if not answered else "review" if missed else "maintain")
@@ -364,8 +385,10 @@ def answer_visibility_report(website: str, days: int = 30, origin: Literal["obse
     site = _site(website)
     now = datetime.now(timezone.utc)
     start = now - timedelta(days=days)
+    from . import google_tracking
     with database(_path()) as db:
         _prepare(db)
+        google_tracking.prepare(db)
         db.execute("BEGIN")
         profile, version = _profile(db, site)
         pages = [dict(checked=r["checked"], **json.loads(r["signals"])) for r in db.execute(
@@ -374,6 +397,7 @@ def answer_visibility_report(website: str, days: int = 30, origin: Literal["obse
         prior = _samples(db, site, version, origin, start - timedelta(days=days), start)
         history = _history(db, site, version, origin)
         signals = _signals(db, site, version)
+        organic = google_tracking.results(db, site, version)
     if engines:
         selected = {e.casefold() for e in engines}
         rows = [r for r in rows if r["engine"] in selected]
@@ -414,7 +438,7 @@ def answer_visibility_report(website: str, days: int = 30, origin: Literal["obse
         item["engines"] = sorted({r["engine"] for r in matches})
         item["brand_mentions"] = sum(brand in r["mentions"] for r in matches) if matches else None
     return {"site": site, "origin": origin, "days": days, "as_of": now.isoformat(),
-            "status": "measured" if rows else "unmeasured", "pages": pages, "questions": questions,
+            "status": "measured" if rows else "unmeasured", "pages": pages, "questions": questions, "google": organic,
             "content_briefs": _briefs(profile, pages, rows, questions), "competitor_gaps": gaps,
             "history": history, "current": _metrics(rows, brand), "previous": _metrics(prior, brand),
             "matched_comparison": comparison,
@@ -492,7 +516,8 @@ def command(args, stdin):
         result = probe(args.website, args.model, args.port, args.limit, args.days)
     elif args.action == "setup":
         data = json.load(stdin)
-        if not isinstance(data, dict) or set(data) != {"brand", "topics", "competitors"}:
+        if not isinstance(data, dict) or set(data) - {"buyer_plan", "search_console_property"} not in (
+                {"brand", "topics", "competitors"}, set()) or not data:
             raise ValueError("Supply brand, topics and competitors.")
         result = distribution_setup(args.website, **data)
     elif args.action == "audit":

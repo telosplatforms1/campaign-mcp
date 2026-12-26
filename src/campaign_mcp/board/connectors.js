@@ -164,13 +164,13 @@ export async function connectors(page, request) {
     }, true));
   }
 
-  function telosLogin(read_only, platform) {
+  function telosLogin(read_only, platform, target = {}) {
     // Reserve a tab synchronously so browser popup protection allows a single-click handoff.
     const tab = window.open('about:blank', '_blank');
     if (tab) tab.opener = null;
     run(async () => {
       try {
-        const { url, status } = await post(platform ? 'telos_connect' : 'telos_login', { platform, read_only });
+        const { url, status } = await post(platform ? 'telos_connect' : 'telos_login', { platform, read_only, ...target });
         if (status === 'connected') {
           tab?.close();
           await load(true);
@@ -203,19 +203,27 @@ export async function connectors(page, request) {
       allowAds && !data.reporting_only && h('option', { value: 'ads', selected: hosted }, 'Reporting and ads'));
   }
 
-  function login(platform, previousAccess) {
+  function login(platform, previousAccess, connectionId, adding = false) {
+    const label = adding && h('input', { required: true, maxLength: 80, placeholder: 'Personal' });
     const level = levelSelect(!hosted || data.telos.can_write);
     if (previousAccess === 'read') level.value = 'read';
     if (previousAccess === 'read_and_write' && level.options.length > 1) level.value = 'ads';
     const apiKey = hosted && platform === 'openai';
-    show('Connect ' + names[platform], [note(hosted
+    show((adding ? 'Add account for ' : 'Connect ') + names[platform], [
+      label && h('label', {}, 'Account label', label), note(hosted
       ? apiKey ? 'Enter your advertiser API key on the Telos page.' : 'Approve this platform in Telos, then return here.'
       : 'Approve access in your browser. The sign-in is saved in this local profile.'),
     !apiKey && h('label', {}, 'Access', level), note('Creating ads still requires separate approval.')],
     button('Continue', () => {
       const readOnly = level.value === 'read';
+      if (label) {
+        const name = label.value.trim().toLowerCase();
+        const taken = name === 'default' || remote.some(r => r.platform === platform && r.label?.toLowerCase() === name);
+        label.setCustomValidity(!name || taken ? 'Enter a unique account label.' : '');
+        if (!label.reportValidity()) return;
+      }
       dialog.close();
-      if (hosted) telosLogin(readOnly, platform);
+      if (hosted) telosLogin(readOnly, platform, adding ? { add_label: label.value.trim() } : { connection_id: connectionId });
       else check(platform, 'connect', readOnly);
     }, true));
   }
@@ -328,10 +336,13 @@ export async function connectors(page, request) {
     const status = hosted ? row?.status || 'unknown' : checks.get(p) || row.status;
     const actions = [];
     if (hosted) {
+      if (saved && row.connection_id && remote.find(r => r.platform === p) === row) {
+        actions.push(button('Add account', () => login(p, 'read', null, true)));
+      }
       if (row && ['not_connected', 'reconnect', 'expiring'].includes(status)) {
-        actions.push(button(saved ? 'Reconnect' : 'Connect', () => login(p, saved ? row.access : null)));
+        actions.push(button(saved ? 'Reconnect' : 'Connect', () => login(p, saved ? row.access : null, row.connection_id)));
       } else if (row?.access === 'read' && data.telos.can_write && !data.reporting_only) {
-        actions.push(button('Change access', () => login(p)));
+        actions.push(button('Change access', () => login(p, null, row.connection_id)));
       }
     } else {
       if (row.ready) actions.push(button(saved ? 'Reconnect' : 'Connect', () => login(p, saved ? row.access : null)));
@@ -341,7 +352,7 @@ export async function connectors(page, request) {
     }
     const method = !hosted && row.saved.length && !saved ? data.store : row?.automatic ? 'Auto-renews' : row?.expires ? 'Expires ' + row.expires
       : hosted ? p === 'openai' ? 'Advertiser API key' : 'Via Telos' : methods[p];
-    return h('tr', {}, h('th', { scope: 'row' }, guideButton(p)),
+    return h('tr', {}, h('th', { scope: 'row' }, guideButton(p), hosted && row?.label && note(row.label)),
       h('td', {}, h('span', { class: 'cx-state', 'data-state': status },
         !hosted && !checks.has(p) && status === 'connected' ? 'Sign-in saved' : states[status])),
       h('td', { 'data-label': 'Access' }, status === 'not_connected' ? '—' : row?.access === 'read_and_write' && (data.reporting_only || (hosted && !data.telos.can_write))
@@ -364,7 +375,7 @@ export async function connectors(page, request) {
     };
     const hostedSetup = (key) => telos.origin && external(data.guides.telos[key].links[0].url, 'Open in Telos');
     return h('section', { class: 'cx-sources', 'aria-label': 'Other connectors' },
-      hosted && telos.signed_in && telos.can_write && !data.reporting_only && telos.manage_url &&
+      hosted && telos.signed_in && (telos.isolated || telos.can_write && !data.reporting_only) && telos.manage_url &&
         external(telos.manage_url, 'Manage in Telos'),
       hosted && telos.origin && external(telos.origin + '/platform/connectors', 'All Telos connectors'),
       hosted ? details('github', hostedSetup('github'))
@@ -372,28 +383,31 @@ export async function connectors(page, request) {
       hosted ? details('posthog', hostedSetup('posthog'))
         : details('posthog', button('Setup', () => guideDialog('posthog')), 'Analytics & revenue'),
       details('research', open('/signals', 'View signals')),
-      !hosted && [keyRow('xai'), keyRow('perplexity'), research.keys.ad_export && keyRow('ad_export'), research.keys.wordpress && keyRow('wordpress')],
+      !hosted && [keyRow('xai'), keyRow('perplexity'), keyRow('dataforseo'), keyRow('x_library'), research.keys.ad_export && keyRow('ad_export'), research.keys.wordpress && keyRow('wordpress')],
       details('ai_search', open('/wallet', 'Wallet')),
       details('haro', open('/haro/', 'HARO inbox')));
   }
 
   function render() {
-    const { signed_in } = data.telos;
+    const { signed_in, isolated } = data.telos;
     localTab.setAttribute('aria-pressed', String(!hosted));
     telosTab.setAttribute('aria-pressed', String(hosted));
-    const title = hosted ? (signed_in ? 'Signed in to Telos' : 'Connect through Telos') : 'Ad accounts on this device';
-    const level = levelSelect(true);
-    const upgrade = hosted && signed_in && !data.reporting_only && !data.telos.can_write &&
+    const testControls = hosted && isolated && h('div', { class: 'cx-intro' },
+      note('Test profile. Connect through Telos with reporting access. Previous campaign history stays separate.'),
+      signed_in && button('Sign out of test profile', () => forget()));
+    const upgrade = hosted && signed_in && !isolated && !data.reporting_only && !data.telos.can_write &&
       h('div', { class: 'cx-intro' },
-        note('This session has reporting access only. Each ad still requires approval.'),
+        note('This DF session has reporting access only. To prepare ads, authorize ad management in Telos. Each ad still requires approval.'),
         button('Enable ad management', () => telosLogin(false)));
+    const title = hosted ? (signed_in ? 'Signed in to Telos' : 'Connect through Telos') : 'Ad accounts on this device';
+    const level = levelSelect(!isolated);
     const controls = hosted && !signed_in && h('div', { class: 'cx-actions' },
-      !data.reporting_only && level,
+      !isolated && !data.reporting_only && level,
       button('Sign in to Telos', () => telosLogin(level.value === 'read'), true));
     const headers = ['Platform', 'Status', 'Access', 'Sign-in', 'Actions'];
     const providers = hosted ? remote || [...data.local, { platform: 'microsoft' }] : data.local;
-    panel.replaceChildren(...[controls, upgrade,
-      !hosted && signed_in && h('div', { class: 'cx-intro' },
+    panel.replaceChildren(...[testControls, controls, upgrade,
+      !hosted && !isolated && signed_in && h('div', { class: 'cx-intro' },
         note('Telos is active. Sign out to use local credentials.'), button('Sign out', () => forget())),
       hosted && !signed_in
         ? h('ul', { class: 'cx-providers' }, providers.map(({ platform }) => h('li', {}, guideButton(platform))))

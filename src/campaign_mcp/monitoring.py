@@ -17,7 +17,7 @@ from .storage import managed_file
 Section = Literal["research", "competitors", "competitor_ads", "visibility", "backlinks", "articles",
                   "content", "haro", "sentiment", "advertising", "website"]
 Source = Literal["public", "codex", "claude", "managed"]
-Platform = Literal["google", "reddit", "linkedin", "openai"]
+Platform = Literal["google", "reddit", "linkedin", "openai", "meta", "x", "microsoft", "tiktok"]
 # Zero means each of the two daily reports. Other intervals count Toronto calendar days.
 SECTIONS = {
     "research": ("Research topics", 0), "competitors": ("Competitor websites", 1),
@@ -84,7 +84,7 @@ def latest(db, start, end, limit):
 
 def _config():
     return dict(enabled=False, categories=list(SECTIONS), source="managed" if managed_file() else "public",
-                platforms=[])
+                platforms=[], connected_reports=not managed_file())
 
 
 def _read(db, site, limit):
@@ -131,10 +131,11 @@ def configure_monitoring(website: str, enabled: StrictBool, categories: list[Sec
                          visibility_max_cost_micros: int | None = None,
                          aeo_budget_micros: StrictInt | None = None,
                          aeo_frequency: Literal["daily", "weekly"] | None = None,
-                         aeo_only: StrictBool = False) -> dict:
+                         aeo_only: StrictBool = False, connected_reports: StrictBool | None = None) -> dict:
     """Opt in, edit, or pause both scheduled reports after explicit user confirmation. Requires Website setup.
     Public uses public pages and saved evidence. Local codex/claude also share public site, topics and competitors
-    with the signed-in client. Telos uses managed research. Live local ad reporting requires selected platforms.
+    with the signed-in client. Telos uses managed research. The advertising check defaults to connected
+    reporting platforms. Set connected_reports=false to use only an explicit platform selection.
     Choose exact engine names from monitoring_report. Guided queues send nothing. Automatic engines require consent.
     For a priced Telos engine disclose billing and obtain explicit recurring approval first.
     Pass its exact unit_micros as visibility_max_cost_micros. Include the approved monthly USD cap in
@@ -152,7 +153,7 @@ def configure_monitoring(website: str, enabled: StrictBool, categories: list[Sec
         row, _ = _read(db, site, 0)
         config = json.loads(row["config"]) if row else _config()
         if aeo_only:
-            if not enabled or source or platforms is not None or categories is not None:
+            if not enabled or source or platforms is not None or categories is not None or connected_reports is not None:
                 raise ValueError("Supply only paid engines, budget and frequency for this change.")
             if not config["enabled"]:
                 config = _config()
@@ -167,7 +168,11 @@ def configure_monitoring(website: str, enabled: StrictBool, categories: list[Sec
         for key, value in (("categories", categories), ("platforms", platforms)):
             if value is not None:
                 config[key] = list(dict.fromkeys(value))
-        if platforms is not None:
+        if connected_reports is not None:
+            config["connected_reports"] = connected_reports
+            if connected_reports:
+                config["platforms"] = []
+        elif platforms is not None:
             config["connected_reports"] = False
         if engines is not None:
             choices = collectors.options(site)
@@ -249,6 +254,9 @@ def _build(site, config, prior, now, requested):
     due = {key for key in config["categories"] if key not in before or not SECTIONS[key][1]
            or before[key]["state"] == "failed" or (requested and key == "visibility")
            or (_day(now) - _day(before[key]["checked"])).days >= SECTIONS[key][1]}
+    if not requested and "visibility" in due:
+        from .google_tracking import refresh_due
+        refresh_due(site)
     check = Checks(site, profile, config, now, due)
     rows = []
     for key, (label, _) in SECTIONS.items():

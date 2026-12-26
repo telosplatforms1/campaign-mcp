@@ -1,0 +1,64 @@
+:is(select, .dropdown-trigger) {
+  box-sizing: border-box;
+  min-height: 36px;
+  max-width: 100%;
+  padding: 7px 14px;
+  border: 1px solid var(--line, #ded5c1);
+  border-radius: 9px;
+  background: var(--control, #fff);
+  color: var(--ink, currentColor);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 20px;
+  cursor: pointer;
+}
+:is(select, .dropdown-trigger):enabled:hover { border-color: var(--accent, #2d6d5f); }
+:is(select, .dropdown-trigger):disabled { cursor: default; opacity: .55; }
+.dropdown-trigger { display: inline-flex; align-items: center; justify-content: space-between; gap: 12px; }
+.dropdown-trigger .icon { width: 16px; height: 16px; }
+
+select:not([multiple]) {
+  appearance: none;
+  padding-inline-end: 34px;
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%),
+    linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position: right 17px center, right 12px center;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+}
+select:not([multiple]):dir(rtl) { background-position: left 12px center, left 17px center; }
+
+.picker {
+  padding: 4px;
+  border: 1px solid var(--line, #ded5c1);
+  border-radius: 10px;
+  background: var(--control, #fff);
+  color: var(--ink, currentColor);
+  box-shadow: 0 6px 20px #0002;
+}
+.picker label { padding: 7px 10px; border-radius: 6px; }
+.picker label:is(:hover, :focus-within) { background: var(--hover, #f1ecdf); }
+
+@supports (appearance: base-select) {
+  @media (forced-colors: none) {
+    select:not([multiple]), select:not([multiple])::picker(select) { appearance: base-select; }
+    select:not([multiple]) { gap: 12px; padding-inline-end: 10px; background-image: none; }
+    select:not([multiple])::picker(select) {
+      margin-block-start: 4px;
+      padding: 4px;
+      border: 1px solid var(--line, #ded5c1);
+      border-radius: 10px;
+      background: var(--control, #fff);
+      color: var(--ink, currentColor);
+      box-shadow: 0 6px 20px #0002;
+    }
+    select:not([multiple]) option { padding: 7px 10px; border-radius: 6px; font-size: 14px; }
+    select:not([multiple]) option:disabled { opacity: .5; }
+    select:not([multiple]) option:enabled:is(:hover, :focus) { background: var(--hover, #f1ecdf); }
+  }
+}
+
+@media (forced-colors: active) {
+  select:not([multiple]) { appearance: auto; background-image: none; padding-inline-end: 14px; }
+}

@@ -27,14 +27,16 @@ NAMES = {
     "reddit": "Reddit Ads", "linkedin": "LinkedIn Ads", "google": "Google Ads", "x": "X Ads",
     "meta": "Meta Ads", "openai": "ChatGPT Ads", "tiktok": "TikTok Ads", "microsoft": "Microsoft Advertising",
     "github": "GitHub", "posthog": "PostHog", "research": "Research signals", "xai": "xAI",
-    "perplexity": "Perplexity", "ai_search": "AI search", "haro": "HARO", "connectively": "Connectively",
-    "email": "Email digests",
+    "perplexity": "Perplexity", "dataforseo": "DataForSEO", "ai_search": "AI search", "haro": "HARO", "connectively": "Connectively",
+    "email": "Email digests", "x_library": "X Ads Repository",
 }
 FIELD_LABELS = {
     "DF_WP_SITE": "Website domain", "DF_WP_USER": "WordPress username",
     "DF_WP_APP_PASSWORD": "Application password (without spaces)",
     "DF_POSTHOG_SITE": "Website domain", "DF_AD_ACCOUNTS": "Ad accounts (JSON)",
     "DF_POSTHOG_REGION": "Project region (us or eu)", "DF_POSTHOG_PROJECT_KEY": "Project ingestion key",
+    "CAMPAIGN_MCP_X_LIBRARY_TOKEN": "App bearer token",
+    "DATAFORSEO_LOGIN": "API login", "DATAFORSEO_PASSWORD": "API password",
     "META_ADS_CLIENT_ID": "App ID", "GOOGLE_ADS_CLIENT_ID": "Desktop client ID",
     "GOOGLE_ADS_CLIENT_SECRET": "Client secret", "REDDIT_ADS_CLIENT_SECRET": "Client secret",
     "OPENAI_ADS_API_KEY": "Advertiser API key", "XAI_API_KEY": "API key", "PERPLEXITY_API_KEY": "API key",
@@ -133,6 +135,15 @@ def _local():
              "Enter it in Advertiser API key, select Save credentials."],
             "Use an account-specific read-only advertiser key for reports. A model API key cannot access ads.",
             "If key creation is missing, check Ads Manager access with the account admin. Replace revoked keys in Manage."),
+        "x_library": _entry(
+            [("X Developer Console", "https://console.x.com/"),
+             ("Ads Repository API", "https://help.x.com/en/business-and-advertising/ads-transparency")],
+            ["Choose an X developer app with access to user lookup, post lookup and the Ads Repository.",
+             "Copy the app bearer token into this form and save it on this device.",
+             "In Competitor ads, enter a website and check the X handle before confirming."],
+            "Reads public X accounts, promoted posts and EU ad reports.",
+            "Check the app token, API access and available credits. X Ads account sign-in is separate.",
+            "X user and post lookups can use paid API credits. Review your X spending limit before connecting."),
         "xai": _entry(
             [XAI, ("xAI quickstart", "https://docs.x.ai/docs/tutorial")],
             ["Select your team in the xAI console and review its API credits.",
@@ -140,6 +151,14 @@ def _local():
              "Save the key under xAI. Add Perplexity for combined research, then run a topic and check Research signals."],
             "Use the team that owns the research budget. No X Ads app is required.",
             "Complete any browser check yourself. Check API credits, model access and the worker’s device profile.", KEY_COST),
+        "dataforseo": _entry(
+            [("API Access", "https://app.dataforseo.com/api-access"),
+             ("Authentication", "https://docs.dataforseo.com/v3/auth/")],
+            ["Open API Access and find the API login and API password.",
+             "Save both under DataForSEO on this device.",
+             "Ask your agent to preview Google rankings for your website before approving research."],
+            "Use the account that funds Google keyword and ranking checks.",
+            "Check API credentials and available DataForSEO credit. A website password will not work.", KEY_COST),
         "perplexity": _entry(
             [PPLX, ("API key help", "https://docs.perplexity.ai/getting-started/quickstart")],
             ["Choose a project in the API Console and check its billing and credits.",
@@ -313,6 +332,9 @@ def connector_setup_guide(provider: str = "", approach: Approach | None = None) 
         return {"providers": {mode: {k: g["name"] for k, g in rows.items()} for mode, rows in choices.items()},
                 "next": "Choose a listed provider and approach for its instructions."}
     guides = [rows[key] for rows in choices.values() if key in rows]
+    if not guides and key == "x_library":
+        return {"available": False, "provider": key, "alternative": "open_source",
+                "message": "Set up X Ads Repository under Open source on this device."}
     if not guides:
         return {"available": False, "provider": key,
                 "message": "Microsoft Advertising is available through Telos only." if key == "microsoft"

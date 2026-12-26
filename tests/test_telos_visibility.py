@@ -4,6 +4,7 @@ from uuid import uuid4
 
 import httpx
 import pytest
+from df_query_fixtures import panel
 from mcp.server.fastmcp import FastMCP
 from campaign_mcp import catalog, collectors, distribution, managed, monitoring, telos_visibility as tv, visibility
 from campaign_mcp.storage import use_campaign_file
@@ -21,7 +22,7 @@ def hosted(tmp_path, monkeypatch):
     owner = uuid4()
     path = managed.owner_file(tmp_path, owner)
     with use_campaign_file(path):
-        distribution.distribution_setup(SITE, "Telos", ["AI agent memory"], ["Mem0"], approach="telos")
+        distribution.distribution_setup(SITE, "Telos", ["AI agent memory"], ["Mem0"], approach="telos", buyer_plan=panel("AI agent memory"))
         yield path, owner
 
 

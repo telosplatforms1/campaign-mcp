@@ -66,6 +66,25 @@ def destination(value: str, site: str | None = None) -> str:
     return str(url)
 
 
+class LandingInputs(BaseModel):
+    """Copy for a private build. Supply the actual signup URL, never a guessed endpoint."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    site: str = Field(default="", max_length=253)
+    signup_url: str = Field(default="", max_length=1500)
+    page_title: str = Field(default="", max_length=180)
+    page_body: str = Field(default="", max_length=900)
+    cta: str = Field(default="", max_length=60)
+
+    @model_validator(mode="after")
+    def clean(self):
+        if self.site:
+            self.site = backlinks._host(self.site if "://" in self.site else "https://" + self.site)
+        if self.signup_url:
+            self.signup_url = destination(self.signup_url)
+        return self
+
+
 class SitePreview(BaseModel):
     """Agent checks for the current revision. Never fetch arbitrary preview URLs from the worker."""
 

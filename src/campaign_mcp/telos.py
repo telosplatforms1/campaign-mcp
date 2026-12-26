@@ -47,6 +47,8 @@ def _private_text(path: Path) -> str:
 
 def _cli_headers(error: type[Exception], scope: str) -> dict[str, str] | None:
     """Only consider grants for the active workspace. Confirm identity before any work."""
+    if os.getenv("CAMPAIGN_MCP_TEST_PROFILE"):
+        return None
     try:
         root = _cli_root()
         profile = json.loads(_private_text(root / "account.json"))

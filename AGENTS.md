@@ -2,6 +2,14 @@
 
 For AI application programming in this project, use the installed `galileo` skill and any other relevant installed Telos skills. Read the applicable skill references before implementing authentication, model calls, chat, connected context, or AI UI. Prefer an enabled Telos router unless an explicit model has been chosen. Use documented Telos APIs and preserve explicit user choices about technologies and providers.
 
+## Paid campaign starts
+
+For every explicit paid campaign start or resume, call `campaign` first, including for returning brands. Continue an existing run with `campaign_research_status`. Follow the evidence requirements in [Campaigns](docs/campaigns.md#before-you-see-a-recommendation). Show the dated research brief and its gaps after `record_campaign_research` succeeds. Compare the cited alternatives through `save_campaign_strategy` before presenting the recommendation or drafting copy, images, videos or landing pages with any tool. If checks fail, gather missing evidence or explain the gap and stop. Keep existing approval requirements.
+
+### Campaign landing pages and attribution
+
+For each new paid campaign, reuse a matching live destination or automatically prepare a private page. Supply the verified signup link and copy on the board. Use `campaign_landing_page` and its site files to integrate consent, tagging, signup and first-payment tracking in the actual project. Preserve existing working integrations. Do not ask users to install the kit. Publish changes only after explicit approval. Run `check_board_attribution` on approved placements or `check_campaign_tracking` on the exact Autopilot campaign. Attribution checks are best effort. Warn about missing or broken evidence and leave revenue unknown. Continue with the normal destination, budget and approval safeguards.
+
 ## Distribution Factory onboarding
 
 Use `get_started(website, approach)` when the user supplies a domain. Pass

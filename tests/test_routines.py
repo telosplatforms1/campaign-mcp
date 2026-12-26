@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
-
+from df_query_fixtures import panel
 from mcp.server.fastmcp import FastMCP
 
 from campaign_mcp import catalog, distribution, publishing, subscription
@@ -28,7 +28,9 @@ def clock(monkeypatch, tmp_path):
     now = [datetime(2026, 12, 21, 15, 59, tzinfo=timezone.utc)]
     monkeypatch.setattr(jobs, "_now", lambda: now[0])
     for site in (SITE, OTHER):
-        distribution.distribution_setup(site, "Acme", ["software"], ["foo.example"])
+        distribution.distribution_setup(
+            site, "Acme", ["software"], ["foo.example"], buyer_plan=panel("software")
+        )
     return now
 
 
@@ -44,11 +46,7 @@ def test_native_tools():
     raw = asyncio.run(
         server.call_tool(
             "configure_distribution_automations",
-            {
-                "website": SITE,
-                "schedules": [{"task": "content", "times": ["11:00"]}],
-                "timezone": "UTC",
-            },
+            {"website": SITE, "schedules": [{"task": "content", "times": ["11:00"]}], "timezone": "UTC"},
         )
     )
     assert "preview" in str(raw)
@@ -89,19 +87,14 @@ def test_atomic_opt_in():
     for task in ("ad_clicks", "journalist_inbox"):
         with pytest.raises(ValueError):
             r.configure_distribution_automations(
-                SITE,
-                [r.Schedule(task=t, times=["09:00"]) for t in ("articles", task)],
-                "UTC",
-                True,
+                SITE, [r.Schedule(task=t, times=["09:00"]) for t in ("articles", task)], "UTC", True
             )
         assert not r.distribution_automations(SITE)["scheduled"]
 
 
 def test_drafts(clock, monkeypatch):
     monkeypatch.setattr(
-        subscription,
-        "structured",
-        lambda *a: {"title": "Choose software", "body": "Original text. " * 30},
+        subscription, "structured", lambda *a: {"title": "Choose software", "body": "Original text. " * 30}
     )
     monkeypatch.setattr(publishing, "credentials", lambda site: ("user", "secret"))
     draft = content.draft_seo_articles(SITE, "codex", 1)["drafts"][0]
@@ -154,11 +147,7 @@ def test_index_and_audit(monkeypatch):
     def read(self, url, sitemap=False):
         if sitemap:
             return url, f"<urlset><url><loc>{URL}</loc></url></urlset>", ""
-        return (
-            url,
-            f'<title>Article</title><link rel="canonical" href="{URL}"><main>Copy</main>',
-            "",
-        )
+        return url, f'<title>Article</title><link rel="canonical" href="{URL}"><main>Copy</main>', ""
 
     monkeypatch.setattr(search.crawl.Reader, "read", read)
     monkeypatch.setattr(
@@ -190,13 +179,7 @@ def test_hourly(monkeypatch):
         "_request",
         lambda *a, **kw: {
             "rows": [
-                dict(
-                    keys=[f"2026-12-21T{h}:00:00Z"],
-                    clicks=3,
-                    impressions=10,
-                    position=2,
-                )
-                for h in (14, 15)
+                dict(keys=[f"2026-12-21T{h}:00:00Z"], clicks=3, impressions=10, position=2) for h in (14, 15)
             ]
         },
     )
@@ -205,9 +188,7 @@ def test_hourly(monkeypatch):
 
 def test_posthog(clock, monkeypatch):
     monkeypatch.setenv("DF_POSTHOG_SITE", SITE)
-    monkeypatch.setenv(
-        "DF_AD_ACCOUNTS", json.dumps([dict(platform="google", account_id="123")])
-    )
+    monkeypatch.setenv("DF_AD_ACCOUNTS", json.dumps([dict(platform="google", account_id="123")]))
     monkeypatch.setenv("DF_POSTHOG_PROJECT_KEY", "phc_example")
 
     async def reports(*a):
@@ -217,11 +198,7 @@ def test_posthog(clock, monkeypatch):
                 "rows": [
                     dict(
                         clicks.event(
-                            "df_ad_daily_clicks",
-                            "google",
-                            SITE,
-                            campaign_label="abc",
-                            reported_clicks=5,
+                            "df_ad_daily_clicks", "google", SITE, campaign_label="abc", reported_clicks=5
                         ),
                         timestamp="2026-12-20T00:00:00Z",
                     )
@@ -234,9 +211,7 @@ def test_posthog(clock, monkeypatch):
 
     def send(url, **kwargs):
         sends.append(kwargs["json"]["batch"])
-        return SimpleNamespace(
-            raise_for_status=lambda: None, json=lambda: {"status": 1}
-        )
+        return SimpleNamespace(raise_for_status=lambda: None, json=lambda: {"status": 1})
 
     monkeypatch.setattr(clicks.httpx, "post", send)
     assert clicks.sync_ad_clicks(SITE)["events"] == 2
@@ -279,11 +254,7 @@ def test_mcp_stdio_profile(tmp_path, monkeypatch):
                 ("distribution_automations", {}),
                 (
                     "configure_distribution_automations",
-                    dict(
-                        schedules=[dict(task="research", times=["12:00"])],
-                        timezone="UTC",
-                        confirm=True,
-                    ),
+                    dict(schedules=[dict(task="research", times=["12:00"])], timezone="UTC", confirm=True),
                 ),
                 ("automation_digest", {}),
                 ("pause_distribution_automations", dict(tasks=["research"])),
@@ -303,22 +274,13 @@ def test_rolling_ads(clock, monkeypatch):
     monkeypatch.setattr(
         ads.connections,
         "ad_connections",
-        lambda: {
-            "connections": [
-                dict(platform=key, status="connected")
-                for key in ("google", "reddit", "x")
-            ]
-        },
+        lambda: {"connections": [dict(platform=key, status="connected") for key in ("google", "reddit", "x")]},
     )
-    monkeypatch.setattr(
-        ads.google, "connection_status", lambda: {"accounts": ["customers/123"]}
-    )
+    monkeypatch.setattr(ads.google, "connection_status", lambda: {"accounts": ["customers/123"]})
 
     def google(customer_id, query):
         if "time_zone" in query:
-            return {
-                "results": [{"customer": {"timeZone": "UTC", "currencyCode": "USD"}}]
-            }
+            return {"results": [{"customer": {"timeZone": "UTC", "currencyCode": "USD"}}]}
         return {
             "results": [
                 dict(
@@ -333,22 +295,14 @@ def test_rolling_ads(clock, monkeypatch):
     monkeypatch.setattr(ads.google, "search", google)
     monkeypatch.setattr(ads.reddit, "list_businesses", lambda: {"data": [dict(id="a")]})
     monkeypatch.setattr(
-        ads.reddit,
-        "list_ad_accounts",
-        lambda business_id: {"data": [dict(id="b", currency="CAD")]},
+        ads.reddit, "list_ad_accounts", lambda business_id: {"data": [dict(id="b", currency="CAD")]}
     )
     monkeypatch.setattr(
         ads.reddit,
         "get_performance",
         lambda **kw: {
             "data": [
-                dict(
-                    hour="2026-12-20T15:00:00Z",
-                    campaign_id="one",
-                    spend=1000000,
-                    impressions=10,
-                    clicks=2,
-                )
+                dict(hour="2026-12-20T15:00:00Z", campaign_id="one", spend=1000000, impressions=10, clicks=2)
             ]
         },
     )
@@ -362,23 +316,15 @@ def test_rolling_ads(clock, monkeypatch):
 def test_page_queue(clock, monkeypatch):
     monkeypatch.setattr(publishing, "credentials", lambda s: ("test", "test"))
     item = content.save_article_draft(
-        SITE,
-        publishing.Article(title="About software", body="Plain body. " * 20),
-        kind="page",
+        SITE, publishing.Article(title="About software", body="Plain body. " * 20), kind="page"
     )
     with pytest.raises(ValueError):
-        content.schedule_article_publication(
-            SITE, item["id"], clock[0].isoformat(), 1, True
-        )
-    content.schedule_article_publication(
-        SITE, item["id"], clock[0].isoformat(), confirm=True
-    )
+        content.schedule_article_publication(SITE, item["id"], clock[0].isoformat(), 1, True)
+    content.schedule_article_publication(SITE, item["id"], clock[0].isoformat(), confirm=True)
 
     def post(url, **kwargs):
         assert url.endswith("/pages") and "categories" not in kwargs["json"]
-        return SimpleNamespace(
-            status_code=201, json=lambda: dict(link=URL, status="publish", type="page")
-        )
+        return SimpleNamespace(status_code=201, json=lambda: dict(link=URL, status="publish", type="page"))
 
     monkeypatch.setattr(publishing.httpx, "post", post)
     assert content.publish_due_articles(SITE)["published"] == [URL]
@@ -426,9 +372,7 @@ def test_sitemap_approval_and_uncertain(monkeypatch):
 
 
 def test_calendar_end(clock, monkeypatch):
-    schedule = r.Schedule(
-        task="research", times=["11:00"], starts_on="2026-12-21", ends_on="2026-12-21"
-    )
+    schedule = r.Schedule(task="research", times=["11:00"], starts_on="2026-12-21", ends_on="2026-12-21")
     r.configure_distribution_automations(SITE, [schedule], "America/Toronto", True)
     clock[0] += timedelta(days=1)
     monkeypatch.setattr(r, "_execute", lambda *a, **kw: pytest.fail("expired window"))
@@ -437,21 +381,13 @@ def test_calendar_end(clock, monkeypatch):
 
 
 def test_ad_export_google_reader(monkeypatch):
-    account = clicks.Account(
-        platform="google", account_id="123", labels={"44": "summer"}
-    )
+    account = clicks.Account(platform="google", account_id="123", labels={"44": "summer"})
     day = jobs._now().date()
 
     async def call(s, tool, **params):
         assert params["customer_id"] == "123"
         return {
-            "results": [
-                {
-                    "campaign": {"id": "44"},
-                    "metrics": {"clicks": "3"},
-                    "segments": {"date": str(day)},
-                }
-            ]
+            "results": [{"campaign": {"id": "44"}, "metrics": {"clicks": "3"}, "segments": {"date": str(day)}}]
         }
 
     monkeypatch.setattr(clicks, "call", call)

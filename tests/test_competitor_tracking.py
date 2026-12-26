@@ -127,6 +127,35 @@ class SignalTests(unittest.TestCase):
         self.assertTrue(current["note"])
         self.assertEqual(current["due"], "2026-12-29")
 
+        self.day += timedelta(days=1)
+        current = self.add(400)
+        self.assertFalse(current["note"])
+        self.assertTrue(current["runs"][0]["gap"])
+        self.assertEqual(current["due"], "2026-12-29")
+
+    def test_weekly_refresh_reassesses_after_collecting_all_peers(self):
+        self.make({}, {}, {}, {})
+
+        async def read(_board, _item, _provider, key):
+            return sources.evidence("meta", "EU", first="2026-12-01" if key == "1" else "2026-12-12",
+                                    status="active", variants=2 if key == "1" else 1), ""
+
+        with patch.object(tracking.Collector, "read", side_effect=read):
+            result = asyncio.run(tracking.refresh_competitor_signals(self.board))
+        self.assertEqual(result["assessments_updated"], 4)
+        self.assertEqual(self.current()["assessment"]["verdict"], "likely_performing")
+        self.assertFalse(self.current()["assessment"]["needs_review"])
+        self.assertEqual(asyncio.run(tracking.refresh_competitor_signals(self.board))["assessments_updated"], 0)
+
+        self.day += timedelta(days=7)
+        with patch.object(tracking.Collector, "read", return_value=([], "Library unavailable.")):
+            asyncio.run(tracking.refresh_competitor_signals(self.board))
+        current = self.current()
+        self.assertEqual(current["assessment"]["verdict"], "insufficient_evidence")
+        self.assertIn("Library unavailable", current["assessment"]["reason"])
+        self.assertFalse(current["assessment"]["needs_review"])
+        self.assertEqual(len(current["history"]), 1)
+
     def test_domain_auctions_are_never_creative_results(self):
         self.make({"placement": "google_search"})
         with self.assertRaises(boards.DraftError):
@@ -202,6 +231,27 @@ class SignalTests(unittest.TestCase):
             self.assertEqual(fetch.await_count, 1)
         self.assertEqual(self.current()["title"], "EU reach · 51")
         self.assertEqual(self.current()["same_hook"], 2)
+
+    def test_meta_uses_existing_connector_when_archive_token_is_missing(self):
+        data = self.make({}, {})
+
+        async def collect(found, *args):
+            found["meta_error"] = "No authorized Meta Ad Library research connection."
+            found["meta_missing_access"] = True
+
+        rows = [
+            {"id": "1", "page_name": "Rival", "ad_delivery_start_time": 1795564800},
+            {"id": "2", "page_name": "Other advertiser", "ad_delivery_start_time": "2026-11-25"},
+            {"id": "3", "page_name": "Rival", "ad_delivery_start_time": "2026-11-26"},
+        ]
+        with (patch.object(competitor_ads, "_library", side_effect=collect),
+              patch.object(tracking.ad_library_history, "connected_meta_ads", return_value=rows) as lookup):
+            asyncio.run(tracking.due())
+        lookup.assert_awaited_once_with({"search_terms": "Rival"}, "ACTIVE")
+        self.assertEqual(self.current()["history"][0]["metrics"], {"first": "2026-11-25", "status": "active"})
+        second = boards.get_creative_board(self.board)["performance"][data["board"]["items"][1]["id"]]
+        self.assertEqual(second["history"], [])
+        self.assertIn("Delivery unknown", second["note"])
 
     def test_export_matching(self):
         self.make({"placement": "x_post", "library_id": "123"})

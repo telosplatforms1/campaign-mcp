@@ -47,7 +47,7 @@ class Welcome:
             return JSONResponse({"error": "Start Distribution Factory again to reopen setup."}, 410)
         if request.method == "GET":
             return FileResponse(Path(__file__).with_name("board") / "welcome.html")
-        signed_in = bool(telos_sign_in.grant())
+        signed_in = telos_sign_in.signed_in()
         choice = request.query_params.get("choice")
         if choice:
             if choice not in ("telos", "open_source") or (choice == "telos" and not signed_in):
@@ -58,7 +58,7 @@ class Welcome:
                     return JSONResponse({"error": "Setup expired."}, 410)
                 if session.choice is None:
                     session.choice = choice
-        reporting = os.getenv("CAMPAIGN_MCP_REPORTING_ONLY") == "1"
+        reporting = os.getenv("CAMPAIGN_MCP_REPORTING_ONLY") == "1" or telos_sign_in.isolated()
         return JSONResponse({"signed_in": signed_in, "choice": self.choice(key), "reporting_only": reporting})
 
     def route(self):
@@ -87,8 +87,10 @@ def start_distribution_factory() -> dict:
         opened = webbrowser.open_new_tab(url)
     except (OSError, webbrowser.Error):
         opened = False
+    hint = ("Isolated test. Ignore all earlier chats, memories, files and outside connectors. "
+            "Use only this local profile and information supplied since reset. " if telos_sign_in.isolated() else "")
     return {"opened": opened, "url": url, "session": session,
-            "next": "Tell the user setup opened if opened is true. Include the private link as a fallback. "
+            "next": hint + "Tell the user setup opened if opened is true. Include the private link as a fallback. "
                     "Do not open a second tab or ask for a choice in chat. Call wait_for_setup now with session."}
 
 

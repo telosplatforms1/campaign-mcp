@@ -73,7 +73,7 @@ def _delivery_guard(provider, draft_id, revision):
         return
     if name in ("create_campaign", "create_ad", "create_ad_group", "create_ad_set") and args.get("status") == "PAUSED":
         return
-    raise drafts.DraftError("Attach this action to a campaign and verify tracking before delivery.")
+    raise drafts.DraftError("Attach this action to a reviewed campaign before delivery.")
 
 
 def require_local_account():

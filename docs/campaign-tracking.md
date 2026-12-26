@@ -12,7 +12,13 @@ Open **Campaigns**, select the campaign and choose **Check tracking**. You can a
 
 You can review copy and pause a live Google Search ad while tracking is unresolved. Autopilot checks again before validation, submission, launch or resume. Changing the draft invalidates its result. Verification expires after one hour. A passing check never authorizes an ad or changes a budget.
 
-With scheduling enabled, the worker revisits prepared campaigns about hourly. It follows submitted non-Search campaigns for seven days. Only Google Search supports automatic pauses. Enable automatic pauses in supervised or autonomous mode to stop an active campaign when a tracking test fails. If the provider cannot be reached, inspect the account directly.
+With scheduling enabled, the worker revisits prepared campaigns about hourly. It follows submitted non-Search campaigns for seven days. Only Google Search supports automatic pauses. Attribution failures are advisory. They neither stop approved campaigns nor authorize more spending. The worker skips return-based optimization while revenue is unknown. If the provider cannot be reached, inspect the account directly.
+
+## Creative boards
+
+Select **Page & tracking kit** on a campaign for the preview and tracking files. The agent uses `campaign_landing_page` to obtain the files directly. A missing site project, provider integration or trusted test adapter leaves attribution unverified. Do not pass credentials through the board.
+
+After approval and publication, save the live URL and run `check_board_attribution` with the board ID, revision, approved item ID and currency. Supply the Google customer ID and purchase action for Google. For other supported providers, attach the draft ID and revision prepared with the exact tagged item link. Refresh the board to see `landing.tracking` by item. Changes to that board or provider revision invalidate the result. This is a diagnostic, never an approval to spend.
 
 ## What the Factory checks
 
@@ -34,7 +40,11 @@ A carousel launch asks Meta directly, so it needs no site test. One active pixel
 
 ## Connect the site's test flow
 
-Reuse the site's analytics, signup and payment tests. The local operator sets `CAMPAIGN_MCP_TRACKING_PROBE` to the absolute path of a trusted executable in the board, MCP server and worker environments. Restart those processes after changing it. The program runs with local privileges. Keep it outside untrusted projects, allowlist sites and accounts, and keep secrets out of chat and output. Tool callers cannot choose the program or send results.
+For Telos, the default diagnostic opens the tagged marketing page and signup link in a fresh Chromium context. It allows only GET requests to the two pages and their static assets, blocks vendor requests and checks consent. It passes only the observed synthetic tags to the Telos measurement service in disposable SQLite and retries a simulated USD payment. This never counts as provider verification. The backend defaults to `~/Documents/Codex/Telos/apiBackEnd`. Set `DF_TELOS_BACKEND` to another trusted absolute checkout with `venv/bin/python` and the measurement test script if needed.
+
+For provider verification, configure `DF_PROVIDER_TEST_HOSTS` with comma-separated exact marketing hosts, `DF_PROVIDER_TEST_URL` with a trusted HTTPS sandbox service base URL and `DF_PROVIDER_TEST_TOKEN` with its test-only bearer token. The adapter sends the request below with `mode=provider_test` to `POST /test-runs`. The service must return the same challenge, restrict accounts and destinations to its test tenant and make the observed trace below available at `GET /test-runs/{challenge}`. The client refuses redirects. A pending job or unavailable service leaves verification incomplete. No live conversion endpoint is used. A built-in provider sandbox service or credentials are not bundled.
+
+For an existing custom adapter, the local operator sets `CAMPAIGN_MCP_TRACKING_PROBE` to the absolute path of a trusted executable in the board, MCP server and worker environments. Restart those processes after changing it. The program runs with local privileges. Keep it outside untrusted projects, allowlist sites and accounts, and keep secrets out of chat and output. Tool callers cannot choose the program or send results.
 
 For a first diagnostic, activate the project environment, install Playwright Chromium and use [the preview example](../examples/tracking_preview.py) from the repository root.
 

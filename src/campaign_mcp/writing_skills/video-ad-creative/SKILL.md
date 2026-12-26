@@ -5,11 +5,28 @@ description: Plan and review video ads in Distribution Factory, especially turni
 
 # Video Ad Creative
 
+Do not add subheadings. Show one focal point per frame. When the product screen already communicates the action, let it stand alone. Put the CTA on the final hold.
+
+**Required review before saving or sharing.** Inspect every new or revised slide and crop at phone size after rendering. Check animation transitions and the final frame. Keep one focal visual and at most one short headline. Omit footnotes, redundant labels and explanatory lines by default. Leave empty space alone. Move optional details to the caption. Preserve essential qualifications, chart units, necessary labels and accessibility captions. If the creative fails, remove unnecessary text, render again and repeat the check until it passes.
+
 For a Hook + Demo Reel or product walkthrough, load hook-and-demo/SKILL.md through load_writing_skill and use it for capture and assembly.
+
+Use `load_writing_skill` with the exact paths below as work reaches each stage. Skip completed decisions and unrelated stages. For an existing export review, start at QA. Preserve campaign research and approval requirements.
+
+| Stage | Skill | Output |
+| --- | --- | --- |
+| Brief | video-director/SKILL.md | One outcome, sources and timed beats |
+| Shot planning | cinematography/SKILL.md | First frame, movement, light and ending |
+| Generated footage | video-prompt-engineering/SKILL.md | Telos operation, prompt, reference inputs and quote |
+| Graphics | motion-design/SKILL.md | Safe areas, layer order and cue timing |
+| Assembly | video-editing/SKILL.md | Edited preview, sound and captions |
+| Review | video-qa/SKILL.md | Verified export or timecoded fixes |
+
+Telos is the only video generation backend. Ignore other provider setup and price examples in creative references. When Telos is unavailable, keep the plan and offer supplied footage or a client with Telos media access. Never replace a requested generated scene with just a moving background without agreement.
 
 ## Start with the ad
 
-Inspect the actual source and its layers. Read available BRAND.md, DESIGN.md and HYPOTHESIS.md through get_brand_profile. Use the user's current brief first. Identify the audience, intended action, one supported benefit, placement and success metric. Label assumptions. Check past results before calling anything a winner. Keep the original ad as a control.
+Inspect the actual source and its layers. Read available BRAND.md and HYPOTHESIS.md through get_brand_profile and DESIGN.md through get_brand_design. Use the user's current brief first. Identify the audience, intended action, one supported benefit, placement and success metric. Label assumptions. Check past results before calling anything a winner. Keep the original ad as a control.
 
 For a static ad, identify the exact headline, logo, focal point, reading order and empty space. Distinguish assets you have from assets you need. Preserve approved wording, colors and logo geometry. Use a clean background for generation and composite the original type and logo separately. If only a flattened image exists, propose a masked edit or request layers before promising a fixed overlay.
 

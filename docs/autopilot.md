@@ -10,9 +10,25 @@ Autopilot uses your saved buyer questions, competitor research and campaign resu
 2. Send **Start Distribution Factory Autopilot**. Choose your website. If you're new, finish the website audit first.
 3. Follow the private link, or run `uv run campaign-mcp board` and open **Campaigns → Automation settings**. Check the website in the picker.
 4. Choose **Set up Autopilot**. Pick your objective, channels, currency and target return on ad spend (ROAS). For a dry run, choose **Advisory**, enter zero for all three limits and leave launch details empty.
-5. Choose a model and enable Autopilot. With **Current chat only**, ask “Draft an Autopilot campaign for my site.” With **Codex** or **Claude Code**, the local worker requests a draft from that signed-in client.
+5. Choose a model and enable Autopilot. With **Current chat only** and no connected agent, ask “Draft an Autopilot campaign for my site.” With **Codex** or **Claude Code**, the local worker requests a draft from that signed-in client.
 
-The worker runs while the local MCP server, board or `uv run campaign-mcp research-worker` is running. Your computer must be awake. It checks for due work every 30 seconds. It reviews research on setup and at 11 AM and 4 PM Toronto time, and checks open campaigns roughly hourly. **Run now** queues an extra pass. It leaves [website monitoring](monitoring.md) and paid AI visibility checks unchanged.
+### Choose how reviews run
+
+In **Campaigns → Automation settings → Run reviews**, choose one of three options.
+
+- **Automatic** is the default for new setups. It prefers an agent heartbeat, then a recurring agent task. Until a real callback arrives, the local worker handles due reviews. After 45 minutes without a callback the local worker takes over again. Check **Execution** for the active trigger and last agent check-in.
+- **Local worker** keeps existing setups on their current schedule. The worker checks every 30 seconds while the local MCP server, board or `uv run campaign-mcp research-worker` is running. Keep the computer awake.
+- **Manual only** waits for **Run now**. This queues one review for the local worker. It does not repeat.
+
+Automatic and local reviews run at setup and at 11 AM and 4 PM Toronto time. Open campaigns get hourly checks. All triggers share one lock per website. Website monitoring, paid visibility checks, model choices and launch approvals stay separate.
+
+### Connect a proactive or scheduled agent
+
+On Autopilot startup and after enabling Automatic, the agent calls `marketing_check_in`. If the board is still waiting, use **Copy agent setup** in your agent chat. Reload an existing MCP connection to pick up the new tool.
+
+Host developers can advertise `capabilities.experimental.distributionFactory` with boolean `heartbeat` and `scheduled` flags during MCP initialization. This is a Distribution Factory extension. Agents can also report the native tools they have through the same two arguments. Omit `website` to discover all locally opted-in sites. Discovery alone never transfers scheduling.
+
+For a `register` response, the host creates or updates one native callback using the returned key. Call the specified tool with the website and trigger immediately and every 15 minutes. Only due reviews run. With Current chat, a `draft` response asks the agent for a private proposal using the current brief. On `stop`, remove that site's callback. Hosts without native scheduling continue locally. A remote agent needs access to the local MCP server.
 
 The scheduled client uses your plan. It receives your public profile, research excerpts, campaign copy, feedback, goals and performance figures. Optional web research sends the public site, brand, topics and competitors to the selected client. The worker never switches clients on failure. Keep confidential details out of feedback.
 
@@ -30,7 +46,7 @@ Open **Campaigns**. For **Needs site preview**, build the page as described belo
 - New ads and landing pages use the bundled Humanizer skill to keep the copy concise. You can edit the result without an automatic rewrite.
 - **Check without launching** checks the public page, purchase event and Google Ads validation. It creates no ad. **Approve and launch** submits a live campaign. **Pause ad** stops delivery. Resuming requires confirmation.
 
-Choose **[Check tracking](campaign-tracking.md)** to see where attribution stops. You can review copy while tracking is unresolved. A live destination and verified test receipts are required for Autopilot to submit an ad.
+Choose **[Check tracking](campaign-tracking.md)** to see where attribution stops. You can review copy while tracking is unresolved. A live destination is required. Missing test receipts generate a warning and leave attributed revenue unknown.
 
 ### Submit through a connected ad account
 
@@ -54,7 +70,17 @@ If you see **Check submission**, verify the result in the provider account, then
 | --- | --- |
 | Advisory | Research and draft only |
 | Supervised | Review each launch on the private board |
-| Autonomous | Review stays on by default. Turning it off explicitly authorizes recurring Google Search launches for the selected account, country, tested destination and limits. |
+| Autonomous | Review stays on by default. Choose standing permissions for Google Search launches and WordPress publishing independently. |
+
+### Set standing permissions
+
+Choose **Autonomous** and a signed-in **Codex** or **Claude Code** client in Automation settings. Choose permissions, set limits and save once. The next due review can act immediately. With manual scheduling, **Run now** can perform the same live actions. Existing setups receive no new permissions. Changing the website profile invalidates the grant until you save it again.
+
+- **Launch Google Search ads** applies to new worker proposals only. Select Google alone and complete the account, country, live destination, purchase action and nonpolitical declaration. Automatic launches require positive limits, verified tracking and Google validation. A failed check leaves the draft for review. Other providers and new landing pages retain their existing review flow.
+- **Use unallocated funds** lets the worker repeat a validated winner once at the same or lower cost when automatic launches are enabled. It checks the target ROAS, maturity, matching account and audience, and current discovery evidence. The repeat uses the proven campaign allocation. No existing reservation is released or raised.
+- **Publish WordPress articles** sends a new plain-text article to the selected category without review. Set a topic, numeric category ID and daily limit (1–24). The topic guides the writing model. The worker enforces the destination, category and count. It attempts at most one post per planning pass. Toronto dates apply. The ad budget does not control publishing.
+
+For WordPress, configure the board and worker processes with `DF_WP_SITE` (the exact domain shown on the board, without a scheme), `DF_WP_USER` and `DF_WP_APP_PASSWORD` (a dedicated [application password](https://developer.wordpress.org/rest-api/using-the-rest-api/authentication/)). Keep secrets out of chat and board settings. This connector supports one domain per process and the standard HTTPS [posts endpoint](https://developer.wordpress.org/rest-api/reference/posts/) at the site root. Redirects are disabled. Check Automation history for results. If a request times out, inspect WordPress before selecting **I checked WordPress**. The attempt still counts against the limit.
 
 Drafts saved through chat always wait for review. A model can suggest a campaign but cannot grant itself spending authority. Stale board submissions are rejected. Only enable automatic launches if you're comfortable with new keywords and copy going live without review.
 
@@ -76,4 +102,4 @@ Use [Check tracking](campaign-tracking.md) to verify signup, the first payment a
 
 The adapter uses one exact-match keyword, one responsive Search ad, country presence targeting and a [fixed campaign total](https://developers.google.com/google-ads/api/docs/campaigns/budgets/create-budgets) with start and end dates. A rejected validation blocks launch. There is no fallback to an average daily budget.
 
-Automatic pauses are optional. They can stop an ad on a tracking failure, when its total is reached or when the selected client recommends pausing below target on verified paid returns. Clicks alone cannot justify scaling. Optional repeats use the [discovery report](discovery.md), a matching independently validated Google campaign ID, mature paid returns at or above target and available funds. They run at the same or lower total. They never increase a live budget.
+Automatic pauses are optional. They can stop an ad when its total is reached or when the selected client recommends pausing below target on verified paid returns. Clicks alone cannot justify scaling. Optional repeats use the [discovery report](discovery.md), a matching independently validated Google campaign ID, mature paid returns at or above target and available funds. They run at the same or lower total. They never increase a live budget.

@@ -238,6 +238,8 @@ class AdsMCP:
         return drafts.save_proposal(self.key, {"tool": tool, "arguments": arguments or {}}, hook)
 
     def run_approved_action(self, draft_id: str, revision: str) -> dict:
+        from .ad_creation import _delivery_guard
+        _delivery_guard(self.key, draft_id, revision)
         grant = self._grant() if self.read_scopes == self.write_scopes else None
         if grant and not grant.allow_write:
             raise AdsMCPError(f"Reconnect {self.name} for account changes.", "access_denied")

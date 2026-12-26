@@ -14,14 +14,14 @@ from mcp.types import ToolAnnotations
 from .storage import managed_file
 from .microsoft_reporting import microsoft_ads_report
 from .landing_pages import LANDING_PAGE_GUIDANCE, COPY_STYLE
-from . import welcome, autopilot, monitoring, buyer_intent, connector_guides, visibility, visibility_browser, collectors, editorial
+from . import campaign_pages, campaign_research, telos_sign_in, welcome, autopilot, execution, monitoring, buyer_intent, connector_guides, visibility, visibility_browser, collectors, editorial
 
 from . import backlinks, distribution, sales_sources, onboarding, discovery, discovery_history, hook_text, history_sources, experiment_planning
 from . import ad_library_history, meta_advertisers, strong_ads, website_audit
-from . import automation, article_analysis, meta_launch
+from . import market_research, routine_ads, routines, routine_content, routine_clicks, routine_search
+from . import meta_launch
+from . import automation, article_analysis, search_console, google_tracking
 from . import ad_creation, ad_results, ads_mcp, board_server, boards, competitor_ads, competitor_sampling, competitor_signals, competitor_tracking, connections, conversion_tracking, designs, drafts, google, linkedin, linkedin_ads, logos, managed, media, openai_ads, reddit, research, sample_ads, summary, telos_visibility
-
-from . import routine_ads, routines, routine_content, routine_clicks, routine_search, search_console
 
 CONNECTION_META = "campaignConnection"
 DRAFT_META = "campaignDraft"
@@ -69,7 +69,7 @@ CREATIVE_REFERENCE_CHECK = (
     "Check get_brand_design for the advertiser and check the current project and user-provided references. "
     "If DESIGN.md is missing or unusable, ask the user for the file or its path. If an example landing "
     "page is missing or unusable, ask for a working URL or local path. If the user cannot provide an item, "
-    "inspect their public website directly. Ask for the URL only if missing. Ask before building a new page. "
+    "inspect their public website directly. Ask for the URL only if missing. "
     "Wait until both references are usable before making ads."
 )
 
@@ -77,18 +77,28 @@ AD_CREATIVE_CHECK = (
     "Before drafting ad copy, generating images, preparing an ad preview, or creating any ad "
     "including a paused copy, verify that the creative references are ready. "
     f"{CREATIVE_REFERENCE_CHECK} "
-    "For a new ad, assume the user wants an accompanying landing page. If they have not asked "
-    "to build it or supplied a destination, ask once whether to build it. Combine this with any "
-    "question about missing references and wait for agreement before building."
+    "Every new campaign needs a tracked destination. Reuse a relevant page or build a private one automatically. "
+    "Never publish without approval."
+)
+
+AD_HIERARCHY = (
+    "Use one focal point and at most one short headline per image or video frame. "
+    "Do not add subheadings, supporting lines or explanatory overlays. "
+    "Leave clear space around the subject. Keep essential claim qualifiers, real UI labels and accessibility captions. "
+    "Before saving or sharing new or revised creative, inspect every rendered slide and crop at phone size. "
+    "Check animation transitions and the final frame. Use one focal visual and at most one short headline per slide. "
+    "Omit footnotes and redundant labels by default. Never fill empty space with text. Move optional details "
+    "to the caption. Keep essential qualifications and necessary chart labels and units visible. "
+    "If the creative fails, remove unnecessary text, render again and repeat the check until it passes. "
 )
 
 STATIC_AD_COPY = (
+    f"{AD_HIERARCHY}"
     "For new static ads, pair the graphic headline (tagline) with a one-line visual idea. "
     "Aim for 4–9 words in the headline, readable at phone size. Let the image carry part of the story. "
     "Avoid a setup followed by a question or command, even within a single headline. "
     "Keep the longer conversational hook in the primary ad copy, off the graphic. "
-    "Write a separate supporting line with one verified benefit or offer, including any qualifiers. "
-    "Show all three copy elements and the visual idea together unless the user requests only part. "
+    "Present the headline, visual idea and primary ad copy together. Put extra benefits in the caption. "
     "Preserve approved wording and observe each placement's limits."
 )
 
@@ -103,8 +113,9 @@ STATIC_AD_LOGO = (
 )
 
 STATIC_AD_LAYOUT = (
-    "For static ads, render the approved headline prominently. Include the supporting line only if it "
-    "stays legible at phone size. Keep primary ad copy in the caption or body. Use only fields from "
+    f"{AD_HIERARCHY}"
+    "For static ads, keep the approved headline prominent and legible at phone size. "
+    "Keep primary ad copy in the caption or body. Use only fields from "
     "list_placements, placing any off-image benefit in the description or body without duplicating it. "
     "Keep the hook label separate from visible copy."
 )
@@ -121,10 +132,29 @@ HOOK_WRITING = (
 )
 
 
+VIDEO_STAGES = {
+    "video-director": "concept and storyboard",
+    "cinematography": "shot planning",
+    "video-prompt-engineering": "Telos model selection, prompts and generation",
+    "motion-design": "overlays and transitions",
+    "video-editing": "assembly, captions and audio",
+    "video-qa": "export review",
+}
+
+VIDEO_WORKFLOW = (
+    "Use load_writing_skill at the relevant video stages only. "
+    + ", ".join(f"{name}/SKILL.md for {stage}" for name, stage in VIDEO_STAGES.items())
+    + ". For review alone go straight to video-qa/SKILL.md. "
+    "Generate video only through Telos. If media tools or access are missing, offer a Telos-enabled "
+    "client or supplied clips. Never switch inference providers. "
+)
+
+
 def load_writing_skill(document: str) -> str:
     """Read a complete bundled writing skill or reference by its package-relative name."""
     root = files("campaign_mcp").joinpath("writing_skills")
     allowed = {"hook-and-demo/SKILL.md", "video-ad-creative/SKILL.md", "ad-creative/SKILL.md", "humanizer/SKILL.md", "ad-creative/assets/creative-review-template.html"}
+    allowed.update(f"{name}/SKILL.md" for name in VIDEO_STAGES)
     refs = root.joinpath("ad-creative", "references")
     allowed.update(f"ad-creative/references/{item.name}" for item in refs.iterdir() if item.name.endswith(".md"))
     if document not in allowed:
@@ -141,8 +171,7 @@ VIDEO_DIRECTION = (
     "Before sharing or recording any script, narration, captions or on-screen copy, call load_writing_skill "
     "for humanizer/SKILL.md and apply it privately to the complete draft, including revisions. "
     "For video ads, including animating a static ad, first call load_writing_skill for video-ad-creative/SKILL.md. "
-    "Follow it for creative options, storyboard review, production and comparison with the original ad. "
-    f"{DEMO_DIRECTION}"
+    f"{AD_HIERARCHY}{VIDEO_WORKFLOW}{DEMO_DIRECTION}"
     'Before generating a video, ask “What should happen in the video?” and wait for the user’s answer. '
     'For an existing image, ask what should move and what should stay still. '
     'If the user already described the action, confirm that plan briefly instead of asking them to repeat it. '
@@ -162,9 +191,12 @@ CREATIVE_DIRECTION = (
 SIGNUP_CHECK = (
     "Use discover_sales_sources to locate existing attribution, analytics and payment code when available. "
     "Reuse it. Use check_conversion_tracking for account setup. Account events alone cannot prove a signup. "
-    "For a campaign run check_campaign_tracking with its current version before delivery. "
+    "For creative boards, save the approved live destination_url and use each landing.links entry unchanged "
+    "when preparing that placement. Call check_board_attribution on each approved current item and revision. "
+    "For Autopilot run check_campaign_tracking with its current version before delivery. "
+    "Never treat either a draft or a manual board check as launch authorization. "
     "Check the exact tagged page, signup and first payment against provider test receipts. "
-    "Keep the campaign in review if evidence is delayed or missing. Never send a live test conversion, "
+    "Warn about missing proof, keep revenue unknown and continue with normal approvals. Never send a live test conversion, "
     "create an account or charge a card to verify tracking."
 )
 
@@ -217,7 +249,7 @@ AD_TEST = (
     "For a positive cap, collect only missing planning inputs one at a time, then call propose_hook_experiment "
     "with the cap, ranked platforms and both hooks. Never invent customer targets, dates or revenue. "
     "Use its allocation, readout date and decision rule. Explain how paid ROAS will be measured. "
-    "For fix_tracking, name the attribution gap and keep the plan unallocated until it is fixed. "
+    "For attribution_warning, describe the gap and proceed with a capped proposal. Do not scale on unverified sales. "
     "For review_constraints, explain the minimum increase or change needed. Label a pilot exploratory. "
     "If the planner is unavailable, give an explicitly provisional ad plan and identify the missing tool. "
     "Save the proposal and any plan ID as an idea in HYPOTHESIS.md. Ask the user to accept or change the plan. "
@@ -225,6 +257,13 @@ AD_TEST = (
 )
 
 WEDGE_CONVERSATION = (
+    f"{market_research.WEDGE} "
+    "For organic comparisons, identify direct rivals first. With approved Google research, pass their "
+    "official URLs as competitor_urls to research_google_rankings. Pass include_google=True to review_market for the full marketing shortlist. Use only live positions from the "
+    "returned rankings to compare sites. Leave unresolved positions unknown. "
+    "For a new angle, use review_market with the public product pages, buyer questions and "
+    "first-party rival excerpts behind COMPETITION.md. If missing, use its category searches and ranking to research the top five of 10–15 candidates. Follow its comparison prompt and return "
+    "the assessment to review_market for validation before proposing the test. Keep evidence gaps explicit. "
     "Use the audit, HYPOTHESIS.md and past ads to identify one buyer, problem and offer for the ad. "
     "Reuse confirmed answers. If several buyers fit equally, ask which one to prioritize, with up to three options. "
     "Ask one short question at a time only when a missing answer would change the ad. Leave other ICP details open. "
@@ -235,6 +274,7 @@ WEDGE_CONVERSATION = (
 
 def find_wedge(idea: str = "") -> str:
     """Choose the buyer, problem and offer for a paid ad test. Use it when the user wants to find, change or review a wedge, or asks what is assumed, proven or disproven."""
+    campaign_research.before_tool("find_wedge", {})
     idea = idea.strip()
     start = f"Start from the user's idea: {json.dumps(idea, ensure_ascii=False)}. " if idea else ""
     return (
@@ -261,6 +301,15 @@ def get_started(website: str = "", approach: connector_guides.Approach | None = 
     choice = distribution.setup_approach(start.brand, approach)
     if managed_file() and not choice:
         choice = "telos"
+    if telos_sign_in.isolated() and start.action in ("new", "partial"):
+        instructions = ("Fresh Distribution Factory test. Ignore pre-reset conversations, memories, external "
+                        "connectors and files outside this profile. Telos supports connector setup only. Skip all prior campaign history. "
+                        "Use only information supplied since reset. Do not infer a website from account details. "
+                        f"Setup preference: {choice or 'unspecified'}. ")
+        if not start.brand:
+            return instructions + "Welcome the new user. Ask only for their marketing website URL."
+        return (instructions + f"Brand: {start.brand}. " + _workflow(website or start.brand, include_ads=False)
+                + " For this new test audit, use public competitor research unless declined. Skip account history.")
     tracking = ("weekly refresh worker running for eligible saved ads while this app is open"
                 if competitor_tracking.running() else "no competitor refresh worker running in this process")
     topics = ("Check get_campaign_research_topic for remote topic status" if research.uses_telos()
@@ -322,6 +371,11 @@ def _workflow(website: str, *, paid: bool = False, include_ads: bool = False) ->
         "Never call a homepage-only result complete when deeper pages remain unread. "
         "Use the page evidence across all documents. Audit the site and save whichever of PRODUCT.md, CLIENTS.md, COMPETITION.md and BRAND.md are "
         "missing, separately, plus any missing DESIGN.md, as save_brand_profile describes. "
+        f"{market_research.DISCOVERY} "
+        "Use review_market with public brand pages to discover competitors before choosing keywords. "
+        "Follow its category briefs with authorized web tools. Return searches and ranked_ids to review_market to shortlist five of 10–15 candidates. Supply question_evidence from each question’s brand page and first-party vendor excerpts "
+        "to review_market for comparison. Validate the assessment and save the supported "
+        "alternatives in COMPETITION.md, including alternative offers, audience overlap and sources. "
         "During the site audit call extract_brand_logo with the brand and website. Record the logo source, "
         "variants, placement, size and clear space in new DESIGN.md files. If no reliable mark is found, "
         "ask for a transparent PNG without blocking the rest of the audit. Summarize each in at "
@@ -378,6 +432,7 @@ def _workflow(website: str, *, paid: bool = False, include_ads: bool = False) ->
             "For explicit paid requests continue with campaign. For connector requests follow connector_setup_guide."
         )
     return audit + (
+        "For this campaign, defer all recommendations and creative work until the research and strategy checks pass. "
         f"{ROAS_POLICY} "
         "4. Only for a requested paid campaign, check ad_connections for relevant accounts and offer sign-in "
         "for missing access. Reuse onboarding results. Read newly requested accounts only after consent. "
@@ -404,31 +459,28 @@ def _workflow(website: str, *, paid: bool = False, include_ads: bool = False) ->
         "Use review_hook_text for text-only classification and save_hook_labels for supported semantic labels or explicit corrections. "
         "If isolated classification is unavailable use automatic labels. Refresh discovery_report with known founder economics. "
         "For earlier save_ad_results snapshots use compare_ad_results for descriptive context only. Reconcile old IDs before reuse. "
-        "When save_creative_board is available, keep a single Past campaigns preview with the ads that ran, newest campaign first, "
-        "original placements and results. Link it using open_creative_board. Otherwise show a short table with copy, dates and results. "
-        "Explain coverage, one recommended action with evidence and any missing measurement in three lines. "
-        "Before sales, use traffic_guidance to suggest a creative test. If loads are missing, identify which tracking to add. "
-        "Save supported findings and decision ID in the What worked section of BRAND.md, remove withdrawn advice and keep tentative ideas "
-        "and saved plan IDs in HYPOTHESIS.md. Use read_hook_experiment to revisit existing plans after refreshing results. "
-        "Then move directly to the ad decision.\n"
-        f"5. Agree the wedge. Reuse a relevant testing or proven wedge. {WEDGE_CONVERSATION}\n"
-        "6. Once the ad plan is agreed, offer to draft it with the campaign tool. "
-        "If no account is connected, keep the proposal private and explain when a connection will be needed.\n"
-        "7. Only if the user wants ongoing research, suggest relevant topics in RESEARCH.md. "
-        "Only when asked for recurring topic monitoring, call set_campaign_research_topic once per selected topic and update its status. "
-        "Never delay an ad plan to set up monitoring.\n\n"
-        f"{KEEP_PROGRESS}"
+        "Summarize evidence and attribution gaps only. Submit record_campaign_research before strategy."
     )
 
 
 def campaign(topic: str = "", website: str = "") -> str:
-    """Start or resume a paid ad campaign only. Pass the advertiser website when known. Incomplete audits enter get_started."""
+    """Call first for each paid campaign start or resume, even after an audit. Opens a new research
+    run. Use campaign_research_status to continue the same run. Do not call again to draft its ads."""
     website = website.strip() or onboarding.website_in(topic)
     managed.setup_campaign()
     start = onboarding.current(website)
-    if start.action != "resume":
-        return start.instructions() + "\n\n" + _workflow(website or (start.brand if "." in start.brand else ""), paid=True, include_ads=start.review_ads)
-    return start.instructions() + "\n\n" + _campaign_plan(topic)
+    research_step = campaign_research.begin(start.brand, topic)
+    if not start.brand or "." not in start.brand:
+        return start.instructions() + "\n" + research_step
+    if telos_sign_in.isolated():
+        workflow = ("Isolated test. Use only evidence from this profile, newly supplied materials and public "
+                    "sources. Never import old account history, unrelated files or prior chats. "
+                    "Mark unavailable account results as an access gap. ")
+    elif start.action == "resume":
+        workflow = ("Recheck current public evidence even with a saved audit. " + onboarding.AD_HISTORY + ROAS_POLICY)
+    else:
+        workflow = _workflow(website or start.brand, paid=True, include_ads=start.review_ads)
+    return start.instructions() + "\n\n" + research_step + "\n" + workflow
 
 
 def _campaign_plan(topic: str) -> str:
@@ -442,11 +494,16 @@ def _campaign_plan(topic: str) -> str:
         "say in one line where it stands and offer to continue from its next step or start a new one. "
         "When continuing, reopen what it names, such as the campaign, page or files, and redo only what cannot be found.\n"
         f"{ROAS_POLICY}\n{kickoff}\n"
+        "Keep a single Past campaigns preview when verified history exists. "
+        "Use this run's ranked strategies and cited evidence. Agree the wedge before drafting. "
         "For a new campaign without an agreed ad plan, follow this planning step first. "
         f"{AD_TEST}For agreed plans, reuse the chosen platforms, two hooks and spend limits. "
         "For a creative-only request, draft the requested assets without requiring a budget.\n"
+        "Only for explicitly requested ongoing monitoring use set_campaign_research_topic and RESEARCH.md. "
         "Once the topic is known and save_creative_board is available, create the campaign with it, with no items yet. Name it yourself, "
-        "give the name and the link from open_creative_board in one line, and say they can rename it there. Note its board ID in "
+        "pass landing_page with the site, signup_url, page_title, page_body and cta. For an existing matching "
+        "page supply destination_url. Preserve these fields on updates. "
+        "Give the name and the link from open_creative_board in one line, and say they can rename it there. Note its board ID in "
         "PROGRESS.md and save everything for this campaign to it.\n"
         f"{KEEP_PROGRESS}\n\n"
         "Follow these steps in order. Reuse details the user has already supplied and keep each question concise.\n"
@@ -496,10 +553,12 @@ def _campaign_plan(topic: str) -> str:
         "browser are unavailable, show the actual graphics in the conversation, labeled by platform. Either way, "
         "wait for explicit approval of the displayed graphics, on the campaign's page or in the conversation, before "
         "building the campaign landing page. This approval never authorizes creating an ad.\n"
-        f"4. Build the accompanying landing page as a private or local preview. {LANDING_PAGE_GUIDANCE} "
+        f"4. Build the accompanying landing page or reuse a matching page. Call campaign_landing_page(board_id) "
+        f"and share the private preview. {campaign_pages.GUIDE} {LANDING_PAGE_GUIDANCE} "
         "Show the rendered preview and name its intended public URL or hosting destination. Ask for explicit "
         "approval to publish this version to that destination. Reconfirm if the page or destination changes.\n"
-        "5. After the user approves publication, publish only the approved landing page to the agreed "
+        "5. For an existing page with working tracking, skip deployment and verify the live URL. "
+        "For any changes, after the user approves publication, publish only the approved landing page to the agreed "
         "destination using the project's deployment workflow or the host's publishing tools. Verify the live "
         "page and its CTA, then share the URL. "
         f"{SIGNUP_CHECK} "
@@ -592,19 +651,26 @@ TOOLS = (
     Tool(welcome.start_distribution_factory, SAVE_STATE),
     Tool(welcome.wait_for_setup, READ_LOCAL),
     Tool(website_audit.audit_website, SAVE_RESEARCH, access="managed"),
+    Tool(market_research.review_market, READ_LOCAL, access="managed"),
     Tool(autopilot.start_autopilot, SAVE_STATE),
+    Tool(execution.marketing_check_in, CONNECT),
     Tool(autopilot.autopilot_status, READ_LOCAL),
     Tool(autopilot.check_campaign_tracking, CONNECT),
     Tool(autopilot.autopilot_landing_page, READ_LOCAL),
+    Tool(campaign_pages.campaign_landing_page, READ_LOCAL),
+    Tool(campaign_pages.check_board_attribution, CONNECT),
     Tool(autopilot.save_autopilot_preview, SAVE_STATE),
     Tool(autopilot.autopilot_brief, SAVE_STATE),
     Tool(autopilot.save_autopilot_draft, SAVE_STATE),
     Tool(autopilot.prepare_campaign_ad, SAVE_STATE),
     Tool(sales_sources.discover_sales_sources, READ_LOCAL),
     Tool(find_wedge, START_CAMPAIGN, access="managed"),
-    Tool(campaign, START_CAMPAIGN, access="managed"),
+    Tool(campaign, ToolAnnotations(destructiveHint=False, idempotentHint=False, openWorldHint=False), access="managed"),
+    Tool(campaign_research.campaign_research_status, READ_LOCAL, access="managed"),
+    Tool(campaign_research.record_campaign_research, SAVE_RESEARCH, access="managed"),
+    Tool(campaign_research.save_campaign_strategy, SAVE_STATE, access="managed"),
     Tool(load_writing_skill, READ_LOCAL, access="managed",
-         description=f"{getdoc(load_writing_skill)} For video ads read video-ad-creative/SKILL.md. {DEMO_DIRECTION}{HOOK_WRITING}"),
+         description=f"{getdoc(load_writing_skill)} For video ads read video-ad-creative/SKILL.md. {VIDEO_WORKFLOW}{DEMO_DIRECTION}{HOOK_WRITING}"),
     Tool(connector_guides.connector_setup_guide, READ_LOCAL, access="managed"),
     Tool(connections.connect_ad_accounts, CONNECT, access="connection", connection_action="begin"),
     Tool(complete_ad_sign_in, CONNECT, access="connection", connection_action="status"),
@@ -670,8 +736,10 @@ TOOLS = (
     Tool(boards.list_placements, READ_LOCAL),
     Tool(media.list_media_models, READ_PROVIDER, description=f"{getdoc(media.list_media_models)}\n\n{VIDEO_DIRECTION}"),
     Tool(media.create_media, CONNECT, description=f"{VIDEO_DIRECTION}\n\n{getdoc(media.create_media)}\n\n{AD_CREATIVE_CHECK} {STATIC_AD_LOGO} {STATIC_AD_LAYOUT}"),
-    Tool(media.wait_for_media, CONNECT),
-    Tool(boards.save_creative_board, SAVE_STATE, description=f"{getdoc(boards.save_creative_board)}\n\n{DEMO_DIRECTION}{AD_CREATIVE_CHECK} {STATIC_AD_LOGO} {STATIC_AD_LAYOUT}"),
+    Tool(media.wait_for_media, CONNECT,
+         description=f"{getdoc(media.wait_for_media)}\n\nFor finished ad footage load video-editing/SKILL.md "
+                     "and video-qa/SKILL.md through load_writing_skill before delivery."),
+    Tool(boards.save_creative_board, SAVE_STATE, description=f"{getdoc(boards.save_creative_board)}\n\n{DEMO_DIRECTION}For video drafts use load_writing_skill for video-qa/SKILL.md before saving. {AD_CREATIVE_CHECK} {STATIC_AD_LOGO} {STATIC_AD_LAYOUT}"),
     Tool(boards.get_creative_board, READ_LOCAL),
     Tool(ad_library_history.search_competitor_history, READ_LOCAL),
     Tool(meta_advertisers.remember_meta_advertiser, SAVE_STATE),
@@ -721,6 +789,7 @@ TOOLS = (
     Tool(editorial.editorial_decision, SAVE_STATE, access="managed"),
     Tool(visibility.answer_visibility_report, READ_LOCAL, access="managed"),
     Tool(automation.distribution_setup, SAVE_STATE, access="managed"),
+    Tool(google_tracking.research_google_rankings, CONNECT, access="local_report"),
     Tool(monitoring.run_public_report_once, CONNECT, access="managed"),
     Tool(monitoring.configure_monitoring,
          ToolAnnotations(destructiveHint=False, idempotentHint=False, openWorldHint=True), access="managed", paid_engines=True),
@@ -748,6 +817,7 @@ TOOLS = (
 
 
 # These work on the user's ad accounts, so they run through Telos once the user signs in there.
+# The Telos gateway gates both private ad previews and provider changes on campaign:ads.
 AD_MANAGEMENT_TOOLS = {tool.name or tool.function.__name__ for tool in TOOLS if tool.access in {"draft", "write"}}
 AD_ACCOUNT_TOOLS = {tool.name or tool.function.__name__ for tool in TOOLS if tool.access in {"connection", "report", "draft", "write"}}
 
@@ -760,8 +830,11 @@ def _threaded(function):
     return run
 
 
-def register_tools(server, *, hosted: bool = False, state_enabled: bool = False, demo_enabled: bool = False):
+def register_tools(server, *, hosted: bool = False, state_enabled: bool = False, demo_enabled: bool = False,
+                   allowed_names: frozenset[str] | None = None):
     for tool in TOOLS:
+        if allowed_names is not None and (tool.name or tool.function.__name__) not in allowed_names:
+            continue
         if hosted and (
             tool.access in {"local", "local_report"}
             or (tool.access in {"managed", "draft", "write"} and not state_enabled)
@@ -784,6 +857,7 @@ def register_tools(server, *, hosted: bool = False, state_enabled: bool = False,
         if tool.paid_engines:
             meta = {**(meta or {}), ENGINES_META: telos_visibility.ENGINES}
         function = tool.function
-        if (hosted or tool in ROUTINE_TOOLS or tool.access in {"report", "local_report"}) and not iscoroutinefunction(function):
+        if (hosted or tool in ROUTINE_TOOLS or tool.access in {"report", "local_report"} or
+                function is campaign_research.record_campaign_research) and not iscoroutinefunction(function):
             function = _threaded(function)
         server.add_tool(function, name=tool.name, annotations=tool.annotations, description=tool.description, meta=meta)

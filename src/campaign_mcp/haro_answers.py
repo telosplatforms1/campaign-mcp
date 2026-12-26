@@ -60,7 +60,7 @@ class Answers:
 
     def current(self, data):
         item = self.questions.get(data.get("id"))
-        if (item and item.get("questionId") and not item["human"] and item["due"]
+        if (item and item.get("questionId") and item["due"]
                 and item["revision"] == data.get("revision") and item["id"] not in self.outcomes
                 and datetime.fromisoformat(item["due"]) > datetime.now(timezone.utc)):
             return item
@@ -71,6 +71,8 @@ class Answers:
         answer = data.get("answer")
         if not item or data.get("approved") is not True or type(profile) is not int or profile not in self.experts:
             return 409, {"error": "Refresh the question, choose a profile and review the answer."}
+        if item["human"] and data.get("humanWritten") is not True:
+            return 409, {"error": "Confirm you wrote this answer without AI assistance."}
         if not isinstance(answer, str) or not 100 <= len(answer.strip()) <= 2500 or answer != answer.strip():
             return 400, {"error": "Use 100–2,500 characters."}
         if not (item["minimum"] or 0) <= len(answer.split()) <= (item["words"] or 2500):

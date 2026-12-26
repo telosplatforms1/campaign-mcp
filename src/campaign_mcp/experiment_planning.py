@@ -202,9 +202,7 @@ def propose_hook_experiment(
             break
     mode = "parallel" if len(chosen) > 1 else "one_platform"
     excluded = []
-    if report["action"] == "verify_paid_revenue":
-        mode, chosen = "fix_tracking", []
-    elif not chosen:
+    if not chosen:
         mode = "review_constraints"
         for s in channels:
             q, _cost = quote(s, 1)
@@ -256,6 +254,7 @@ def propose_hook_experiment(
         "provided_inputs": request.model_dump(mode="json"),
         "economics": report["economics"],
         "mode": mode,
+        "attribution_warning": report["action"] == "verify_paid_revenue",
         "related_test_ideas": [
             {"platform": g["platform"], **idea}
             for g in report["product_groups"]
@@ -275,7 +274,7 @@ def propose_hook_experiment(
         "end": str(end),
         "readout": str(end + timedelta(days=r.payback_days)),
         "hypothesis": f"{r.challenger} improves paid ROAS over {r.control} for {r.audience} at the same offer.",
-        "decision_rule": "Stop at cap or tracking failure. Read once after maturity. A pilot only estimates feasibility. "
+        "decision_rule": "Stop at the cap. Report tracking gaps and leave paid returns unknown until verified. Read once after maturity. A pilot only estimates feasibility. "
         "Use independent evidence and founder economics before suggesting a limited increase. Otherwise maintain or retest.",
         "caveat": "Approximate sizing assumes independent paid orders and stable costs. "
         "Delivery bias, repeat purchases and campaign clustering can require more data. No launch or spend authorized.",

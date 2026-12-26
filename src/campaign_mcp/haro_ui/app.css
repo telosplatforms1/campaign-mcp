@@ -1,4 +1,5 @@
 @import "/assets/sidebar.css";
+@import "/assets/dropdown.css";
 :root, :host {
   color-scheme: light dark;
   --shell:hsl(185 45% 10%); --raised:hsl(160 28% 16%); --shell-soft:hsl(148 20% 76%);
@@ -21,13 +22,13 @@
 body,h1,h2,p {margin:0}
 ::selection {color:#123328;background:#c1e4cf}
 :focus-visible {outline:2px solid var(--focus);outline-offset:2px}
-button,input,select,textarea {font:inherit;color:inherit}
+button,input,textarea {font:inherit;color:inherit}
 input,textarea,select,button {transition:background-color .16s,border-color .16s,color .16s}
-input,textarea,select {padding:9px 12px;min-width:0;border:1px solid var(--line);border-radius:9px;background:var(--control)}
+input,textarea {padding:9px 12px;min-width:0;border:1px solid var(--line);border-radius:9px;background:var(--control)}
 input::placeholder,textarea::placeholder {color:var(--soft);opacity:1}
 input[type=checkbox] {margin:0;width:16px;height:16px;cursor:pointer}
 label:has(input[type=checkbox]) {display:inline-flex;align-items:center;gap:8px;cursor:pointer;min-height:34px}
-button,a,.row,.details,.contact,#tags,.warn,.match {display:inline-flex;align-items:center;gap:8px}
+button,a,.row,.contact,#tags,.warn,.match {display:inline-flex;align-items:center;gap:8px}
 .row {display:flex;justify-content:space-between}
 button {justify-content:center;border:1px solid var(--line);border-radius:10px;background:var(--control);padding:7px 13px;font-size:14px;font-weight:700;cursor:pointer;min-height:36px}
 button:hover:not(:disabled) {background:var(--hover)}
@@ -39,16 +40,14 @@ button.primary:active:not(:disabled) {background:#163e35}
 button.quiet {color:var(--accent);border-color:transparent;background:transparent;padding:5px 8px}
 a {color:var(--accent);text-underline-offset:3px;gap:3px}
 a:hover {text-decoration-thickness:2px}
-button svg,.find svg,.details svg,.match svg,a svg {width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex:none}
+button svg,.find svg,#tags svg,.match svg,a svg {width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex:none}
 h1,h2 {font-weight:700;letter-spacing:-.02em;line-height:1.25;text-wrap:balance}
 h1 {font-size:20px;white-space:nowrap}
 h2 {font-size:23px}
-.fine,#status,#feedPanel,#count,.details,.filters,.time,.match {font-size:13px;color:var(--soft);font-variant-numeric:tabular-nums}
+.fine,#status,#feedPanel,#count,.filters,.time,.match {font-size:13px;color:var(--soft);font-variant-numeric:tabular-nums}
 .warn,#notice,#error,#count.over {color:var(--warn)}
 #app {height:100vh;height:100dvh;display:grid;grid-template-columns:var(--df-width) minmax(0,1fr)}
 #sites {width:100%;margin-bottom:12px}
-#draftNote {display:none}
-.df-compact #draftNote {display:block;margin-bottom:14px}
 .desk {display:flex;flex-direction:column;min-width:0;min-height:0}
 header {display:flex;align-items:center;min-height:70px;padding:14px 26px;gap:8px 20px;flex-wrap:wrap;border-bottom:1px solid var(--line)}
 #banner {font-size:14px;color:var(--soft)}
@@ -85,10 +84,10 @@ header {display:flex;align-items:center;min-height:70px;padding:14px 26px;gap:8p
 #blank {align-self:center;justify-self:center;font-size:15px;color:var(--soft);padding:30px;text-align:center}
 #reader {min-width:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable}
 .sheet {margin:auto;max-width:780px;padding:25px 38px 48px;overflow-wrap:anywhere}
-.byline {gap:16px}
+.byline {gap:16px;margin-bottom:14px}
 .byline strong {font-size:19px;letter-spacing:-.015em}
 #done {flex:none}
-.details {display:flex;flex-wrap:wrap;gap:6px 18px;margin:5px 0 23px;font-size:14px}
+#tags {display:flex;margin-bottom:14px;font-size:14px}
 .warn {gap:5px}
 #tags:empty {display:none}
 #title {margin-bottom:14px}
@@ -97,7 +96,11 @@ header {display:flex;align-items:center;min-height:70px;padding:14px 26px;gap:8p
 #rules {color:var(--soft);margin-top:16px}
 .editor {background:var(--control);margin:26px 0 12px;border:1px solid var(--line);border-radius:12px;overflow:hidden}
 .editor:focus-within {border-color:var(--focus)}
-.editor textarea {border:none;border-radius:0;outline:none;display:block;width:100%;padding:17px 18px 10px;min-height:120px;resize:vertical;line-height:1.6;font-size:16px}
+.format-answer {display:flex;flex-wrap:wrap;gap:4px;padding:6px 10px;border-bottom:1px solid var(--line)}
+.format-answer button {min-height:36px;padding:4px 10px}
+#draft {outline:none;min-height:120px;padding:14px 18px 10px;line-height:1.6;font-size:16px;white-space:pre-wrap;overflow-wrap:anywhere}
+#draft:empty::before {content:attr(aria-placeholder);color:var(--soft);pointer-events:none}
+#draft :is(ul,ol) {margin:0;padding-inline-start:1.7em}
 .editor .row {padding:10px 14px 12px 18px;gap:8px;flex-wrap:wrap}
 .contact {display:flex;flex-wrap:wrap;font-size:14px}
 #original {font-weight:700;text-decoration:none;min-height:34px}
@@ -105,6 +108,7 @@ header {display:flex;align-items:center;min-height:70px;padding:14px 26px;gap:8p
 #original svg {width:16px;height:16px}
 #address {overflow-wrap:anywhere}
 #instruction {margin-top:4px}
+#instruction:empty {display:none}
 #notice:empty {display:none}
 #toast {position:fixed;bottom:24px;left:50%;transform:translateX(-50%);padding:12px 18px;color:white;background:var(--shell);border-radius:10px;z-index:3;pointer-events:none}
 #error {padding:30px}
@@ -128,7 +132,6 @@ input[type=file] {display:block;width:100%;font-size:13px;margin-top:9px}
 }
 @media(max-width:1080px) {
   #app {grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
-  #draftNote {display:block;margin-bottom:14px}
 }
 @media(max-width:760px) {
   #app {height:auto;min-height:100dvh;grid-template-rows:auto 1fr}
@@ -166,7 +169,6 @@ input[type=file] {display:block;width:100%;font-size:13px;margin-top:9px}
 :host #tabs button { border:0; background:transparent; padding:6px 9px; color:var(--soft) }
 :host #tabs [aria-pressed=true] { background:var(--tint); color:var(--accent) }
 :host #tabs .number { font-variant-numeric:tabular-nums }
-:host #draftNote { display:block; margin-bottom:14px }
 @media(max-width:1080px) {
   :host #app { height:calc(100dvh - 54px) }
 }
