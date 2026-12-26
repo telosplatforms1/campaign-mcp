@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from df_query_fixtures import panel
 from campaign_mcp import (backlinks, board_inbox, catalog, distribution, haro, local_research as jobs,
                           managed, monitoring as monitor, research, subscription, summary, sweep_checks, telos_sign_in)
 from campaign_mcp.storage import use_campaign_file
@@ -27,7 +28,7 @@ def clock(tmp_path, monkeypatch):
 
 
 def setup():
-    distribution.distribution_setup(SITE, "Telos", ["Agent memory"], ["Other"])
+    distribution.distribution_setup(SITE, "Telos", ["Agent memory"], ["Other"], buyer_plan=panel("Agent memory"))
 
 
 def rows():
@@ -151,7 +152,8 @@ def test_public_publisher_sample_and_blocked_read(monkeypatch):
 
 def test_feed_and_platform_consent(monkeypatch):
     feed = SimpleNamespace(name="local", status="connected", fetch=lambda: {"items": [
-        dict(id="example-request", title="Agent memory", body="Private discussion", due=(START+timedelta(hours=2)).isoformat())]})
+        dict(id="example-request", title="Agent memory", body="Private discussion",
+             due=(START+timedelta(hours=2)).isoformat())]})
     inbox = haro.Inbox({}, feed=feed)
     monkeypatch.setitem(board_inbox._inboxes, str(jobs._path()), inbox)
     monkeypatch.setattr(telos_sign_in, "grant", lambda: None)
@@ -161,7 +163,7 @@ def test_feed_and_platform_consent(monkeypatch):
         return dict(end_date="2026-12-15", by_currency={"CAD": {"spend": 20}}, partial=False,
                     platforms={"google": {"status": "ok"}})
     monkeypatch.setattr(summary, "ads_summary", reports)
-    monitor.configure_monitoring(SITE, True, ["haro", "advertising"], run_now=True)
+    monitor.configure_monitoring(SITE, True, ["haro", "advertising"], connected_reports=False, run_now=True)
     monitor.run_due()
     assert not calls and rows()["haro"]["state"] == "off"
     distribution.distribution_setup(SITE, haro="self_managed")
@@ -170,6 +172,41 @@ def test_feed_and_platform_consent(monkeypatch):
     assert calls == [(1, ["google"])] and "CAD 20" in rows()["advertising"]["summary"]
     assert rows()["haro"]["metrics"]["urgent"] == 1
     assert "Private discussion" not in json.dumps(rows())
+
+
+def test_telos_report_saves_live_account_totals(monkeypatch):
+    from unittest.mock import AsyncMock
+    from mcp.types import CallToolResult
+    from campaign_mcp import board_research, reporting
+
+    distribution.setup_approach(SITE, "telos")
+    monkeypatch.setattr(telos_sign_in, "grant", lambda: object())
+    totals = {"CAD": reporting.delivery_metrics(20, 200, 10)}
+    remote = AsyncMock(side_effect=[
+        CallToolResult(content=[], structuredContent={"connections": [
+            {"platform": "google", "status": "connected"},
+            {"platform": "reddit", "status": "expiring"},
+            {"platform": "linkedin", "status": "not_connected"},
+            {"platform": "microsoft", "status": "connected"},
+        ]}),
+        CallToolResult(content=[], structuredContent={
+            "by_currency": totals, "start_date": "2026-12-15", "end_date": "2026-12-15",
+            "partial": False, "platforms": {"google": {"status": "ok"}, "reddit": {"status": "ok"}},
+        }),
+    ])
+    monkeypatch.setattr(telos_sign_in, "call_tool", remote)
+    settings = monitor.configure_monitoring(SITE, True, ["advertising"], run_now=True)
+    assert settings["connected_reports"] is True
+    monitor.run_due()
+
+    assert [call.args[1:] for call in remote.await_args_list] == [
+        ("ad_connections", {}),
+        ("ads_summary", {"days": 1, "platforms": ["google", "reddit"]}),
+    ]
+    assert rows()["advertising"]["metrics"]["totals"] == totals
+    assert rows()["advertising"]["metrics"]["end_date"] == "2026-12-15"
+    assert board_research._report("performance", {"site": SITE})["totals"] == totals
+    assert rows()["advertising"]["metrics"]["coverage"]["microsoft"] == "reporting_not_available"
 
 
 @pytest.mark.parametrize("source", ["codex", "claude"])
@@ -278,7 +315,7 @@ def test_packaged_engines_are_per_owner_opt_in(clock, monkeypatch, tmp_path):
     active = collectors.visibility_collection_status(SITE)["engines"]
     assert len(active) == 12
     assert all(e["next"] == "review" and e["home"].startswith("https://") for e in active[1:])
-    distribution.distribution_setup("other.org", "Other", ["Storage"], [])
+    distribution.distribution_setup("other.org", "Other", ["Storage"], [], buyer_plan=panel("Storage"))
     assert not collectors.visibility_collection_status("other.org")["engines"]
     with use_campaign_file(tmp_path / "managed.db"):
         setup()
@@ -324,7 +361,7 @@ def test_paused_and_fresh_engines_keep_distinct_history(clock, monkeypatch):
     assert rows()["visibility"]["metrics"]["captured"] == 0
     assert collectors.resume_visibility_engine(SITE, labels[0])["status"] == "resumed"
     assert calls == labels
-    distribution.distribution_setup(SITE, "Telos", ["Cloud"], ["Other"])
+    distribution.distribution_setup(SITE, "Telos", ["Cloud"], ["Other"], buyer_plan=panel("Cloud"))
     report = visibility.answer_visibility_report(SITE)
     assert report["status"] == "unmeasured"
     previous, = report["history"]

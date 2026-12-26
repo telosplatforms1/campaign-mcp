@@ -23,7 +23,7 @@ ASSETS = {"/topics.js": ("topics.js", "text/javascript"), "/": ("index.html", "t
           "/app.css": ("app.css", "text/css")}
 ASSETS["/fonts.css"] = ("fonts.css", "text/css")
 # Serve the exact same local navigation files under both private entry points.
-for asset in ("sidebar.css", "sidebar.js", "dom.js"):
+for asset in ("sidebar.css", "dropdown.css", "sidebar.js", "dom.js"):
     ASSETS["/assets/" + asset] = ("../board/" + asset, "text/css" if asset.endswith(".css") else "text/javascript")
 for logo in ("icon", "compact-on-dark", "horizontal-on-dark"):
     ASSETS[f"/assets/brand/{logo}.svg"] = (f"../board/brand/{logo}.svg", "image/svg+xml")
@@ -139,7 +139,8 @@ class Inbox:
         try:
             feed, config, reader = self.feed, self.config, self.reader
             if path == "/config":
-                return (200, dict(config, feedState=feed.status if feed else "off"))
+                return (200, dict(config, feedState=feed.status if feed else "off",
+                                  humanAnswerSubmission=True))
             if path.startswith("/answers/") and feed:
                 try:
                     data = json.loads(raw)
@@ -155,7 +156,7 @@ class Inbox:
                         if path != "/answers/draft":
                             return 404, {}
                         item = self.answers.current(data)
-                        if not item:
+                        if not item or item["human"]:
                             return 409, {"error": "This request is unavailable for drafting. Refresh the feed."}
                     return haro_answers.prepare(item, data)
                 except Exception:

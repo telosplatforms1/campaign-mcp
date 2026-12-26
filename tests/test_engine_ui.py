@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 import pytest
 
+from df_query_fixtures import panel
 from campaign_mcp import collectors, distribution, visibility
 from campaign_mcp.engine_ui import _read, Stop
 from campaign_mcp.storage import use_campaign_file
@@ -20,7 +21,7 @@ CHROME = os.environ.get("DF_TEST_CHROMIUM")
 @pytest.fixture(autouse=True)
 def owner(tmp_path):
     with use_campaign_file(tmp_path / "one.sqlite3"):
-        distribution.distribution_setup(SITE, brand="Acorn", topics=["invoicing"], competitors=["Birch"])
+        distribution.distribution_setup(SITE, brand="Acorn", topics=["invoicing"], competitors=["Birch"], buyer_plan=panel("invoicing"))
         yield
 
 
@@ -58,7 +59,7 @@ def test_evidence_filters_ownership_and_html_escaping(tmp_path):
     html = dashboard(visibility.answer_visibility_report(SITE),"Acorn",result["answers"])
     assert "extra words" not in html and "<script>attack()" not in html and "&lt;script&gt;" in html
     with use_campaign_file(tmp_path / "two.sqlite3"):
-        distribution.distribution_setup(SITE, brand="Acorn",topics=["invoicing"],competitors=["Birch"])
+        distribution.distribution_setup(SITE, brand="Acorn",topics=["invoicing"],competitors=["Birch"], buyer_plan=panel("invoicing"))
         assert not visibility.answer_visibility_evidence(SITE)["answers"]
 
 

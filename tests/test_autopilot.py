@@ -3,10 +3,12 @@
 import asyncio
 import json
 from datetime import UTC, datetime, timedelta
+from urllib.parse import urlsplit
 
 import httpx
 import pytest
 
+from df_query_fixtures import panel
 from campaign_mcp import autopilot as ap
 from campaign_mcp import campaign_tracking as tracking, conversion_tracking
 from campaign_mcp import google_search as google
@@ -82,7 +84,7 @@ def profile(tmp_path, monkeypatch):
     monkeypatch.setattr(tracking, "_probe", measured)
     monkeypatch.setattr(conversion_tracking, "check_landing_page", lambda url: None)
     monkeypatch.setattr(conversion_tracking, "check_conversion_tracking", provider_report)
-    distribution.distribution_setup(SITE, "Example", ["Testing"], ["Other"])
+    distribution.distribution_setup(SITE, "Example", ["Testing"], ["Other"], buyer_plan=panel("Testing"))
     return now
 
 
@@ -107,7 +109,9 @@ def mock_launch(monkeypatch):
     monkeypatch.setattr(google, "validate", lambda c: {"validated": c["id"]})
 
     def launch(card, payload):
-        assert status()["budget"]["committed"] == card["amount"]
+        assert float(status()["budget"]["committed"]) == sum(
+            float(c["amount"]) for c in status()["campaigns"] if c["status"] in ap.HELD)
+        assert any(c["id"] == card["id"] and c["status"] == "launching" for c in status()["campaigns"])
         calls.append(payload)
         return "customers/1234567890/campaigns/999"
 
@@ -211,8 +215,8 @@ def test_worker_lease_model_inputs_and_stop(profile, monkeypatch):
     pauses = []
     monkeypatch.setattr(google, "change", lambda c, enable: pauses.append(enable))
     ap.run_due()
-    assert pauses == [False] and status()["budget"]["reported_spend"] == "9.25"
-    assert status()["campaigns"][0]["status"] == "paused"
+    assert not pauses and status()["budget"]["reported_spend"] == "9.25"
+    assert status()["campaigns"][0]["status"] == "active"
     assert any(e.get("actual") for e in status()["history"])
 
 
@@ -411,9 +415,13 @@ def test_missing_revenue_and_unsupported_channels(monkeypatch):
     )
 
 
-def test_validated_repeat_is_bounded(profile, monkeypatch):
-    mock_launch(monkeypatch)
-    configure(client="claude", reallocate=True)
+@pytest.mark.parametrize("auto", [False, True])
+def test_validated_repeat_is_bounded(profile, monkeypatch, auto):
+    calls = mock_launch(monkeypatch)
+    if auto:
+        autonomous(reallocate=True)
+    else:
+        configure(client="claude", reallocate=True)
     c = draft()
     act("launch", campaign_id=c["id"])
     profile[0] += timedelta(days=12)
@@ -447,7 +455,8 @@ def test_validated_repeat_is_bounded(profile, monkeypatch):
     monkeypatch.setattr(ap.discovery, "discovery_report", supported)
     ap.run_due()
     repeat = status()["campaigns"][0]
-    assert repeat["repeat_of"] == c["id"] and repeat["status"] == "review"
+    assert repeat["repeat_of"] == c["id"] and repeat["status"] == ("active" if auto else "review"), status()["history"]
+    assert len(calls) == (2 if auto else 1)
     assert repeat["bucket"] == "proven" and float(repeat["amount"]) <= 50
 
 
@@ -970,7 +979,7 @@ def test_campaign_specific_proof_for_every_channel(platform, monkeypatch):
     ("wrong_campaign", "broken"), ("replay", "broken"), ("negative", "broken"), ("consent", "broken"),
     ("action", "broken"), ("missing", "unverified"), ("simulated", "unverified"), ("unavailable", "unverified"),
 ])
-def test_tracking_blocks_before_validation_and_spend(monkeypatch, fault, expected):
+def test_tracking_warns_before_approved_spend(monkeypatch, fault, expected):
     configure()
     c = draft()
     calls = mock_launch(monkeypatch)
@@ -1005,12 +1014,12 @@ def test_tracking_blocks_before_validation_and_spend(monkeypatch, fault, expecte
         return data
 
     monkeypatch.setattr(tracking, "_probe", changed)
-    monkeypatch.setattr(google, "validate", lambda *_: pytest.fail("Blocked before ad validation"))
-    with pytest.raises(ValueError, match=expected):
-        act("launch", campaign_id=c["id"])
+    assert act("validate", campaign_id=c["id"])["tracking"]["status"] == expected
+    assert not calls
+    act("launch", campaign_id=c["id"])
     report = ap.campaign_detail(c["id"])["campaign"]["tracking"]
     assert report["status"] == expected and "Private adapter" not in str(report)
-    assert status()["budget"]["committed"] == "0" and not calls
+    assert len(calls) == 1
     assert list(ap.campaign_rows())[0]["tracking"] == expected
 
 
@@ -1032,7 +1041,7 @@ def test_edit_and_test_race_and_expiry(profile, monkeypatch):
     assert ap.campaign_detail(cid)["campaign"]["tracking"]["status"] == "unverified"
 
 
-def test_bad_tracking_blocks_resume_but_not_pause(monkeypatch):
+def test_bad_tracking_warns_on_resume(monkeypatch):
     configure()
     cid = draft()["id"]
     mock_launch(monkeypatch)
@@ -1041,12 +1050,13 @@ def test_bad_tracking_blocks_resume_but_not_pause(monkeypatch):
     changes = []
     monkeypatch.setattr(google, "change", lambda c, enabled: changes.append(enabled))
     act("pause", campaign_id=cid)
-    with pytest.raises(ValueError, match="unverified"):
-        act("resume", campaign_id=cid)
-    assert changes == [False] and status()["campaigns"][0]["status"] == "paused"
+    act("resume", campaign_id=cid)
+    assert changes == [False, True] and status()["campaigns"][0]["status"] == "active"
+    assert status()["campaigns"][0]["tracking"]["status"] == "unverified"
 
 
 def test_live_account_health_cannot_hide_signup_failure(monkeypatch, profile):
+    monkeypatch.setattr(subscription, "structured", lambda *_: DRAFT)
     configure(client="codex", optimize=True)
     mock_launch(monkeypatch)
     cid = draft()["id"]
@@ -1057,7 +1067,7 @@ def test_live_account_health_cannot_hide_signup_failure(monkeypatch, profile):
     monkeypatch.setattr(google, "change", lambda c, enable: changes.append(enable))
     profile[0] += timedelta(hours=1)
     ap.run_due()
-    assert changes == [False]
+    assert not changes
     assert status()["campaigns"][0]["tracking"]["status"] == "broken"
 
 
@@ -1074,7 +1084,7 @@ def test_mismatched_provider_destination_cannot_spend_or_consume_approval(platfo
         act("submit_action", campaign_id=cid, revision=ref["revision"])
     drafts.check_pending_action(**ref)
     drafts.approve_ad(**ref, platforms=[platform])
-    with pytest.raises(drafts.DraftError, match="verify tracking"):
+    with pytest.raises(drafts.DraftError, match="reviewed campaign"):
         ad_creation.create_approved_ad(**ref, provider=platform)
 
 
@@ -1120,8 +1130,9 @@ def test_account_wide_events_are_not_proof_and_no_confirmation_override(monkeypa
     assert act("check_tracking", campaign_id=cid)["status"] == "unverified"
     act("approve_copy", campaign_id=cid)
     assert ap.campaign_detail(cid)["campaign"]["tracking"]["status"] == "unverified"
-    with pytest.raises(ValueError, match="unverified"):
-        act("launch", campaign_id=cid)
+    calls = mock_launch(monkeypatch)
+    act("launch", campaign_id=cid)
+    assert calls and status()["campaigns"][0]["tracking"]["status"] == "unverified"
 
 
 def test_wrong_live_google_action_overrides_valid_probe(monkeypatch):
@@ -1171,3 +1182,382 @@ def test_ambiguous_click_attribution_blocks_delivery(extra):
     card = draft()
     card["url"] += "&" + extra
     assert tracking.run(card, status()["settings"])["status"] == "broken"
+
+
+def test_landing_kit_for_generated_and_reused_destinations():
+    configure(destination="", signup_url="https://app.example.org/signup")
+    cid = draft()["id"]
+    page = ap.campaign_detail(cid)["landing"]
+    assert page["mode"] == "build" and page["signup_url"] == "https://app.example.org/signup"
+    assert page["title"] == DRAFT["page_title"]
+    configure()
+    assert ap.campaign_detail(cid)["landing"]["mode"] == "reuse"
+
+
+def test_launch_warns_on_wrong_source_and_out_of_order_receipts(monkeypatch):
+    configure()
+    card = draft()
+    calls = mock_launch(monkeypatch)
+    wrong = dict(card, url=card["url"].replace("utm_source=google", "utm_source=meta"))
+    assert tracking.run(wrong, status()["settings"])["status"] == "broken"
+
+    def shuffled(req):
+        result = measured(req)
+        result["events"].reverse()
+        return result
+
+    monkeypatch.setattr(tracking, "_probe", shuffled)
+    act("launch", campaign_id=card["id"])
+    assert calls and status()["campaigns"][0]["tracking"]["status"] == "broken"
+
+
+def test_account_changes_invalidate_proof():
+    configure()
+    card = draft()
+    card["tracking_check"] = tracking.run(card, status()["settings"])
+    card.update(account=SETTINGS["account"], purchase_action=SETTINGS["purchase_action"], currency="CAD")
+    tracking.require_current(card)
+    card["account"] = "9876543210"
+    with pytest.raises(ValueError, match="destination and account"):
+        tracking.require_current(card)
+
+
+def test_google_resume_rechecks_exact_remote_destination(monkeypatch):
+    from contextlib import nullcontext
+    configure()
+    card = draft()
+    card.update(account=SETTINGS["account"], purchase_action="123", currency="CAD",
+                end="2026-12-09", resource="customers/1234567890/campaigns/777")
+    card["tracking_check"] = tracking.run(card, status()["settings"])
+    monkeypatch.setattr(google, "_client", lambda: nullcontext(object()))
+    monkeypatch.setattr(google, "_account", lambda *_: jobs._now().date())
+    monkeypatch.setattr(google, "_lookup", lambda *_: {"status": "PAUSED"})
+    monkeypatch.setattr(google.google, "_query", lambda *_: [
+        {"adGroupAd": {"ad": {"finalUrls": ["https://example.org/changed"]}}}])
+    monkeypatch.setattr(google.google, "mutate", lambda *_args, **_kw: pytest.fail("Must not deliver"))
+    with pytest.raises(ValueError, match="destination changed"):
+        google.change(card, True)
+    with pytest.raises(ValueError, match="verified landing page"):
+        google.launch(card, [{"adGroupAdOperation": {"create": {"ad": {"finalUrls": ["wrong"]}}}}])
+
+
+def test_missing_purchase_action_does_not_stop_approved_campaign(monkeypatch):
+    configure(purchase_action="")
+    calls = mock_launch(monkeypatch)
+    card = draft()
+    result = act("launch", campaign_id=card["id"])
+    assert calls and result["tracking"]["status"] != "verified"
+    assert "purchase action" in str(result["tracking"]["issues"])
+
+
+def test_budget_still_takes_priority_over_tracking_warning():
+    assert ap._recommend(None, dict(tracking="unverified", spend="10"), dict(amount="10"))[0] == "pause"
+
+
+def test_trusted_sandbox_transport_requires_matching_receipts(monkeypatch):
+    from campaign_mcp import provider_test
+
+    configure()
+    card = draft()
+    host = urlsplit(card["url"]).netloc
+    monkeypatch.setenv("DF_PROVIDER_TEST_HOSTS", host)
+    monkeypatch.setenv("DF_PROVIDER_TEST_URL", "https://sandbox.example/api")
+    monkeypatch.setenv("DF_PROVIDER_TEST_TOKEN", "private-test")
+    monkeypatch.delenv("CAMPAIGN_MCP_TRACKING_PROBE", raising=False)
+    monkeypatch.setattr(tracking, "_probe", real_tracking_probe)
+    runs = {}
+    def respond(request):
+        assert request.headers["Authorization"] == "Bearer private-test"
+        assert request.url.host == "sandbox.example"
+        if request.method == "POST":
+            data = json.loads(request.content)
+            assert data["mode"] == "provider_test"
+            runs[data["challenge"]] = measured(data)
+            return httpx.Response(202, json={"challenge": data["challenge"]})
+        trace = runs[request.url.path.split("/")[-1]]
+        if len(runs) > 1:
+            trace["receipts"][0]["click_id"] = "other"
+        return httpx.Response(200, json=trace)
+
+    client = httpx.Client
+    monkeypatch.setattr(provider_test.httpx, "Client", lambda **kwargs: client(
+        transport=httpx.MockTransport(respond), **kwargs))
+    assert tracking.run(card, SETTINGS)["status"] == "verified"
+    assert tracking.run(card, SETTINGS)["status"] == "broken"
+    monkeypatch.setenv("DF_PROVIDER_TEST_HOSTS", "other.example")
+    assert tracking.run(card, SETTINGS)["status"] == "unverified"
+    assert len(runs) == 2
+
+
+def test_execution_prefers_heartbeat_and_recovers(profile, monkeypatch):
+    from campaign_mcp.execution import check_in
+
+    def tick(trigger=None, **caps):
+        return check_in(SITE, "Agent", caps.get("heartbeat", False), caps.get("scheduled", False), trigger)
+
+    assert tick("scheduled")["action"] == "stop"
+    act("configure", settings=SETTINGS, execution="auto")
+    assert tick()["action"] == "local"
+    assert tick(scheduled=True)["preferred"] == "scheduled"
+    plan = tick(heartbeat=True, scheduled=True)
+    assert plan["preferred"] == "heartbeat"
+    assert status()["execution_status"]["mode"] == "local"
+    # A real local review can beat registration. Hand its draft to the first agent only.
+    ap.run_due()
+    assert status()["last_trigger"] == "local"
+    assert tick("scheduled")["action"] == "draft"
+    assert tick("scheduled")["action"] == "idle"
+    assert tick("heartbeat")["action"] == "idle"
+    assert tick("scheduled")["action"] == "standby"
+    assert tick(heartbeat=True)["action"] == "connected"
+    draft()
+    calls = []
+    def cycle(site, token):
+        calls.append(site)
+        assert tick("heartbeat")["action"] == "idle"
+        ap.run_due()
+    monkeypatch.setattr(ap, "_cycle", cycle)
+    profile[0] += timedelta(hours=5)
+    assert tick("heartbeat")["action"] == "reviewed"
+    assert calls == [SITE]
+    assert status()["last_trigger"] == "heartbeat"
+    profile[0] += timedelta(hours=5)
+    assert status()["execution_status"]["mode"] == "local"
+    ap.run_due()
+    assert calls == [SITE, SITE]
+    act("disable")
+    assert tick("heartbeat")["action"] == "stop"
+
+
+def test_execution_manual_and_legacy(monkeypatch):
+    from campaign_mcp.execution import check_in
+
+    configure()
+    assert status()["execution_status"]["mode"] == "local"
+    assert check_in(SITE, "Agent", True, True, "heartbeat")["action"] == "stop"
+    with pytest.raises(ValueError):
+        act("configure", settings=SETTINGS, execution="unexpected")
+    act("configure", settings=SETTINGS, execution="manual")
+    calls = []
+    monkeypatch.setattr(ap, "_cycle", lambda site, token: calls.append(site))
+    ap.run_due()
+    assert not calls and not status()["next_run_at"]
+    act("run")
+    ap.run_due()
+    ap.run_due()
+    assert calls == [SITE] and not status()["next_run_at"]
+
+
+def test_execution_handshake():
+    from types import SimpleNamespace
+    from campaign_mcp.execution import marketing_check_in
+
+    act("configure", settings=SETTINGS, execution="auto")
+    params = SimpleNamespace(clientInfo=SimpleNamespace(name="Proactive"),
+                             capabilities=SimpleNamespace(experimental={
+                                 "distributionFactory": {"scheduled": True, "heartbeat": True}}))
+    ctx = SimpleNamespace(session=SimpleNamespace(client_params=params))
+    assert asyncio.run(marketing_check_in(ctx, SITE))["preferred"] == "heartbeat"
+    tools = {t.name: t for t in asyncio.run(cli.server.list_tools())}
+    assert "ctx" not in tools["marketing_check_in"].inputSchema["properties"]
+    result = asyncio.run(cli.server.call_tool("marketing_check_in", {"website": SITE, "scheduled": True}))
+    assert json.loads(result[0].text)["preferred"] == "scheduled"
+
+
+def test_execution_mcp_session():
+    from mcp.shared.memory import create_connected_server_and_client_session
+    from mcp.types import Implementation
+
+    async def run():
+        client = Implementation(name="Example Agent", version="1")
+        async with create_connected_server_and_client_session(cli.server, client_info=client) as session:
+            async def call(**args):
+                result = await session.call_tool("marketing_check_in", args)
+                assert not result.isError, result.content
+                return json.loads(result.content[0].text)
+
+            assert (await call())["sites"] == {}
+            act("configure", settings=SETTINGS, execution="auto")
+            plan = (await call(scheduled=True))["sites"][SITE]
+            assert plan["action"] == "register"
+            callback = plan["callback"]
+            assert callback.pop("tool") == "marketing_check_in"
+            response = await call(**callback)
+            assert response["host"] == "Example Agent"
+            assert response["action"] == "draft"
+            assert (await call(**callback))["action"] == "idle"
+            act("disable")
+            assert (await call(**callback))["action"] == "stop"
+    asyncio.run(run())
+
+
+def test_execution_board(monkeypatch):
+    import os
+    import threading
+    from playwright.sync_api import sync_playwright
+
+    if not (chrome := os.getenv("DF_TEST_CHROMIUM")):
+        pytest.skip("Set DF_TEST_CHROMIUM for the local board test")
+    configure()
+    board = board_server.BoardServer()
+    thread = threading.Thread(target=board.run, daemon=True)
+    thread.start()
+    try:
+        with sync_playwright() as driver:
+            browser = driver.chromium.launch(executable_path=chrome)
+            page = browser.new_page()
+            page.set_default_timeout(5000)
+            page.goto(board.link() + "#automation=" + SITE)
+            page.get_by_role("button", name="Settings", exact=True).click()
+            field = page.locator('[name="execution"]')
+            assert field.input_value() == "local"
+            field.select_option("manual")
+            assert not page.locator('[name="launch"]').is_visible()
+            page.locator('[name="mode"]').select_option("autonomous")
+            page.locator('[name="client"]').select_option("codex")
+            page.locator('[name="launch"]').check()
+            page.locator('[name="reallocate"]').check()
+            page.get_by_role("button", name="Save settings").click()
+            page.locator("dialog.automation-dialog").wait_for(state="hidden")
+            assert status()["execution_status"]["mode"] == "manual"
+            assert status()["authority"]["launch"] and status()["settings"]["reallocate"]
+            page.get_by_role("button", name="Automation settings", exact=True).click()
+            page.get_by_role("button", name="Run now", exact=True).click()
+            page.locator("dialog").get_by_role("button", name="Run now", exact=True).click()
+            page.locator("dialog.automation-dialog").wait_for(state="hidden")
+            with ap._store() as db:
+                state = ap._load(db, SITE)
+                assert state["run_once"]
+                state["posts"] = [dict(day="2026-12-26", title="A guide", hash="h", category=1, status="uncertain")]
+                ap._save(db, state)
+            page.get_by_role("button", name="Automation settings", exact=True).click()
+            page.get_by_role("button", name="I checked WordPress", exact=True).click()
+            page.locator("dialog").get_by_role("button", name="I checked WordPress", exact=True).click()
+            page.locator("dialog.automation-dialog").wait_for(state="hidden")
+            assert status()["posts"][0]["status"] == "checked"
+            browser.close()
+    finally:
+        board.server.should_exit = True
+        thread.join(5)
+
+
+def autonomous(**changes):
+    act("configure", settings=dict(SETTINGS, client="codex", mode="autonomous", review=False, **changes),
+        standing={"launch": True}, execution="auto")
+
+
+def test_standing_search_launch_and_reservation(monkeypatch):
+    calls = mock_launch(monkeypatch)
+    monkeypatch.setattr(subscription, "structured", lambda *_: DRAFT)
+    autonomous()
+    ap.run_due()
+    ap.run_due()
+    assert len(calls) == 1, status()["history"]
+    assert status()["campaigns"][0]["status"] == "active"
+    assert status()["budget"]["committed"] == "50"
+    assert status()["budget"]["available"] == "40.00"
+    monkeypatch.setattr(google, "read", lambda _: dict(status="paused", metrics=dict(spend="0")))
+    act("run")
+    ap.run_due()
+    assert len(calls) == 1
+    act("disable")
+    assert not status().get("authority")
+
+
+@pytest.mark.parametrize("fault", ["tracking", "limit", "disabled", "reporting", "chat", "profile"])
+def test_standing_search_blocks_unsafe_launch(monkeypatch, fault):
+    calls = mock_launch(monkeypatch)
+    autonomous()
+    monkeypatch.setattr(subscription, "structured", lambda *_: DRAFT)
+    if fault == "tracking":
+        monkeypatch.setattr(tracking, "_probe", lambda _: {})
+    if fault == "limit":
+        monkeypatch.setattr(subscription, "structured", lambda *_: dict(DRAFT, amount="51"))
+    if fault == "disabled":
+        monkeypatch.setattr(google, "validate", lambda _: act("disable"))
+    if fault == "reporting":
+        monkeypatch.setenv("CAMPAIGN_MCP_REPORTING_ONLY", "1")
+    if fault == "chat":
+        draft()
+    if fault == "profile":
+        distribution.distribution_setup(SITE, "Changed", ["Other topic"], [])
+    ap.run_due()
+    assert not calls and status()["budget"]["committed"] == "0"
+
+
+def wordpress(monkeypatch):
+    monkeypatch.setenv("DF_WP_SITE", SITE)
+    monkeypatch.setenv("DF_WP_USER", "test")
+    monkeypatch.setenv("DF_WP_APP_PASSWORD", "dummy")
+    act("configure", settings=dict(SETTINGS, mode="autonomous", client="claude"),
+        standing=dict(posts_daily=1, category=23, topic="Testing"))
+    def generate(client, prompt, schema):
+        if "body" in schema["properties"]:
+            assert "# Humanizer" in prompt and "WordPress title" in prompt
+            return dict(title="A guide to testing", body="A practical example. " * 12)
+        return DRAFT
+    monkeypatch.setattr(subscription, "structured", generate)
+
+
+@pytest.mark.parametrize("fault", ["none", "timeout", "disabled", "scope", "markup"])
+def test_wordpress_authority(monkeypatch, fault):
+    wordpress(monkeypatch)
+    calls = []
+    def submit(url, **kw):
+        calls.append((url, kw))
+        if fault == "timeout":
+            raise TimeoutError()
+        return httpx.Response(201, json=dict(link="https://example.org/post", status="publish", categories=[23]))
+    monkeypatch.setattr(httpx, "post", submit)
+    if fault == "disabled":
+        monkeypatch.setattr(subscription, "structured", lambda *_: act("disable") or DRAFT)
+    if fault == "scope":
+        monkeypatch.setenv("DF_WP_SITE", "wrong.example")
+    if fault == "markup":
+        monkeypatch.setattr(subscription, "structured", lambda *_: dict(title="Not allowed", body="[embed]" * 30))
+    ap.run_due()
+    if fault in ("disabled", "scope", "markup"):
+        assert not calls
+        return
+    act("run")
+    ap.run_due()
+    assert len(calls) == 1, status()["history"]
+    assert calls[0][0] == "https://example.org/wp-json/wp/v2/posts"
+    assert calls[0][1]["json"]["categories"] == [23]
+    assert not calls[0][1]["follow_redirects"]
+    assert "dummy" not in json.dumps(status())
+    assert status()["posts"][0]["status"] == ("uncertain" if fault == "timeout" else "published")
+    if fault == "timeout":
+        act("resolve_post")
+        assert status()["posts"][0]["status"] == "checked"
+
+
+def test_daily_publication_limit_persists_across_reconfiguration(profile, monkeypatch):
+    from campaign_mcp import publishing
+    wordpress(monkeypatch)
+    sent = []
+    def submit(site, category, article):
+        sent.append(article.title)
+        return "https://example.org/article"
+    monkeypatch.setattr(publishing, "_post", submit)
+    ap.run_due()
+    wordpress(monkeypatch)
+    monkeypatch.setattr(subscription, "structured", lambda *_:
+                        dict(title="A second guide", body="An independent example. " * 10))
+    ap.run_due()
+    assert sent == ["A guide to testing"]
+    profile[0] += timedelta(days=1)
+    ap.run_due()
+    assert sent == ["A guide to testing", "A second guide"]
+
+
+def test_standing_permissions_require_explicit_scope(monkeypatch):
+    with pytest.raises(ValueError):
+        act("configure", settings=SETTINGS, standing={"launch": True})
+    with pytest.raises(ValueError):
+        autonomous(purchase_action="")
+    with pytest.raises(ValueError):
+        autonomous(daily="0")
+    with pytest.raises(ValueError):
+        act("configure", settings=dict(SETTINGS, client="claude"), standing={"posts_daily": 1})
+    assert not status()["enabled"]

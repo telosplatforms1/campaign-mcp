@@ -1,4 +1,6 @@
-import { campaignDetail } from './autopilot.js';
+import { wording } from './translation.js';
+import { instagramReview } from './instagram.js';
+import { campaignDetail, landingDestination } from './autopilot.js';
 import { sidebar, sections } from './sidebar.js';
 import { h, icon } from './dom.js';
 import { check, closestRatio, length, list, ratioOf, textOf } from './checks.js';
@@ -6,37 +8,55 @@ import { draw } from './templates.js';
 import { CampaignList, header, nameField, thumb } from './campaigns.js';
 
 const statusNames = { approved: 'Approved', changes_requested: 'Changes requested' };
+const linkedinManualReview = 'Review LinkedIn ad details manually unless automated access is authorized.';
 const delivery = {
   kept: 'Kept', dropped: 'Dropped', possibly_dropped: 'Possibly dropped', not_seen: 'Not seen',
   resumed: 'Resumed', paused: 'Paused', active: 'Seen', unknown: 'Unconfirmed',
 };
-const spanLabels = { provider: 'Reported span', active_as_of: 'Age at active check', sample: 'Sample sightings', observations: 'Observed span' };
+const spanLabels = { provider: 'Reported span', active_as_of: 'Ad age at last active check', sample: 'Sample sightings', observations: 'Observed span' };
 const durationText = (span) => spanLabels[span.kind] + ' · ' + span.days + (span.days === 1 ? ' day' : ' days');
 const peerMetrics = {
   impressions: 'Impressions', search: 'Search impressions', youtube: 'YouTube impressions',
   reach: 'Reach', uk_reach: 'UK reach', appearances: 'Sample appearances', sightings: 'Sample sightings',
   views_per_person: 'Impressions per person', weeks_seen: 'Weeks seen',
 };
+function disclosure(label, hint, ...content) {
+  return h('details', {},
+    h('summary', {}, h('span', {}, label), hint && h('small', {}, hint), icon('downSmall')),
+    h('div', { class: 'signal-body' }, content));
+}
+
+const dayCount = (value) => value + (String(value) === '1' ? ' day' : ' days');
+const adCount = (n) => n + (n === 1 ? ' other ad' : ' other ads');
+
 function peerReview(info) {
-  if (!info.peer_comparisons?.length) return info.peer_gap && h('small', {}, 'Peer comparison · ' + info.peer_gap);
-  return h('section', { 'aria-label': 'Other ads from this advertiser' },
-    h('strong', {}, 'Other ads from this advertiser'),
-    info.peer_comparisons.map((p) => h('section', { class: 'reading' },
-      h('strong', {}, (p.metric === 'days' ? spanLabels[p.kind] + ' (days)' : peerMetrics[p.metric]) + ' · ' + p.value),
-      h('p', {}, 'Median of ' + p.peer_count + (p.peer_count === 1 ? ' other ad' : ' other ads') + ' · ' + p.peer_median),
-      h('small', {}, p.lower + ' lower · ' + p.higher + ' higher · ' + p.equal + ' equal · ' + p.overlap + ' overlapping'),
-      h('p', {}, h('small', {}, [p.scope, p.window].filter(Boolean).join(' · '))))),
-    h('small', {}, 'Same placement and reporting scope. Budgets and audiences can differ.'));
+  if (!info.peer_comparisons?.length) return info.peer_gap && disclosure('Ad comparison', '', info.peer_gap);
+  return disclosure('Ad comparison', '',
+    info.peer_comparisons.map((p) => {
+      const days = p.metric === 'days';
+      const scale = days && Math.max(Number(p.value), Number(p.peer_median));
+      const row = (label, value) => [
+        h('span', {}, label), h('b', {}, days ? dayCount(value) : value),
+        scale > 0 && h('div', { class: 'comparison-bar', 'aria-hidden': 'true', style: { width: 100 * Number(value) / scale + '%' } }),
+      ];
+      return h('section', { class: 'reading' },
+        h('strong', {}, days ? spanLabels[p.kind] : peerMetrics[p.metric]),
+        h('div', { class: 'comparison' }, row('This ad', p.value), row('Median of ' + adCount(p.peer_count), p.peer_median)),
+        h('small', {}, [[p.lower, 'lower'], [p.higher, 'higher'], [p.equal, 'equal'], [p.overlap, 'overlapping']]
+          .filter(([count]) => count).map(([count, label]) => count + ' ' + label).join(' · ')),
+        h('small', {}, [p.scope, p.window].filter(Boolean).join(' · ')));
+    }),
+    h('small', {}, 'Same advertiser, placement and reporting scope. Budgets and audiences can differ.'));
 }
 const verdicts = {
-  likely_performing: 'Likely performing well',
-  likely_underperforming: 'Likely underperforming',
+  likely_performing: 'Performing well',
+  likely_underperforming: 'Underperforming',
   still_testing: 'Still testing',
   insufficient_evidence: 'Insufficient evidence',
 };
 const tagLabels = {
-  likely_performing: 'Likely strong',
-  likely_underperforming: 'Likely weak',
+  likely_performing: 'Strong',
+  likely_underperforming: 'Weak',
   still_testing: 'Testing',
   insufficient_evidence: 'Unclear',
   stale: 'Review due',
@@ -142,8 +162,8 @@ class CreativeBoard extends HTMLElement {
 class BoardView {
   constructor(page, api, boardId, navigation) {
     Object.assign(this, { page, api, boardId, navigation });
-    this.platform = 'All';
-    this.strongOnly = false;
+    this.selectedPlatforms = null;
+    this.ratingFilter = 'all';
     this.creativeFilter = 'all';
     this.layout = localStorage.getItem('layout') || 'grid';
     this.surface = 'mobile';
@@ -152,12 +172,18 @@ class BoardView {
     this.infos = new Map();
     this.players = new Map();
     this.views = new Map();
+    this.translations = new Map();
     this.pending = new Map();
     this.saving = Promise.resolve(true);
   }
 
   async request(path, options) {
-    const response = await fetch(`${this.api}${path}`, options);
+    let response;
+    try { response = await fetch(`${this.api}${path}`, options); }
+    catch {
+      this.offline = true;
+      throw new Error('DF is disconnected. Reopen this campaign from a fresh DF link. Check unsaved changes.');
+    }
     const result = await response.json().catch(() => ({}));
     if (!response.ok) {
       throw Object.assign(new Error(result.error || 'This page could not be reached. Ask for a new link in your conversation.'), { changed: response.status === 409 });
@@ -189,8 +215,9 @@ class BoardView {
         this.watch = setInterval(() => document.hidden || list.load().catch((error) => { list.notice.textContent = error.message; }), 3000);
         return await list.load();
       }
-      const [{ placements }, data] = await Promise.all([this.request('/placements'), this.request(`/campaigns/${this.boardId}`)]);
+      const [{ placements, translation_clients }, data] = await Promise.all([this.request('/placements'), this.request(`/campaigns/${this.boardId}`)]);
       if (!this.page.isConnected) return;
+      this.translationClients = translation_clients;
       this.placements = new Map(placements.map((spec) => [spec.key, spec]));
       if (data.kind === 'proposal') {
         this.navigation.highlight('');
@@ -207,13 +234,23 @@ class BoardView {
       this.page.classList.remove('listing');
       this.navigation.highlight(data.board.competitor_of ? '#competitors' :
         this.items.length && !this.planned.length ? '#past' : '');
+      this.platformPicker = h('div', { class: 'picker', popover: 'auto', role: 'group', 'aria-label': 'Platforms',
+        onbeforetoggle: () => this.placePicker(this.platformPicker, this.platformOpener) });
+      this.platformOpener = h('button', { type: 'button', class: 'dropdown-trigger', popoverTargetElement: this.platformPicker },
+        this.platformLabel = h('span', {}, 'Platforms'), icon('open'));
       this.page.replaceChildren(
-        h('div', { class: 'bar' }, h('div', { class: 'title' },
-          this.aggregate && h('a', { href: '/#competitors', 'aria-label': 'All competitor boards' }, icon('back')),
-          this.heading = h('h1', { class: this.aggregate ? '' : 'hidden' }),
-          !this.aggregate && (this.named = nameField(data.board.name, (name) => name && this.rename(name))),
-          this.notice = h('span', { class: 'notice', role: 'status' }), this.approveAll = h('span')), this.bar = h('div', { class: 'controls' }),
-          this.nav = h('div', { class: 'platform-filter', role: 'group', 'aria-label': 'Platforms' })), this.picker = h('div', { class: 'picker', popover: 'auto', role: 'group', 'aria-label': 'Where this campaign launches', onbeforetoggle: () => this.placePicker() }),
+        h('div', { class: 'bar' }, h('div', { class: 'campaign-title' },
+          h('div', { class: 'title' },
+            this.aggregate && h('a', { href: '/#competitors', 'aria-label': 'All competitor boards' }, icon('back')),
+            this.heading = h('h1', { class: this.aggregate ? '' : 'hidden' }),
+            !this.aggregate && (this.named = nameField(data.board.name, (name) => name && this.rename(name))),
+            data.landing && h('a', {href: data.landing.preview_path, target: '_blank', rel: 'noopener'}, 'Page & tracking kit ↗'),
+            this.notice = h('span', { class: 'notice', role: 'status' }), this.approveAll = h('span')),
+          this.viewControls = h('div', { class: 'controls view-controls' })),
+        this.bar = h('div', { class: 'controls' }, this.platformOpener, this.toolbarOptions = h('div', { class: 'toolbar-options' }))),
+        this.platformPicker,
+        this.picker = h('div', { class: 'picker', popover: 'auto', role: 'group', 'aria-label': 'Placements',
+          onbeforetoggle: () => this.placePicker(this.picker, this.opener) }),
         this.grid = h('main', { class: 'grid' }), this.panel = h('aside', { class: 'panel', 'aria-label': 'Selected placement', onfocusin: () => this.showCard() }),
       );
       this.render();
@@ -318,6 +355,12 @@ class BoardView {
         try {
           this.adopt(await this.send(`/items/${id}`, 'PATCH', waiting));
         } catch (error) {
+          if (this.offline) {
+            const newer = this.pending.get(id) || {};
+            this.pending.set(id, {...waiting, ...newer, text:{...waiting.text, ...newer.text}});
+            this.say(error.message);
+            return false;
+          }
           if (!error.changed) { await this.reload(error.message); return false; }
           current = false;
           const latest = await this.request(`/campaigns/${this.boardId}`);
@@ -346,6 +389,8 @@ class BoardView {
       this.render();
       const names = new Set(items.map((item) => this.nameOf(item)));
       if (status === 'skipped') this.say(`${names.size === 1 ? [...names][0] : `${names.size} placements`} won't launch. Change this under Placements.`);
+      else if (items.length === 1 && items[0].placement === 'instagram_carousel' && status === 'approved')
+        this.say('Creative approved. Review the paused campaign below.');
       else this.say(this.launching.every((item) => item.status !== 'proposed') ? 'All reviewed. Your assistant continues from here. If it has stopped waiting, tell it you are done.' : 'Saved');
     } catch (error) {
       if (error.changed) await this.reload('The campaign was updated before your decision was saved. Review it and decide again.');
@@ -360,12 +405,15 @@ class BoardView {
     const latest = await this.request(`/campaigns/${this.boardId}`).catch((error) => ({ error }));
     if (!this.page.isConnected) return;
     if (latest.error) return this.say(latest.error.message);
+    if (this.offline) { this.offline = false; this.say('Reconnected. Check your last change.'); }
     if (this.pending.size || this.busy || revision !== this.data.revision) return;
-    if (latest.revision === revision && JSON.stringify(latest.performance) === JSON.stringify(this.data.performance)
+    const namesChanged = JSON.stringify(latest.provider_campaign_names) !== JSON.stringify(this.data.provider_campaign_names);
+    if (latest.revision === revision && !namesChanged && JSON.stringify(latest.performance) === JSON.stringify(this.data.performance)
         && JSON.stringify(latest.auction_context) === JSON.stringify(this.data.auction_context)) return;
     this.adopt(latest);
     this.render();
-    this.say(latest.revision === revision ? 'Weekly signals updated' : 'Updated from your conversation');
+    if (latest.revision !== revision) this.say('Updated from your conversation');
+    else if (!namesChanged) this.say('Weekly signals updated');
   }
 
   async addFiles(item, files, replaceAt) {
@@ -405,20 +453,24 @@ class BoardView {
 
   render() {
     if (this.advertiser && !this.items.some(item => item.advertiser.brand === this.advertiser)) this.advertiser = '';
-    if (!this.platformItems().length) this.platform = 'All';
+    const platforms = [...new Set(this.advertiserItems().map((item) => this.spec(item).platform))];
+    if (this.selectedPlatforms?.size) {
+      const selected = platforms.filter((platform) => this.selectedPlatforms.has(platform));
+      this.selectedPlatforms = selected.length && selected.length < platforms.length ? new Set(selected) : null;
+    }
     const visible = this.visible();
     if (!visible.some((item) => item.id === this.selected)) {
       this.selected = visible[0]?.id;
       this.focusItem(false);
     }
     this.renderBar();
-    this.renderNav();
+    this.renderPlatforms(platforms);
     this.renderPicker();
     this.page.classList.toggle('as-list', this.layout === 'list');
     this.grid.replaceChildren(...visible.length ? this.layout === 'list' ? [this.rows()] : visible.map((item) => this.card(item))
       : this.launching.length ? [h('p', { class: 'none', role: 'status' },
-        this.strongOnly ? 'No ads rated Likely strong match these filters.' : 'No ads match these filters.')]
-      : [this.items.length === 0 ? h('p', { class: 'none' }, this.aggregate ? 'No saved competitor ads currently rated Likely strong.' : 'No previews yet. Your assistant adds them here as it makes them.')
+        'No ads match these filters.')]
+      : [this.items.length === 0 ? h('p', { class: 'none' }, this.aggregate ? 'No saved competitor ads currently rated Strong.' : this.data.board.competitor_of ? 'No ads saved for this competitor yet.' : 'No previews yet. Your assistant adds them here as it makes them.')
         : h('div', { class: 'empty-grid' }, h('p', {}, 'Nothing is set to launch.'), h('button', { type: 'button', class: 'solid', onclick: () => this.picker.showPopover() }, 'Choose placements'))]);
     this.renderPanel();
   }
@@ -440,11 +492,11 @@ class BoardView {
       h('option', { value: name, selected: name === this.advertiser }, name)));
   }
 
-  platformItems() { return this.advertiserItems().filter((item) => this.platform === 'All' || this.spec(item).platform === this.platform); }
+  platformItems() { return this.advertiserItems().filter((item) => !this.selectedPlatforms || this.selectedPlatforms.has(this.spec(item).platform)); }
 
-  visible(filter = this.creativeFilter, strongOnly = this.strongOnly) {
+  visible(filter = this.creativeFilter, selectedRating = this.ratingFilter) {
     return this.platformItems().filter(({ id }) => {
-      if (strongOnly && rating(this.data.performance?.[id]?.assessment) !== 'likely_performing') return false;
+      if (selectedRating !== 'all' && rating(this.data.performance?.[id]?.assessment) !== selectedRating) return false;
       const info = this.data.performance?.[id]?.creative;
       if (filter === 'versions') return info?.versions > 1;
       if (filter === 'added') return Boolean(this.data.creative_changes?.new_variations[id]);
@@ -453,14 +505,20 @@ class BoardView {
   }
 
   performanceFilter() {
-    const count = this.visible(this.creativeFilter, true).length;
-    return h('button', { type: 'button', class: 'strong-filter', 'aria-pressed': String(this.strongOnly),
-      onclick: () => {
-        this.strongOnly = !this.strongOnly;
-        this.focusItem(false);
-        this.render();
-        this.bar.querySelector('.strong-filter').focus({ preventScroll: true });
-      } }, tagLabels.likely_performing + ' (' + count + ')');
+    const counts = { all: 0 };
+    for (const { id } of this.visible(this.creativeFilter, 'all')) {
+      const key = rating(this.data.performance?.[id]?.assessment);
+      counts[key] = (counts[key] || 0) + 1;
+      counts.all++;
+    }
+    return h('select', { class: 'rating-filter', 'aria-label': 'Ad rating', onchange: event => {
+      this.ratingFilter = event.target.value;
+      this.focusItem(false);
+      this.render();
+      this.bar.querySelector('.rating-filter').focus({ preventScroll: true });
+    } }, Object.entries({ all: 'All ratings', ...tagLabels }).map(([value, label]) =>
+      h('option', { value, selected: this.ratingFilter === value, disabled: value !== 'all' && !counts[value] },
+        label + ' (' + (counts[value] || 0) + ')')));
   }
 
   creativeMenu() {
@@ -485,15 +543,19 @@ class BoardView {
     if (this.page.isConnected) document.title = board.name;
     this.named?.show(board.name);
     this.approveAll.replaceChildren(ready.length > 1 ? h('button', { type: 'button', class: 'plain', onclick: () => this.decide(ready, 'approved') }, `Approve all ${ready.length}`) : '');
-    this.bar.replaceChildren(...this.items.length ? [
+    this.bar.hidden = !this.items.length;
+    this.toolbarOptions.replaceChildren(...this.items.length ? [
       this.data.auction_context?.length > 0 && h('details', { class: 'auction' },
         h('summary', {}, 'Google Auction Insights · domain only'),
         this.data.auction_context.map((row) => h('section', { class: 'reading' },
           h('strong', {}, row.domain), h('small', {}, row.scope, ' · ', row.date),
           h('dl', {}, row.fields.map(([key, value]) => [h('dt', {}, key), h('dd', {}, value)]))))),
-      this.planned.length > 0 && (this.opener = h('button', { type: 'button', class: 'plain opener', popoverTargetElement: this.picker }, 'Placements', icon('open'))),
+      this.planned.length > 0 && (this.opener = h('button', { type: 'button', class: 'dropdown-trigger', popoverTargetElement: this.picker }, 'Placements', icon('open'))),
       this.aggregate ? this.advertiserMenu() : board.competitor_of && this.performanceFilter(),
       this.data.creative_changes && this.creativeMenu(),
+    ].filter(Boolean) : []);
+    this.viewControls.hidden = !this.items.length;
+    this.viewControls.replaceChildren(...this.items.length ? [
       choice('Layout', [['grid', 'Grid'], ['list', 'List']], this.layout, (value) => { localStorage.setItem('layout', this.layout = value); this.render(); }),
       this.layout === 'grid' && choice('Screen', [['mobile', 'Mobile'], ['desktop', 'Desktop']], this.surface, (value) => { this.surface = value; this.render(); }),
       choice('Appearance', [['light', 'Light'], ['dark', 'Dark']], this.theme, (value) => { this.theme = value; this.render(); }),
@@ -501,17 +563,27 @@ class BoardView {
     ].filter(Boolean) : []);
   }
 
-  renderNav() {
-    const platforms = [...new Set(this.advertiserItems().map((item) => this.spec(item).platform))];
-    this.nav.replaceChildren(...(platforms.length ? ['All', ...platforms] : []).map((platform) => {
-      const label = platform === 'All' ? 'All platforms' : platform;
-      return h('button', { type: 'button', 'aria-label': label, title: label, 'aria-pressed': String(platform === this.platform), onclick: () => {
-        this.platform = platform;
-        this.render();
+  renderPlatforms(platforms) {
+    const focused = this.page.getRootNode().activeElement?.dataset.platformFilter;
+    const all = this.selectedPlatforms === null;
+    this.platformOpener.hidden = !platforms.length;
+    this.platformLabel.textContent = all ? 'Platforms' : `Platforms (${this.selectedPlatforms.size})`;
+    const option = (platform, label, checked, change) => h('label', {},
+      h('input', { type: 'checkbox', checked, 'data-platform-filter': platform, onchange: (event) => {
+        change(event.target.checked);
         this.listScroll = 0;
         this.focusItem(false);
-      } }, label);
-    }));
+        this.render();
+      } }), label);
+    const every = option('', 'All platforms', all, (checked) => { this.selectedPlatforms = checked ? null : new Set(); });
+    every.firstElementChild.indeterminate = !all && this.selectedPlatforms.size > 0;
+    this.platformPicker.replaceChildren(every, ...platforms.map((platform) => option(platform, platform, all || this.selectedPlatforms.has(platform), (checked) => {
+      const selected = this.selectedPlatforms ?? new Set(platforms);
+      if (checked) selected.add(platform);
+      else selected.delete(platform);
+      this.selectedPlatforms = selected;
+    })));
+    if (focused !== undefined) this.platformPicker.querySelector(`[data-platform-filter="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
   }
 
   /** One box for each platform and format. Several versions of a format turn on and off together. */
@@ -532,50 +604,41 @@ class BoardView {
       input.indeterminate = on.length > 0 && on.length < items.length;
       return h('label', {}, input, label);
     };
-    this.picker.replaceChildren(h('p', {}, 'Where this campaign launches'), ...[...groups].map(([platform, formats]) => h('fieldset', {},
+    this.picker.replaceChildren(...[...groups].map(([platform, formats]) => h('fieldset', {},
       box(platform, h('strong', {}, formats.size > 1 ? platform : this.nameOf([...formats.values()][0][0])), [...formats.values()].flat()),
       formats.size > 1 && h('div', {}, [...formats].map(([key, items]) => box(key, this.placements.get(key).name, items))))));
     if (focused) this.picker.querySelector(`[data-pick="${focused}"]`)?.focus();
   }
 
-  placePicker() {
-    const { left, bottom } = this.opener.getBoundingClientRect();
-    this.picker.style.left = `${left}px`;
-    this.picker.style.top = `${bottom + 8}px`;
-    this.picker.style.maxHeight = `${Math.max(240, innerHeight - bottom - 24)}px`;
+  placePicker(picker, opener) {
+    const { left, bottom } = opener.getBoundingClientRect();
+    picker.style.left = `${Math.max(8, Math.min(left, innerWidth - 280))}px`;
+    picker.style.top = `${bottom + 8}px`;
+    picker.style.maxHeight = `${Math.max(240, innerHeight - bottom - 24)}px`;
   }
 
-  creativeHistory(info) {
+  creativeHistory(info, added) {
     if (!info) return null;
-    return h('section', { class: 'creative-history', 'aria-label': 'Creative history' },
-      h('h3', {}, 'Creative history'),
-      h('p', {}, info.family),
+    return [
       peerReview(info),
-      h('small', {}, 'Tracked since ' + info.tracked_since + ' · ' + info.reason),
-      info.durations?.length ? [
-        info.durations.map((span) => h('div', {},
-          h('strong', {}, durationText(span)),
-          h('p', {}, span.first + ' – ' + span.last),
-          h('small', {}, span.scope + ' · Checked ' + span.as_of),
-          span.family_first_dates && h('p', {}, 'Related ads first shown on ' + span.family_first_dates.join(', ')))),
-        h('small', {}, 'Calendar spans may include pauses. Sightings cover observed dates only.'),
-      ] : h('small', {}, 'Ad duration unconfirmed'),
-      (info.reuse_counts || []).map((r) => h('small', {},
-        r.count + (r.kind === 'locale_variants' ? ' locale variants' : ' ads using this creative') + ' · ' + r.scope + ' · ' + r.date)),
-      info.matching_ids > 1 && h('small', {}, info.matching_ids + ' library IDs with the same saved creative'),
-      info.versions > 1 && h('small', {}, info.versions + ' distinct versions observed in this group'),
-      info.additions.map(({ week, count }) => h('strong', {}, 'Week of ' + week + ' · +' + count + ' first observed')),
-      info.reuse.map((row) => h('small', {}, row.date + ' · ' + row.kind + ' ' + row.before + ' → ' + row.after + ' · ' + row.scope)),
-      info.related.length > 0 && h('details', {}, h('summary', {}, 'Compare versions'),
+      disclosure(info.related.length ? 'Compare versions' : 'Creative history',
+        info.versions > 1 && info.versions + ' versions',
+        h('strong', {}, info.family),
+        added && h('small', {}, 'Added week of ' + added),
+        (info.reuse_counts || []).map((r) => h('small', {},
+          r.count + (r.kind === 'locale_variants' ? ' locale variants' : ' ads using this creative') + ' · ' + r.scope + ' · ' + r.date)),
+        info.matching_ids > 1 && h('small', {}, info.matching_ids + ' library IDs with the same saved creative'),
+        info.additions.map(({ week, count }) => h('small', {}, 'Week of ' + week + ' · +' + count + ' first observed')),
+        info.reuse.map((row) => h('small', {}, row.date + ' · ' + row.kind + ' ' + row.before + ' → ' + row.after + ' · ' + row.scope)),
         info.related.map((id) => {
           const ad = this.items.find((i) => i.id === id);
           if (!ad) return null;
           const text = Object.values(textOf(this.data.board, ad)).flat().find(Boolean);
           return h('button', { type: 'button', class: 'related', onclick: () => {
             if (!this.visible().some((item) => item.id === id)) {
-              if (!this.platformItems().some((item) => item.id === id)) this.platform = 'All';
+              if (!this.platformItems().some((item) => item.id === id)) this.selectedPlatforms = null;
               this.creativeFilter = 'all';
-              if (rating(this.data.performance?.[id]?.assessment) !== 'likely_performing') this.strongOnly = false;
+              if (rating(this.data.performance?.[id]?.assessment) !== this.ratingFilter) this.ratingFilter = 'all';
               this.render();
             }
             this.select(id);
@@ -583,64 +646,50 @@ class BoardView {
             else this.showCard();
           } }, this.data.performance[id].creative.tracked_since + ' · ' + (text || ad.hook));
         })),
-      info.events.length > 0 && h('details', {}, h('summary', {}, 'Delivery history'),
+      disclosure('Delivery history', delivery[info.state],
+        info.durations?.length ? info.durations.map((span) => h('section', { class: 'reading' },
+          h('strong', {}, durationText(span)),
+          h('p', {}, span.first + ' – ' + span.last),
+          h('small', {}, span.scope + ' · Checked ' + span.as_of),
+          span.family_first_dates?.length > 0 && h('small', {}, 'Related ads first shown on ' + span.family_first_dates.join(', '))))
+          : h('small', {}, 'Ad duration unconfirmed'),
         info.events.map((event) => h('section', { class: 'reading' },
           h('strong', {}, event.date + ' · ' + delivery[event.state]),
-          h('small', {}, event.reason + ' · ' + event.scope)))));
-  }
-
-  signal(item) {
-    const signal = this.data.performance?.[item.id];
-    if (!signal) return null;
-    const latest = signal.history[0];
-    const info = signal.creative;
-    const added = this.data.creative_changes?.new_variations[item.id];
-    const status = info && h('small', { class: 'movement' },
-      delivery[info.state], info.versions > 1 && ' · ' + info.versions + ' versions',
-      info.durations?.length > 0 && h('span', {}, ' · ' + durationText(info.durations[0])),
-      added && ' · Added week of ' + added);
-    const call = signal.assessment;
-    if (call && !call.needs_review) {
-      return h('div', { class: 'signal call ' + call.verdict },
-        h('strong', {}, verdicts[call.verdict]),
-        h('small', {}, 'AI · ' + call.confidence + ' confidence'),
-        signal.kind !== 'unknown' && h('small', {}, signal.title), status);
-    }
-    return h('div', { class: 'signal ' + signal.kind },
-      h('strong', {}, signal.title),
-      status,
-      call?.needs_review && h('small', { class: 'gap' }, 'Reassessment due'),
-      h('small', {}, latest ? (signal.note ? latest.date + ' · Gap' : latest.date) : signal.checked ? 'Checked ' + signal.checked : 'Awaiting first check'));
+          h('small', {}, event.reason + ' · ' + event.scope))),
+        info.durations?.length > 0 && h('small', {}, 'Calendar spans may include pauses. Sightings cover observed dates only.'))];
   }
 
   evidence(item) {
     const signal = this.data.performance?.[item.id];
     if (!signal) return null;
     const { history, due, note, checked, assessment } = signal;
-    const latest = history[0]?.week;
+    const info = signal.creative;
+    const current = assessment && !assessment.needs_review;
     const reading = (row) => h('section', { class: 'reading' },
       h('strong', {}, row.label), h('small', {}, row.scope, ' · ', row.date),
       h('dl', {}, row.fields.map(([key, value]) => [h('dt', {}, key), h('dd', {}, value)])));
-    const previous = history.filter((r) => r.week !== latest);
-    const weeks = new Set(previous.map((row) => row.week)).size;
     return h('section', { class: 'evidence', 'aria-label': 'Performance signals' },
-      h('h3', {}, 'Performance signals'),
-      this.signal(item),
-      this.creativeHistory(signal.creative),
-      assessment && h('section', { class: 'judgment' },
-        h('small', {}, (assessment.needs_review ? 'Previous AI assessment' : 'AI assessment') + ' · ' + assessment.date),
-        assessment.needs_review && h('strong', {}, verdicts[assessment.verdict] + ' · ' + assessment.confidence + ' confidence'),
+      h('div', { class: 'signal ' + (current ? 'call ' + assessment.verdict : signal.kind) },
+        h('strong', {}, current ? verdicts[assessment.verdict] : signal.title),
+        assessment?.needs_review && h('small', { class: 'gap' }, 'Reassessment due'),
+        note && note !== linkedinManualReview && h('small', { class: 'gap' }, note)),
+      assessment && disclosure(current ? 'Why this rating?' : 'Previous AI assessment', '',
+        !current && h('strong', {}, verdicts[assessment.verdict] + ' · ' + assessment.confidence + ' confidence'),
         h('p', {}, assessment.reason),
-        h('strong', {}, 'Hook takeaway'), h('p', {}, assessment.takeaway)),
-      history.filter((r) => r.week === latest).map(reading),
-      previous.length > 0 && h('details', {}, h('summary', {}, 'Earlier weeks (' + weeks + ')'), previous.map(reading)),
-      h('small', { class: 'schedule' }, checked ? 'Checked ' + checked + ' · Next due ' + due : 'Weekly tracking · First check pending'),
-      note && h('small', { class: 'gap' }, note),
-      signal.runs?.length > 1 && h('details', {}, h('summary', {}, 'Check history'),
-        signal.runs.map((r) => h('section', { class: 'reading' }, h('small', {}, r.date, ' · ', r.gap || 'Evidence recorded')))),
-      signal.library_id && h('small', {}, 'Library ID · ' + signal.library_id),
-      !signal.creative && signal.same_hook > 1 && h('small', {}, signal.same_hook + ' saved ads on this platform share this hook.'),
-      h('small', {}, 'Public signals cannot establish sales or return on ad spend.'));
+        assessment.takeaway && [h('strong', {}, 'Hook takeaway'), h('p', {}, assessment.takeaway)]),
+      this.creativeHistory(info, this.data.creative_changes?.new_variations[item.id]),
+      disclosure('Tracking details', checked
+        ? new Date(checked + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
+        : 'Pending',
+        info && h('small', {}, 'Tracked since ' + info.tracked_since + ' · ' + info.reason),
+        current && signal.kind !== 'unknown' && h('strong', {}, signal.title),
+        history.map(reading),
+        h('small', {}, checked ? (due ? 'Next check due ' + due : 'Checked ' + checked) : 'Weekly tracking · First check pending'),
+        signal.runs?.length > 1 && [h('strong', {}, 'Check history'),
+          signal.runs.map((r) => h('small', {}, r.date, ' · ', r.gap || 'Evidence recorded'))],
+        signal.library_id && h('small', {}, 'Library ID · ' + signal.library_id),
+        !info && signal.same_hook > 1 && h('small', {}, signal.same_hook + ' saved ads on this platform share this hook.'),
+        !assessment && h('small', {}, 'Public signals cannot establish sales or return on ad spend.')));
   }
 
   card(item) {
@@ -674,10 +723,11 @@ class BoardView {
   row(item) {
     const text = textOf(this.data.board, item);
     const words = Object.keys(this.spec(item).text).flatMap((key) => list(text[key])).find(Boolean);
+    const name = this.data.provider_campaign_names?.[item.id] || words || this.nameOf(item);
     const [file] = this.mediaOf(item);
     return h('div', { role: 'row', 'data-item': item.id, 'aria-current': item.id === this.selected ? 'true' : null, onclick: () => this.select(item.id) },
       h('span', { class: 'thumbs', role: 'cell' }, file && thumb(this.mediaUrl(file.id), file.type)),
-      h('span', { class: 'name', role: 'cell' }, h('button', { type: 'button', class: 'pick' }, this.aggregate ? item.advertiser.brand + ' · ' + (words || item.hook) : words || this.nameOf(item))),
+      h('span', { class: 'name', role: 'cell' }, h('button', { type: 'button', class: 'pick' }, this.aggregate ? item.advertiser.brand + ' · ' + (words || item.hook) : name)),
       h('small', { class: 'placement', role: 'cell' }, this.nameOf(item)), h('small', { class: 'hook', role: 'cell' }, item.hook),
       this.data.board.competitor_of ? h('div', { class: 'signal', role: 'cell' },
         performanceTag(this.data.performance?.[item.id]?.assessment)) : h('small', { class: `state ${item.status}`, role: 'cell' }, item.status === 'ran' ? item.result : statusNames[item.status] || 'To review'));
@@ -726,6 +776,7 @@ class BoardView {
       keepSlide: (position) => { kept.slide = position; },
       nextMix: () => { kept.mix += 1; this.renderCard(item); },
       proposal: this.data.kind === 'proposal',
+      landingUrl: this.data.kind === 'proposal' ? landingDestination(this.data.campaign) : null,
       media: (index, options) => this.data.kind === 'proposal' && !media[index] ? null :
         this.frame(item, spec, media[index], index, options),
     } };
@@ -770,13 +821,15 @@ class BoardView {
     const spec = this.spec(item);
     this.panel.replaceChildren(
       h('button', { type: 'button', class: 'add return', onclick: () => this.focusItem(false) }, icon('back'), 'All placements'),
-      this.aggregate && h('a', { href: '/campaigns/' + item.origin_board }, item.advertiser.brand + ' ads'),
+      ...this.aggregate ? [h('a', { href: '/campaigns/' + item.origin_board }, item.advertiser.brand + ' ads')] : [],
       h('h2', {}, this.nameOf(item)),
-      this.evidence(item),
+      ...[this.evidence(item)].filter(Boolean),
       ...this.layout === 'list' ? [h('div', { class: `on-${this.surfaceOf(spec)}` }, this.drawing(item))] : [],
-      ...item.status === 'ran' ? [item.result && h('p', { class: 'outcome' }, item.result), this.wording(item, spec),
+      ...item.status === 'ran' ? [item.result && !this.data.board.competitor_of && h('p', { class: 'outcome' }, item.result), wording(this, item, spec),
         item.source_url?.startsWith('https://') && h('a', { class: 'source', href: item.source_url, target: '_blank', rel: 'noreferrer' }, 'Open in the ad library')].filter(Boolean)
-        : [this.verdict = this.renderDecision(item), this.fields(item, spec)],
+        : [this.verdict = this.renderDecision(item),
+            ...(item.placement === 'instagram_carousel' && !this.aggregate && item.status !== 'skipped'
+              ? [instagramReview(this, item)] : []), this.fields(item, spec)],
     );
   }
 
@@ -803,22 +856,15 @@ class BoardView {
     return h('section', { class: 'decision' },
       item.status === 'changes_requested' ? h('p', { class: 'asked' }, h('strong', {}, 'You asked for changes'), item.note ? `: ${item.note}` : '') : null,
       h('div', { class: 'buttons' },
-        item.status === 'approved' ? h('p', { class: 'good' }, icon('check'), 'Approved')
+        item.placement === 'instagram_carousel' ? null : item.status === 'approved' ? h('p', { class: 'good' }, icon('check'), 'Approved')
           : h('button', { type: 'button', class: 'solid', onclick: () => this.decide([item], 'approved') }, 'Approve'),
         h('button', { type: 'button', class: 'plain', onclick: () => { asking.hidden = !asking.hidden; if (!asking.hidden) note.focus(); } }, 'Request changes')),
       asking);
   }
 
-  /** Everything a past ad said, including what its drawing cuts off or leaves out. */
   /** Why someone would care about this ad. The assistant chose it, so it is shown but not edited. */
   hook(item) {
     return item.hook ? h('div', { class: 'field' }, h('div', { class: 'label' }, h('span', {}, 'Hook')), h('p', {}, item.hook)) : null;
-  }
-
-  wording(item, spec) {
-    const text = textOf(this.data.board, item);
-    return h('div', { class: 'fields' }, this.hook(item), Object.entries(spec.text).filter(([field]) => list(text[field]).length).map(([field, rule]) => h('div', { class: 'field' },
-      h('div', { class: 'label' }, h('span', {}, rule.count ? `${rule.label}s` : rule.label)), list(text[field]).map((value) => h('p', {}, value)))));
   }
 
   fields(item, spec) {

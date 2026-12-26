@@ -4,7 +4,13 @@
 
 [See competitors' ads](#see-competitors-ads) · [Adaptive competitor sampling](#adaptive-competitor-sampling) · [Weekly competitor signals](#weekly-competitor-signals)
 
+The agent and free website audit use DF’s `market_research` module to find alternatives and test a marketing angle. The agent calls `review_market` with public pages and buyer questions, searches using authorized tools, then supplies vendor excerpts and its proposed comparison. Both paths target 10–15 distinct candidates across three product categories or buyer needs, rank them by buyer and product fit, and research the five closest. The audit can make one extra search if fewer than ten surface. If a page is blocked it tries the next eligible vendor. Both check quoted evidence against the supplied pages and tie the proposed test to a buyer question. Search rankings and AI citations measure visibility separately. The agent can add saved research, ad history and campaign results.
+
 ## See competitors' ads
+
+For automatic X searches, open **Connectors → Open source → X Ads Repository → Setup** and save your X developer app bearer token. You can also set `CAMPAIGN_MCP_X_LIBRARY_TOKEN` locally. User and post lookups can consume X API credits. See [X API pricing](https://docs.x.com/x-api/getting-started/pricing) and [repository access](https://help.x.com/en/business-and-advertising/ads-transparency).
+
+In **Competitor ads → Add competitor**, check the website and review the X account it identifies. **Confirm and search** requests a sample from Germany, France and Ireland for the last seven complete days. Distribution Factory checks up to 24 distinct posts, keeps the first matching market for each post and never sums overlapping reach. Missing access, ambiguous accounts or incomplete reports can leave gaps. An empty sample says nothing about other countries or dates.
 
 In Claude or Codex, ask **“Find active and previous ads for this competitor across every provider. Separate saved ads from fresh results and show gaps.”** The local connector's `search_competitor_history` searches competitor boards by advertiser, optional owner, provider and text. It includes older and unrated examples. Follow `next_offset` for more. A saved ad can still be running. Use dated delivery evidence before describing its status.
 
@@ -99,7 +105,7 @@ At setup and during later audits or competitor reviews, your assistant compares 
 
 The verdict can be **Likely performing well**, **Likely underperforming**, **Still testing** or **Insufficient evidence**. A short run, an inactive ad or a gap in the sample can't establish failure on its own.
 
-Weekly checks collect observations. The app flags a judgment for review if the evidence or creative changes, or if the judgment is at least 14 days old. Your assistant can revisit it during the next analysis or campaign hook review using the saved observations. You don't need another model service or schedule.
+After each weekly check, DF reassesses pending tags using the saved public observations and updated peer comparisons. A blocked check or inconclusive evidence produces **Unclear** with a reason. Corroborated evidence can support a low-confidence **Strong** tag. The weekly reassessment uses the existing tracker and requires no model service. Your assistant can still save a more detailed judgment during competitor analysis.
 
 ### Collection and timing
 
@@ -120,7 +126,7 @@ The database keeps one reading per ad, source, scope and UTC week starting Monda
 | --- | --- | --- |
 | Microsoft | Ad ID and EEA impression range, dates, countries and targeting | Public single-ad details API. The example ad copy can change. |
 | Apple | Verified App Store app, developer, market and ad ID | The EU repository shows details for 90 days. Variants are localized versions. |
-| Meta | Library ID, domain, EU/UK reach and run dates | Uses the separate local `CAMPAIGN_MCP_META_AD_LIBRARY_TOKEN`. Ads outside the sample stay unverified. Check the advertiser in your client’s browser during discovery. |
+| Meta | Library ID, domain, EU/UK reach and run dates | Uses the local `CAMPAIGN_MCP_META_AD_LIBRARY_TOKEN` for EU/UK measurements. Without it, an existing Meta connector can verify delivery dates for exact saved IDs in its active sample. Ads outside either sample stay unverified. |
 | Reddit | Post link, sample sightings and community count | Recurring billable sample searches require both `CAMPAIGN_MCP_REDDITAPIS_TOKEN` and `CAMPAIGN_MCP_WEEKLY_REDDIT=1`. Record a verified Ad Inspiration selection separately with source `inspiration` and `featured=true`. |
 | TikTok | Individual Top Ads URL or Commercial Content Library URL | Public details when readable. Commercial ad IDs can also use an approved `CAMPAIGN_MCP_TIKTOK_LIBRARY_TOKEN`. Record a CTR rank of Top 7% as `ctr_top=7`. |
 | LinkedIn | Individual ad detail URL, EU-targeted impressions and countries | Manual by default. Set `CAMPAIGN_MCP_LINKEDIN_LIBRARY_BROWSER=1` only where automated access is authorized. |

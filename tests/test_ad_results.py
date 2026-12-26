@@ -182,7 +182,11 @@ class AdResultsTests(unittest.TestCase):
         for doc in onboarding.AUDIT[:-1]:
             designs.save_brand_profile("example.com", doc, "Saved")
         designs.save_brand_design("example.com", "Saved")
-        steps = campaign("trails")
+        from campaign_mcp.catalog import _campaign_plan
+        research = campaign("trails")
+        self.assertIn("record_campaign_research", research)
+        self.assertNotIn("Generate the graphics", research)
+        steps = _campaign_plan("trails")
         self.assertLess(steps.index("compare_ad_results"), steps.index("Ask the user to pick one"))
         for hosted in (False, True):
             server = FastMCP("test")

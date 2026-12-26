@@ -1,5 +1,6 @@
 import { h, icon } from './dom.js';
 import { sections } from './sidebar.js';
+import './account-trend.js';
 
 const text = (value) => String(value ?? '—').replaceAll('_', ' ');
 const count = (n, noun, plural = noun + 's') => n + ' ' + (n === 1 ? noun : plural);
@@ -83,7 +84,10 @@ export function dialogForm(dialog, onSaved) {
 }
 
 export async function workspace(page, key, request) {
-  const title = sections[key][0];
+  const performanceQuery = key === 'performance' ? new URLSearchParams(location.search) : new URLSearchParams();
+  const campaignId = performanceQuery.get('campaign');
+  const draftId = key === 'ad-drafts' ? new URLSearchParams(location.search).get('draft') : null;
+  const title = draftId ? 'Ad draft' : sections[key][0];
   document.title = title + ' · Distribution Factory';
   const global = ['signals', 'ad-drafts', 'wallet'].includes(key);
   const controls = bar(), content = h('div', { class: 'ws-content' });
@@ -149,10 +153,10 @@ export async function workspace(page, key, request) {
   const apiNote = 'Paid API checks cost up to US$0.02 per cited answer per engine. Telos sends public questions to OpenAI or to the selected models through OpenRouter with Exa or Sonar search. Results can differ from the apps.';
   function automation(data) {
     const schedule = data.schedule;
-    if (!schedule) return null;
+    if (!schedule || !data.questions.length) return null;
     const choices = schedule.engine_choices.filter(e => e.billing && e.available);
     const engine = choices[0];
-    if (!engine) return note('Pay per use. Authorize AI checks in ', jump('wallet'), ' to run one question for up to US$0.02 per engine. No subscription required.');
+    if (!engine) return null;
     const active = schedule.enabled && schedule.categories.includes('visibility') && choices.some(e => schedule.engines.includes(e.engine));
     const usage = schedule.aeo_usage;
     const paused = data.collectors.find(e => e.stopped && choices.some(c => c.engine === e.engine))?.stopped;
@@ -205,7 +209,7 @@ export async function workspace(page, key, request) {
       }, 'Approve and run once');
     };
     return [row(strong('Pay per use'), 'Up to US$0.02 per cited answer per engine',
-      data.questions.length ? button('Run once', once, true) : note('Add a website topic first.')),
+      button('Run once', once, true)),
       row(strong('Optional automatic checks'), status,
         button(active ? 'Edit budget and frequency' : 'Set up automatic AEO', edit))];
   }
@@ -263,20 +267,19 @@ export async function workspace(page, key, request) {
           button(data.multi ? 'Authorize AI checks' : 'Authorize GPT-5 Search', () => connect('connect')))));
     const activity = ready && h('section', { class: 'wallet-activity' },
       bar(external(data.billing_url, 'Manage billing')),
-      list(data.entries.map(e => {
+      data.entries.map(e => {
         const label = e.feature === 'ai_visibility' ? 'AEO search' :
           e.entry_type === 'debit' && e.feature ? text(e.feature) : text(e.entry_type);
         return row(strong(label.charAt(0).toUpperCase() + label.slice(1)), day(e.created_at),
           e.usage_event_id && copy(e.usage_event_id, 'Copy receipt ID'),
           h('span', { class: 'wallet-delta' }, (e.amount_usd > 0 ? '+' : '') + usd(e.amount_usd)));
-      }), 'No transactions yet.'));
+      }));
     return [bar(), card,
       !ready && note('Add credits to sign up or sign in. Distribution Factory shares your Telos balance.'),
       ready && data.auto_reload != null && row(strong('Auto-reload'), data.auto_reload ? 'On' : 'Off'),
       ready && (data.status && data.status !== 'active' ? row(strong('Status'), text(data.status)) :
         data.low_balance && h('p', { role: 'alert' }, 'Low balance')), price, activity,
-      data.connected && bar(button('Disconnect wallet', () => connect('disconnect')),
-        note('Disconnecting stops local paid checks. Manage hosted schedules in Telos.'))];
+      data.connected && bar(button('Disconnect wallet', () => connect('disconnect')))];
   }
 
   function reviewDetails(review) {
@@ -345,7 +348,7 @@ export async function workspace(page, key, request) {
         seen.add(ad.hook);
         findings.push(row([external(ad.source_url, '“' + ad.hook + '”'),
           h('p', {}, ad.assessment.takeaway), note(ad.assessment.reason)],
-          'Likely strong · ' + ad.assessment.confidence + ' confidence'));
+          'Strong · ' + ad.assessment.confidence + ' confidence'));
         if (seen.size === 3) break;
       }
       const entry = group(name, null, list(findings, 'No findings yet.'));
@@ -425,6 +428,355 @@ export async function workspace(page, key, request) {
     ];
   }
 
+  function liveAccounts() {
+    const viewGeneration = generation;
+    const labels = { google: 'Google Ads', meta: 'Meta Ads', linkedin: 'LinkedIn Ads',
+      reddit: 'Reddit Ads', x: 'X Ads', microsoft: 'Microsoft Advertising',
+      openai: 'ChatGPT Ads', tiktok: 'TikTok Ads' };
+    const campaignsPanel = h('section', { 'aria-live': 'polite' });
+    const adsPanel = h('section', { 'aria-live': 'polite' });
+    const dashboard = h('section', { class: 'perf-dashboard', 'aria-live': 'polite' });
+    const refresh = button('Refresh', update);
+    function localDate(offset) {
+      const d = new Date();
+      d.setDate(d.getDate() + offset);
+      return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-');
+    }
+    const start = h('input', { type: 'date', 'aria-label': 'Start date', max: localDate(0), value: localDate(-6) });
+    const end = h('input', { type: 'date', 'aria-label': 'End date', max: localDate(0), value: localDate(0) });
+    const custom = h('span', { hidden: true }, start, ' – ', end);
+    const range = select('Date range', [['1', 'Today'], ['yesterday', 'Yesterday'], ['7', 'Last 7 days'],
+      ['30', 'Last 30 days'], ['custom', 'Custom dates']], '7', value => {
+      custom.hidden = value !== 'custom';
+      refresh.textContent = custom.hidden ? 'Refresh' : 'Apply dates';
+      if (custom.hidden) update();
+      else refresh.disabled = false;
+    });
+    const views = { Overview: dashboard, Campaigns: campaignsPanel, Ads: adsPanel };
+    let active = Object.hasOwn(views, performanceQuery.get('tab')) ? performanceQuery.get('tab') : 'Overview';
+    const back = h('a', { href: '/performance' }, '← ' + (active === 'Overview' ? 'Ad performance overview' : active));
+    const initial = performanceQuery.get('range');
+    if (initial && [...range.options].some(option => option.value === initial)) range.value = initial;
+    if (range.value === 'custom') {
+      start.value = performanceQuery.get('start') || start.value;
+      end.value = performanceQuery.get('end') || end.value;
+      custom.hidden = false;
+      refresh.textContent = 'Apply dates';
+    }
+    function adLabel(ad, campaignName) {
+      const campaign = [campaignName, ad.campaign].find(name => name?.trim() && name.trim() !== ad.campaign_id);
+      const headline = typeof ad.headline === 'string' ? ad.headline.trim() : '';
+      return ad.name?.trim() || headline || campaign?.trim() || 'Ad ' + ad.id;
+    }
+    function adRow(ad, account, campaignName) {
+      const details = [ad.campaign, account.name || account.id, ad.status].filter(Boolean).join(' · ');
+      const metrics = ad.currency ? totals(ad) : 'No metrics reported';
+      const summary = row(h('div', {}, strong(adLabel(ad, campaignName)), note(details)), metrics);
+      if (!ad.cards) return summary;
+      return h('section', {}, summary, h('dl', { class: 'ws-cards', 'aria-label': 'Link clicks by carousel card' },
+        ad.cards.map((clicks, index) => h('div', {}, h('dt', {}, 'Card ' + (index + 1)),
+          h('dd', {}, clicks == null ? '—' : count(clicks, 'link click')),
+          clicks != null && meter(clicks, Math.max(...ad.cards))))),
+        ad.cards.includes(null) && note('— means Meta did not report a count for that card.'));
+    }
+    const totals = m => [
+      new Intl.NumberFormat(undefined, { style: 'currency', currency: m.currency, currencyDisplay: 'code' }).format(m.spend),
+      count(m.impressions, 'impression'),
+      m.clicks == null ? null : count(m.clicks, m.link_clicks == null ? 'click' : 'link click'),
+      m.ctr_pct == null ? null : m.ctr_pct.toFixed(2) + '% CTR',
+    ].filter(Boolean).join(' · ');
+    function providerLabel(platform) {
+      if (!Object.hasOwn(labels, platform)) return platform;
+      return h('span', { class: 'perf-provider' }, h('img', {
+        src: '/assets/brand/providers/' + platform + '.svg', alt: '',
+        width: 20, height: 20, class: platform,
+      }), labels[platform]);
+    }
+    function accountRows(provider) {
+      const name = () => strong(providerLabel(provider.platform));
+      // Account discovery confirms the connection even when reporting is unavailable.
+      const rows = provider.accounts.map(account => row(name(), account.connection_label
+        ? [account.connection_label, account.name || account.id].join(' · ') : 'Connected'));
+      if (provider.status) rows.push(row(name(), provider.status));
+      return rows;
+    }
+    function meter(value, max) {
+      return h('div', { class: 'perf-track', 'aria-hidden': 'true' },
+        h('div', { style: { width: (max ? 100 * value / max : 0) + '%' } }));
+    }
+    const number = n => n.toLocaleString();
+    const money = (n, currency) => new Intl.NumberFormat(undefined,
+      { style: 'currency', currency, currencyDisplay: 'code' }).format(n);
+    const percent = value => value == null ? '—' : value.toFixed(2) + '%';
+    let comparison = 'spend';
+    function campaignPage(providers, dates) {
+      const source = providers.find(p => p.platform === performanceQuery.get('platform'));
+      const account = source?.accounts.find(a => a.id === performanceQuery.get('account'));
+      const campaign = account?.campaigns?.find(c => c.id === campaignId);
+      if (!campaign) {
+        dashboard.replaceChildren(note(account?.campaign_warning || source?.status ||
+          'No results for this campaign in the selected dates. Try another range.'));
+        return;
+      }
+      if (main.isConnected) {
+        main.querySelector('h1').textContent = campaign.name;
+        document.title = campaign.name + ' · Ad performance';
+      }
+      const ads = account.ads.filter(ad => ad.campaign_id === campaignId);
+      const unitCost = value => value == null ? '—' : money(value, campaign.currency);
+      const summary = stats({
+        Spend: money(campaign.spend, campaign.currency), Impressions: number(campaign.impressions),
+        Clicks: campaign.clicks == null ? '—' : number(campaign.clicks), CTR: percent(campaign.ctr_pct),
+      });
+      const details = [note([labels[source.platform] || source.platform, account.name || account.id,
+        campaign.status, dates].filter(Boolean).join(' · ')), summary,
+        row('Cost per click', unitCost(campaign.cpc)),
+        row('Cost per 1,000 impressions', unitCost(campaign.ecpm)),
+        row('ROAS', campaign.roas == null ? 'No attributed revenue data' : campaign.roas.toFixed(2) + '× · ' + [campaign.roas_source, campaign.window].filter(Boolean).join(' · '))];
+      if (ads.length || account.ad_warning) {
+        details.push(h('h2', {}, 'Ads'));
+        if (account.ad_warning) details.push(note(account.ad_warning));
+        for (const ad of ads) details.push(adRow(ad, account, campaign.name));
+      }
+      dashboard.replaceChildren(...details);
+    }
+    const currencyKey = 'distribution-factory.currency.' + (profile?.site || '');
+    let preferred = 'CAD';
+    try { preferred = localStorage.getItem(currencyKey) || preferred; } catch { /* Storage disabled. */ }
+    const currency = select('Account currency', [], null, code => {
+      preferred = code;
+      try { localStorage.setItem(currencyKey, code); } catch { /* Keep the selection in this view. */ }
+      renderSelection();
+    });
+    currency.hidden = true;
+    let reportData;
+    function renderSelection() {
+      const { providers, query, preview } = reportData;
+      const code = currency.value;
+      const matches = item => item.currency === code;
+      const filtered = providers.map(p => ({ ...p, accounts: p.accounts.flatMap(a => {
+        const metrics = a.metrics.filter(matches);
+        if (a.metrics.length && !metrics.length) return [];
+        return [{ ...a, metrics, daily: (a.daily || []).filter(matches),
+          campaigns: (a.campaigns || []).filter(matches),
+          ads: a.ads.filter(ad => matches(ad) || (!ad.currency && metrics.length)) }];
+      }) }));
+      dashboard.replaceChildren(...overview(filtered, query.start, query.end));
+      if (!preview) {
+        campaignsPanel.replaceChildren(...campaignList(filtered, query));
+        adsPanel.replaceChildren(...adList(filtered, query));
+      }
+    }
+    function overview(providers, first, last) {
+      const accounts = providers.flatMap(p => p.accounts.map(a => ({ ...a, platform: labels[p.platform] || p.platform })));
+      const reporting = accounts.filter(a => a.metrics.length);
+      const metrics = reporting.flatMap(a => a.metrics.map(m => ({ ...m, platform: a.platform, account: a.name || a.id })));
+      const sum = (rows, key) => rows.reduce((total, r) => total + r[key], 0);
+      const impressions = sum(metrics, 'impressions'), spend = sum(metrics, 'spend');
+      const clicks = metrics.length && metrics.every(m => m.clicks != null) ? sum(metrics, 'clicks') : null;
+      const cards = stats({
+        Spend: metrics.length ? money(spend, currency.value) : '—',
+        Impressions: metrics.length ? number(impressions) : '—',
+        Clicks: clicks == null ? '—' : number(clicks),
+        CPC: clicks > 0 ? money(spend / clicks, currency.value) : '—',
+        CTR: percent(clicks != null && impressions > 0 ? 100 * clicks / impressions : null),
+      });
+      cards.classList.add('perf-overview-stats');
+      const chart = h('df-account-trend');
+      function draw() {
+        chart.render(reporting, first, last, comparison,
+          ['spend', 'cpc'].includes(comparison) ? currency.value : null);
+      }
+      const picker = select('Compare accounts by', [['spend', 'Spend'], ['impressions', 'Impressions'],
+        ['clicks', 'Clicks'], ['cpc', 'CPC'], ['ctr_pct', 'CTR'], ['roas', 'ROAS']], comparison, value => {
+        comparison = value;
+        draw();
+      });
+      draw();
+      const content = [cards, h('div', { class: 'perf-compare' },
+        bar(h('h2', {}, 'Accounts'), chart.legend, picker), chart),
+        group('Account details', null, providers.flatMap(accountRows))];
+      return content;
+    }
+    function campaignList(providers, query) {
+      const campaigns = providers.flatMap(p => p.accounts.flatMap(a => (a.campaigns || []).map(c => ({
+        ...c, platform: p.platform,
+        href: '/performance?' + new URLSearchParams({ ...query, tab: 'Campaigns', platform: p.platform, account: a.id, campaign: c.id }),
+      }))));
+      campaigns.sort((a, b) => a.currency.localeCompare(b.currency) || b.spend - a.spend);
+      const table = h('div', { class: 'perf-table' }, h('table', { 'aria-label': 'Campaign performance' },
+        h('thead', {}, h('tr', {}, ['Campaign', 'Platform', 'Status', 'Spend', 'Impressions', 'Clicks', 'CPC', 'CTR', 'ROAS']
+          .map(label => h('th', { title: label === 'Clicks' ? 'Meta uses link clicks.' : undefined }, label)))),
+        h('tbody', {}, campaigns.map(c => h('tr', {},
+          h('th', { scope: 'row' }, h('a', { href: c.href }, c.name)), h('td', {}, providerLabel(c.platform)),
+          h('td', { class: 'perf-status' }, c.status ? text(c.status).toLowerCase() : '—'),
+          h('td', {}, money(c.spend, c.currency)), h('td', {}, number(c.impressions)),
+          h('td', {}, c.clicks == null ? '—' : number(c.clicks)),
+          h('td', {}, c.cpc == null ? '—' : money(c.cpc, c.currency)), h('td', {}, percent(c.ctr_pct)),
+          h('td', { title: [c.roas_source, c.window].filter(Boolean).join(' · ') }, c.roas == null ? '—' : c.roas.toFixed(2) + '×'))))));
+      if (!campaigns.length) return [note('No campaign activity reported for these dates.')];
+      return [table, ...(campaigns.some(c => c.roas == null)
+        ? [note('— means no spend or no attributed purchase data.')] : [])];
+    }
+    function adList(providers, query) {
+      const rows = providers.flatMap(p => p.accounts.flatMap(account => account.ads.map(ad => {
+        const campaign = account.campaigns?.find(c => c.id === ad.campaign_id);
+        const href = campaign && '/performance?' + new URLSearchParams({
+          ...query, tab: 'Ads', platform: p.platform, account: account.id, campaign: campaign.id,
+        });
+        return { ...ad, href, label: adLabel(ad, campaign?.name), platform: p.platform };
+      })));
+      if (!rows.length) return [note('No ads reported for these dates.')];
+      rows.sort((a, b) => (b.impressions || 0) - (a.impressions || 0));
+      const headers = ['Ad', 'Platform', 'Spend', 'Impressions', 'Clicks', 'CPC', 'CTR'];
+      const table = h('div', { class: 'perf-table' }, h('table', { 'aria-label': 'Ad performance' },
+        h('thead', {}, h('tr', {}, headers.map(label => h('th', {
+          title: label === 'Clicks' ? 'Meta uses link clicks.' : undefined,
+        }, label)))),
+        h('tbody', {}, rows.map(ad => h('tr', {},
+          h('th', { scope: 'row' }, ad.href ? h('a', { href: ad.href }, ad.label) : ad.label),
+          h('td', {}, providerLabel(ad.platform)), h('td', {}, ad.currency ? money(ad.spend, ad.currency) : '—'),
+          h('td', {}, ad.impressions?.toLocaleString() ?? '—'), h('td', {}, ad.clicks?.toLocaleString() ?? '—'),
+          h('td', {}, ad.currency && ad.cpc != null ? money(ad.cpc, ad.currency) : '—'),
+          h('td', {}, percent(ad.ctr_pct)))))));
+      return [table];
+    }
+    function message(...parts) {
+      for (const view of Object.values(views)) view.replaceChildren(note(...parts));
+    }
+    function renderReport(data, query, preview = false) {
+      if (!data.providers?.length) {
+        message(data.message || 'No connected ad accounts.');
+        for (const view of Object.values(views)) view.append(jump('connectors'));
+        currency.hidden = true;
+        reportData = null;
+        return;
+      }
+      if (campaignId) {
+        const dates = query.start === query.end ? query.start : query.start + ' – ' + query.end;
+        campaignPage(data.providers, dates);
+        return;
+      }
+      reportData = { providers: data.providers, query, preview, pending: data.pending_platforms || [] };
+      const codes = [...new Set(data.providers.flatMap(p => p.accounts.flatMap(a =>
+        a.metrics.map(m => m.currency))))].sort();
+      currency.replaceChildren(...codes.map(code => h('option', { value: code }, code)));
+      currency.value = codes.includes(preferred) ? preferred : codes[0] || '';
+      currency.hidden = !codes.length;
+      currency.disabled = false;
+      renderSelection();
+    }
+    let refreshVersion = 0;
+    let visiblePath;
+    async function update() {
+      const version = ++refreshVersion;
+      const current = () => main.isConnected && generation === viewGeneration && version === refreshVersion;
+      const preset = range.value;
+      const first = preset === 'custom' ? start.value : localDate(preset === 'yesterday' ? -1 : 1 - Number(preset));
+      const last = preset === 'custom' ? end.value : localDate(preset === 'yesterday' ? -1 : 0);
+      if (!first || !last || first > last || last > localDate(0) || Date.parse(last) - Date.parse(first) > 30 * 86400000) {
+        notice.textContent = 'Choose up to 31 days ending today or earlier.';
+        refresh.disabled = false;
+        return;
+      }
+      const query = { site: profile?.site || '', start: first, end: last, range: preset };
+      const params = new URLSearchParams(query);
+      const url = new URLSearchParams(params);
+      url.set('tab', active);
+      back.href = '/performance?' + url;
+      if (campaignId) {
+        for (const field of ['platform', 'account', 'campaign']) url.set(field, performanceQuery.get(field) || '');
+      }
+      if (main.isConnected) history.replaceState(null, '', '/performance?' + url);
+      const path = 'live-accounts?' + params;
+      notice.textContent = '';
+      refresh.disabled = true;
+      refresh.textContent = 'Refreshing…';
+      if (visiblePath !== path) {
+        visiblePath = undefined;
+        currency.hidden = true;
+        message(campaignId ? 'Loading campaign…' : 'Loading connected accounts…');
+      }
+      let overviewTimer, finished = false;
+      try {
+        if (!visiblePath) {
+          const cached = await request(path + '&cached=1').catch(() => null);
+          if (!current()) return;
+          // Older board servers respond directly with live data.
+          if (cached?.providers) {
+            renderReport(cached, query);
+            visiblePath = path;
+            return;
+          }
+          if (cached?.report?.providers) {
+            renderReport(cached.report, query);
+            visiblePath = path;
+          }
+        }
+        const live = request(path);
+        if (!visiblePath && !campaignId) {
+          // Give the full request time to register its shared refresh.
+          overviewTimer = setTimeout(async () => {
+            let revision = 0;
+            while (!finished && current()) {
+              const progress = await request(path + '&overview=1&after=' + revision).catch(() => null);
+              if (finished || !current() || !progress?.report?.providers?.length) return;
+              renderReport(progress.report, query, true);
+              campaignsPanel.replaceChildren(note('Loading campaign performance…'));
+              adsPanel.replaceChildren(note('Loading ad performance…'));
+              visiblePath = path;
+              const pending = progress.report.pending_platforms || [];
+              notice.textContent = pending.length
+                ? 'Partial totals. Waiting for ' + pending.map(platform => labels[platform] || platform).join(', ') + '…'
+                : 'Loading campaign, ad, and ROAS details…';
+              if (progress.finished || !pending.length || progress.version <= revision || !progress.version) return;
+              revision = progress.version;
+            }
+          }, 250);
+        }
+        const data = await live;
+        if (!current()) return;
+        if (!data.providers && visiblePath) throw new Error(data.message);
+        renderReport(data, query);
+        visiblePath = data.providers ? path : undefined;
+        notice.textContent = '';
+      } catch (error) {
+        if (!current()) return;
+        if (visiblePath && reportData?.preview) {
+          notice.textContent = reportData.pending.length
+            ? 'Showing partial account totals. Live refresh failed. Use Refresh to retry.'
+            : 'Showing account totals. Details failed to load. Use Refresh to retry.';
+          campaignsPanel.replaceChildren(note('Campaign performance unavailable.'));
+          adsPanel.replaceChildren(note('Ad performance unavailable.'));
+        } else if (visiblePath) notice.textContent = 'Showing the saved report. Live refresh failed.';
+        else message(error.message);
+      } finally {
+        finished = true;
+        clearTimeout(overviewTimer);
+        if (current()) {
+          refresh.disabled = false;
+          refresh.textContent = custom.hidden ? 'Refresh' : 'Apply dates';
+        }
+      }
+    }
+    update();
+    const toolbar = bar(range, custom, currency, refresh);
+    toolbar.classList.add('perf-toolbar');
+    if (campaignId) return [back, toolbar, dashboard];
+    function show(name) {
+      active = name;
+      const url = new URL(location.href);
+      url.searchParams.set('tab', name);
+      history.replaceState(null, '', url);
+      return [toolbar, views[name]];
+    }
+    return tabs({
+      Overview: () => show('Overview'),
+      Campaigns: () => show('Campaigns'),
+      Ads: () => show('Ads'),
+    }, active);
+  }
+
   function report(data) {
     const top = bar();
     switch (key) {
@@ -447,7 +799,7 @@ export async function workspace(page, key, request) {
           const check = (name, label, checked) => h('label', { class: 'ws-check' },
             h('input', { type: 'checkbox', name, checked }), label);
           const choices = Object.entries(data.sections);
-          const ads = ['google', 'reddit', 'linkedin', 'openai'];
+          const ads = ['google', 'reddit', 'linkedin', 'openai', 'meta', 'x', 'microsoft', 'tiktok'];
           const visibility = check('visibility', 'AEO/GEO', data.categories.includes('visibility'));
           const paid = engines.filter(e => e.billing && e.available);
           const approve = check('approve-paid', 'I approve recurring Telos charges up to this monthly budget.', false);
@@ -488,14 +840,17 @@ export async function workspace(page, key, request) {
                 id === 'visibility' ? visibility : check(id, s.name, data.categories.includes(id))),
               days === 1 && engineList)),
             note('HARO requires a connected feed. No replies or ads are published.'),
-            data.source !== 'managed' && group('Live ad reports', 'Optional · all connected accounts on selected local platforms',
-              ads.map(id => check(id, ({google:'Google', reddit:'Reddit', linkedin:'LinkedIn', openai:'OpenAI'})[id], data.platforms.includes(id)))),
+            data.source !== 'managed' && group('Live ad reports', 'Uncheck to use only the selected platforms.',
+              [check('connected_reports', 'All connected reporting platforms', data.connected_reports ?? !data.platforms.length),
+              ...ads.map(id => check(id, ({google:'Google', reddit:'Reddit', linkedin:'LinkedIn', openai:'ChatGPT Ads',
+                meta:'Meta', x:'X', microsoft:'Microsoft', tiktok:'TikTok'})[id], data.platforms.includes(id)))]),
           ], async values => {
             await post('monitoring', { site, enabled: true, source: values.source,
               categories: choices.map(([id]) => id).filter(id => values[id]),
               ...approval(values, values.visibility && engines.find((e, i) => e.billing && values['engine-' + i])),
               engines: values.visibility ? engines.filter((_, i) => values['engine-' + i]).map(e => e.engine) : [],
-              platforms: values.advertising ? ads.filter(id => values[id]) : [] });
+              connected_reports: !!values.connected_reports,
+              platforms: values.advertising && !values.connected_reports ? ads.filter(id => values[id]) : [] });
             return 'Monitoring scheduled for ' + site + '.';
           }, data.enabled ? 'Save changes' : 'Enable monitoring');
         }
@@ -517,6 +872,8 @@ export async function workspace(page, key, request) {
           ...r.sections.map(s => group(s.name + ' · ' + (s.carried ? 'carried forward' : s.state), s.summary,
             s.checked && note((s.carried ? 'Carried forward from ' : 'Checked ') + stamp(s.checked) + ' Toronto'),
             s.comparison && note(s.comparison), s.previous && note('Previous report · ' + s.previous), s.action && note(s.action),
+            s.action && ['telos', 'open_source'].includes(s.metrics?.connector) &&
+              h('a', { href: '/connectors#' + s.metrics.connector }, 'Review connections'),
             s.metrics?.engines?.map(e => row(strong(e.engine), e.status + (e.prospects && !s.carried ?
               ' · ' + count(e.prospects, 'new backlink prospect') : ''),
               e.policy && external(e.policy, 'Policy'),
@@ -557,9 +914,29 @@ export async function workspace(page, key, request) {
         const versionName = value => !priorVersions.includes(value) ? 'Current profile' :
           'Earlier profile ' + (priorVersions.indexOf(value) + 1);
         const views = {
-          Questions: () => data.questions.map(q => row(strong(q.question),
+          Questions: () => !data.questions.length ? [copy(
+            `Generate and score buyer questions for ${data.site} using Distribution Factory. Read distribution_setup, follow query_generation and save buyer_plan. Use only public site evidence unless I authorize Search Console. Skip paid searches.`,
+            'Copy to agent')] : data.questions.map(q => row(strong(q.question),
             [q.buyer_intent.score == null ? q.intent_stage : intentLabel(q.buyer_intent) + ' · ' + q.buyer_intent.reason,
              q.brand_mentions != null && count(q.brand_mentions, 'brand mention'), q.engines.join(', ')].filter(Boolean).join(' · '))),
+          Google: () => !data.google?.rankings?.length ? [copy(
+            `Preview research_google_rankings for ${data.site}. Show me the market and estimated cost before running paid checks.`,
+            'Copy to agent')] : [
+            note([data.google.market.location_code === 2840 ? 'US' : 'Market ' + data.google.market.location_code,
+              data.google.market.language_code, data.google.market.device,
+              data.google.weekly ? 'Weekly checks enabled' : 'One-time check'].join(' · ')),
+            ...data.google.rankings.map(r => group(r.keyword,
+              [r.position ? 'Google #' + r.position : r.status === 'outside_top_10' ? 'Outside top 10' : r.status === 'likely_outside_top_10' ? 'Likely outside top 10' : r.status === 'partial' ? 'Partial results' : 'Position unavailable',
+                r.monthly_searches != null && r.monthly_searches.toLocaleString() + ' est. searches/month',
+                day(r.checked_at)].filter(Boolean).join(' · '),
+              r.score != null && note('Opportunity score · ' + r.score + '/100'),
+              r.question && note(r.question), r.url && external(r.url),
+              r.competitor_positions?.length > 0 && note(r.competitor_positions.map(
+                result => result.domain + ' #' + result.position).join(' · ')),
+              r.ahead?.length > 0 && note((r.status === 'partial' ? 'Top results · ' : 'Ranking ahead · ') + r.ahead.map(domain => r.inferred_publishers?.some(p => p.domain === domain) ? domain + ' (inferred)' : domain).join(', ')),
+              ...r.history.slice(1).map(h => row(day(h.checked_at),
+                h.position ? '#' + h.position : h.status === 'outside_top_10' ? 'Outside top 10' : h.status === 'likely_outside_top_10' ? 'Likely outside top 10' : h.status === 'partial' ? 'Partial results' : 'Unavailable'))))
+          ],
           Recommendations: () => list(data.content_briefs.map(b => row(strong(b.topic),
             text(b.action) + ' · ' + b.question, b.target && external(b.target))), 'No topics yet.'),
           History: () => list(versions.map(version => {
@@ -666,27 +1043,26 @@ export async function workspace(page, key, request) {
               h('a', { href: '/monitoring', onclick: () => remember(r.site) }, 'View report'))) } : {}),
         });
       case 'ad-drafts':
+        if (draftId) {
+          const back = h('a', { href: '/ad-drafts' }, '← All ad drafts');
+          const draft = data.drafts.find(d => d.draft_id === draftId);
+          if (!draft) return [back, note('This draft is unavailable.')];
+          const headline = draft.headline || draft.draft_id;
+          if (main.isConnected) document.title = headline + ' · Ad draft';
+          return [back, h('h2', {}, headline), h('p', {}, draft.hook),
+            note('Platforms · ' + draft.platforms.join(', ')),
+            note('Approved platforms · ' + (draft.approved_platforms.join(', ') || 'None')),
+            ...Object.entries(draft.links).map(([name, link]) => row(strong(name), external(link))),
+            copy(draft.draft_id, 'Copy draft ID')];
+        }
         if (!data.drafts.length && !data.proposals?.length) return [note('No saved drafts. ', h('a', { href: '/' }, 'Open Campaigns'), ' to review ads.')];
         return [...(data.proposals || []).map(c => row(h('a', { href: '/campaigns/' + c.board_id }, c.name),
-          c.brand, text(c.status))), ...data.drafts.map(d => group(d.headline || d.draft_id, d.platforms.join(', '), note(d.hook),
-            note('Approved platforms · ' + (d.approved_platforms.join(', ') || 'None')),
-            Object.entries(d.links).map(([name, link]) => row(external(link, name), link)), copy(d.draft_id, 'Copy draft ID'))),
+          c.brand, text(c.status))), ...data.drafts.map(d =>
+            h('a', { class: 'ws-row ws-draft', href: '/ad-drafts?draft=' + encodeURIComponent(d.draft_id) },
+              h('div', {}, strong(d.headline || d.draft_id)), d.platforms.join(', '), icon('next'))),
           data.drafts.length === 50 && note('Showing the latest 50 drafts across all websites.')];
       case 'performance':
-        return tabs({
-          'Ad results': () => list(data.platforms.map(p => group(p.platform, [p.currency, p.destination, p.attribution_window].filter(Boolean).join(' · '),
-            p.results.map(r => row(strong(r.tagline || r.name || r.ad_ids?.[0] || 'Ad'), r.verdict,
-              'Impressions ' + text(r.impressions), 'Clicks ' + text(r.clicks), 'ROAS ' + text(r.roas))))),
-            'No saved ad results for ' + profile.brand + '.'),
-          'Campaign performance': () => list((data.campaigns || []).map(c =>
-            row(h('a', { href: '/campaigns/' + c.id }, c.headline), text(c.status),
-              'Spend ' + text(c.metrics.spend), 'ROAS ' + text(c.metrics.roas))), 'No active campaign results.'),
-          'Account totals': () => list(Object.entries(data.totals || {}).map(([currency, v]) =>
-            row(strong(currency + ' ' + text(v.spend)), text(v.impressions) + ' impressions · ' + text(v.clicks) + ' clicks')),
-            'No connected reporting data.'),
-          'Past ads': () => list(data.past.map(b => row(h('a', { href: '/campaigns/' + b.board_id }, b.name),
-            b.brand + ' · ' + b.platforms.join(', '), day(b.updated_at))), 'No past campaigns saved in this local profile.'),
-        });
+        return liveAccounts();
       case 'websites':
         top.append(button('Add website', () => setup(), true));
         return [top, ...list(sites.map(s => row(strong(s.site), null,
@@ -708,11 +1084,18 @@ export async function workspace(page, key, request) {
         sites = result.sites;
         let recent;
         try { recent = sessionStorage.getItem('distribution-factory.site'); } catch { /* Private tab. */ }
-        profile = sites.find(s => s.site === (profile?.site || recent)) || sites.find(s => s.brand) || sites[0];
+        profile = sites.find(s => s.site === (profile?.site || performanceQuery.get('site') || recent)) || sites.find(s => s.brand) || sites[0];
         controls.replaceChildren();
         if (key !== 'websites') {
           const picker = select('Website', sites.map(s => [s.site, s.site]), profile?.site, value => {
             remember(value);
+            if (campaignId) {
+              const params = new URLSearchParams(location.search);
+              for (const name of ['campaign', 'platform', 'account']) params.delete(name);
+              params.set('site', value);
+              location.assign('/performance?' + params);
+              return;
+            }
             series = '';
             profile = sites.find(s => s.site === value);
             offset = 0;
@@ -720,7 +1103,7 @@ export async function workspace(page, key, request) {
             load();
           });
           if (sites.length) controls.append(picker);
-          if (!profile?.brand) {
+          if (!profile?.brand && key !== 'performance') {
             notice.textContent = '';
             content.replaceChildren(note('Save your website, brand and topics to open this report.'),
               button('Set up website', () => setup(profile), true));
@@ -729,7 +1112,8 @@ export async function workspace(page, key, request) {
         }
       }
       const query = new URLSearchParams({ site: profile?.site || '', origin, offset, series });
-      const data = key === 'websites' ? {} : await request(key + '?' + query);
+      if (draftId) query.set('draft', draftId);
+      const data = ['performance', 'websites'].includes(key) ? {} : await request(key + '?' + query);
       if (generation !== id) return;
       const parts = report(data);
       if (key === 'monitoring' && ['queued', 'running'].includes(data.status)) {

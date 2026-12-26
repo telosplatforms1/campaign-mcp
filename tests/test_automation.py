@@ -1,5 +1,6 @@
 import json
 import pytest
+from df_query_fixtures import panel
 from campaign_mcp import article_analysis, local_research as jobs
 from campaign_mcp import automation, autopilot, monitoring, visibility, board_research, sweep_checks, subscription
 
@@ -68,6 +69,8 @@ def test_public_report_once(setup, monkeypatch):
 
 def test_research_persists_without_ui(setup, monkeypatch):
     def ai(client, prompt, schema, **kwargs):
+        if "candidates" in schema["required"]:
+            return panel("Shipping")
         if "scores" in schema["required"]:
             return dict(scores=[dict(index=i,score=60+i,reason="Comparing options") for i in range(3)])
         if "comments" in schema["required"]:

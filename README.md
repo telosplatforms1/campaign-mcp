@@ -68,4 +68,27 @@ Run `uv run campaign-mcp board` to review your work in a browser. You approve pu
 | Build a page in my site's style for this ad. Test the signup button on mobile and desktop. | [Landing pages](docs/campaigns.md#build-a-landing-page-from-a-reference-site) |
 | Which campaigns led to sales? | [Ad performance](docs/reporting.md) |
 
-[All guides](docs/README.md) · [Schedule automations](docs/automations.md) · [Setup](docs/getting-started.md) · [Connect ad accounts](docs/ad-accounts.md) · [Monitoring and costs](docs/monitoring.md#monitor-a-website) · [MIT license](LICENSE) · [Lato license](src/campaign_mcp/board/fonts/OFL.txt)
+[All guides](docs/README.md) · [Setup](docs/getting-started.md) · [Connect ad accounts](docs/ad-accounts.md) · [Automations](docs/automations.md) · [Monitoring and costs](docs/monitoring.md#monitor-a-website) · [MIT license](LICENSE) · [Lato license](src/campaign_mcp/board/fonts/OFL.txt)
+
+## Test onboarding from scratch
+
+Ask the local Distribution Factory server to “reset df” or run
+`uv run campaign-mcp reset` from the same installation. Each reset selects
+a new empty profile shared by local clients using that Python environment.
+The stdio connection stays open while its worker changes. Old setup links expire
+and pending calls can be interrupted. Finish any live operations first.
+Servers running a version from before this feature need one reconnect.
+
+Ask to “Start Distribution Factory” in a new chat to exclude earlier messages.
+After Telos sign-in the new profile stores a private, expiring read token for
+connector setup. The local server only uses it to list connector status, begin
+consent and check completion. Previous campaign history, wallet access and
+remote research remain unavailable. Choose **Connect** for hosted OAuth,
+or use the Telos key form for ChatGPT Ads. Provider approvals are real.
+Choose **Open source** only for local app credentials.
+
+Use `uv run campaign-mcp reset --status` to check the selection and
+`uv run campaign-mcp reset --restore` to return to each client's usual setup.
+Previous profiles are retained. Standalone boards pick up the selection at
+launch. Separate hosted connectors, browser sessions and chat memory are
+outside the local profile.

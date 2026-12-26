@@ -15,7 +15,7 @@ from zoneinfo import ZoneInfo
 import httpx
 from playwright.async_api import Error as BrowserError
 
-from . import boards, competitor_ads, google_library
+from . import ad_library_history, boards, competitor_ads, competitor_ratings, google_library, meta_advertisers
 from . import competitor_signals as signals
 from . import signal_sources as sources
 from .drafts import DraftError, store_path
@@ -150,6 +150,31 @@ def _finish(board_id, identity, provider, lease, entries, note):
         )
         for entry in entries:
             signals.record(db, board_id, identity, provider, entry)
+    return True
+
+
+def _update_weekly_assessments(board_id, checked):
+    # Review the whole board after collection. A single new reading can change
+    # the peer comparisons for ads that were already checked.
+    with boards._database() as db:
+        db.execute("BEGIN IMMEDIATE")
+        row = db.execute("SELECT board FROM boards WHERE id=?", (board_id,)).fetchone()
+        if not row:
+            raise DraftError("Campaign not found.")
+        board = json.loads(row[0])
+        current = signals.report(db, board_id, board)
+        day = signals.today()
+        judgments = []
+        for item in board["items"]:
+            signal = current[item["id"]]
+            assessment = signal.get("assessment", {})
+            if (item.get("status") != "skipped" and signal["checked"]
+                    and (item["id"] in checked or assessment.get("needs_review")
+                         or signal["checked"] > assessment.get("date", ""))):
+                judgments.append((item, competitor_ratings.weekly_assessment(signal, day)))
+        if judgments:
+            signals.assess(db, board_id, board, judgments)
+        return len(judgments)
 
 
 class Collector:
@@ -161,6 +186,25 @@ class Collector:
         self.browser = None
         self.blocked = set()
         self.client = stack.enter_context(httpx.Client(timeout=6, follow_redirects=False))
+
+    async def _connected_meta(self, name, key):
+        if "connected_meta" not in self.samples:
+            try:
+                rows = await ad_library_history.connected_meta_ads({"search_terms": name}, "ACTIVE")
+            except Exception:
+                self.samples["connected_meta"] = None
+            else:
+                expected = meta_advertisers.normalized(name)
+                self.samples["connected_meta"] = {
+                    str(row["id"]): row for row in rows if isinstance(row, dict) and "id" in row
+                    and meta_advertisers.normalized(str(row.get("page_name", ""))) == expected
+                }
+        sample = self.samples["connected_meta"]
+        if sample is None:
+            return [], "No authorized Meta Ad Library research connection responded."
+        if row := sample.get(key):
+            return sources.connected_meta_observations(row), ""
+        return [], "Outside the connected Meta active sample. Delivery unknown."
 
     async def read(self, board, item, provider, key):
         if provider in self.blocked:
@@ -183,6 +227,10 @@ class Collector:
                 await competitor_ads._library(found, provider, board["brand"], site)
                 self.samples[provider] = found
             found = self.samples[provider]
+            if provider == "meta" and found.get("meta_missing_access"):
+                # The separate Archive API token is optional when the profile
+                # has a Meta connector that already exposes the public library.
+                return await self._connected_meta(board["brand"], key)
             if error := found.get(provider + "_error"):
                 return [], error
             match = "t3_" + key if provider == "reddit" else key
@@ -192,7 +240,7 @@ class Collector:
             return [], "Outside the latest sample. Delivery unknown."
         if provider == "x":
             account, country = item.get("x_user_id"), item.get("market")
-            if not (account and country and os.getenv("CAMPAIGN_MCP_X_LIBRARY_TOKEN")):
+            if not (account and country and sources.x_token()):
                 return [], "Import the X EU report or configure a repository token, advertiser ID and market."
             params = (account, country)
             if params not in self.samples:
@@ -218,12 +266,13 @@ class Collector:
 async def refresh_competitor_signals(board_id: str, force: bool = False) -> dict:
     """Check saved competitor ads due for their weekly update. Use force only for an explicit refresh.
 
-    Returns verified readings, gaps and creative_changes for saved ads. For new versions
+    Returns verified readings, gaps, updated assessments and creative_changes for saved ads. For new versions
     run find_competitor_ads during competition analysis and save verified new items. Use record_competitor_signals for a permitted
     manual check or X export. Never retry a verification challenge. Missing observations
     must remain unknown. RedditAPIs runs only when recurring sample access is enabled.
     """
     result = []
+    checked = set()
     state = {"manual": force, "done": set()}
     async with AsyncExitStack() as stack:
         collector = Collector(stack)
@@ -250,13 +299,16 @@ async def refresh_competitor_signals(board_id: str, force: bool = False) -> dict
                 rows, note = [], "Could not verify the provider response. Check the library manually."
             if not rows and not note:
                 note = "No verifiable metrics on this page."
-            _finish(board_id, identity, provider, lease, rows, note)
+            if _finish(board_id, identity, provider, lease, rows, note):
+                checked.add(item["id"])
             result.append({"item_id": item["id"], "provider": provider, "observations": len(rows), "gap": note})
+    assessed = _update_weekly_assessments(board_id, checked)
     current = boards.get_creative_board(board_id)
-    return {"board_id": board_id, "checks": result, "creative_changes": current.get("creative_changes", {})}
+    return {"board_id": board_id, "checks": result, "assessments_updated": assessed,
+            "creative_changes": current.get("creative_changes", {})}
 
 
-async def due():
+async def due(*, force: bool = False):
     if not store_path().exists():
         return []
     with boards._database() as db:
@@ -266,7 +318,7 @@ async def due():
     results = []
     for key in ids:
         try:
-            results.append(await refresh_competitor_signals(key))
+            results.append(await refresh_competitor_signals(key, force=force))
         except (DraftError, ValueError, KeyError):
             results.append({"board_id": key, "gap": "Check the saved ad IDs on this board."})
     return results

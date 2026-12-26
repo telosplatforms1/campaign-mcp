@@ -177,12 +177,13 @@ async def _meta_campaign_hours(request, account, start):
     return code, totals, {
         "account_id": ident, "name": account.get("business_name") or account.get("ad_account_name"),
         "currency": code, "timezone": zone.key, "hours_with_rows": len(covered),
+        "by_currency": {code: summary.reporting.delivery_metrics(*totals)},
         "campaigns": [{"id": key[0], "name": key[1], **summary.reporting.delivery_metrics(*summary._sum(values))}
                       for key, values in sorted(campaigns.items())],
     }
 
 
-async def meta_hourly_report(call, starts_at, ends_at):
+def _hour_window(starts_at, ends_at):
     start, end = (datetime.fromisoformat(value) for value in (starts_at, ends_at))
     if any(bound.utcoffset() is None for bound in (start, end)):
         raise ValueError("Provide two ISO 8601 timestamps with UTC offsets.")
@@ -190,6 +191,11 @@ async def meta_hourly_report(call, starts_at, ends_at):
     if (end - start != timedelta(hours=24) or start.minute or start.second
             or start.microsecond or end > datetime.now(timezone.utc)):
         raise ValueError("Request a completed 24-hour window with endpoints on whole UTC hours.")
+    return start, end
+
+
+async def meta_hourly_report(call, starts_at, ends_at):
+    start, end = _hour_window(starts_at, ends_at)
     request = _meta_session(call, "Report Meta Ads performance for the last 24 hours in the daily DF report.")
     totals = defaultdict(list)
     reported, issues = [], []
@@ -215,23 +221,29 @@ async def meta_hourly_report(call, starts_at, ends_at):
             "by_currency": summary._rollup(totals)[1], "accounts": reported, "issues": issues}
 
 
-def x_reader(call, day, end_day=None, *, daily=None):
+def x_reader(call, day=None, end_day=None, *, daily=None, window=None):
     async def accounts():
         return await pages(call, "list_ads_accounts", {}, "data")
 
-    async def report(account):
+    async def report(account, missing_placements=None):
         account_id = account["id"]
         instruments = await pages(call, "list_funding_instruments",
                                   {"account_id": account_id, "with_deleted": True}, "data")
         if not instruments:
             raise Unavailable()
         by_id = {item["id"]: currency(item["currency"]) for item in instruments}
-        zone = ZoneInfo(account["timezone"])
-        start = datetime.combine(date.fromisoformat(day), time.min, zone)
-        end = datetime.combine(date.fromisoformat(end_day or day) + timedelta(days=1), time.min, zone)
+        if window:
+            start, end = window
+            granularity = "HOUR"
+            periods = 24
+        else:
+            zone = ZoneInfo(account["timezone"])
+            start = datetime.combine(date.fromisoformat(day), time.min, zone)
+            end = datetime.combine(date.fromisoformat(end_day or day) + timedelta(days=1), time.min, zone)
+            granularity = "DAY" if daily is not None else "TOTAL"
+            periods = (end.date() - start.date()).days if daily is not None else 1
         totals = []
         buckets = defaultdict(list)
-        periods = (end.date() - start.date()).days if daily is not None else 1
         ids = list(by_id)
         for placement in ("ALL_ON_TWITTER", "PUBLISHER_NETWORK"):
             for offset in range(0, len(ids), 20):
@@ -239,8 +251,15 @@ def x_reader(call, day, end_day=None, *, daily=None):
                 response = await call("get_account_stats", dict(
                     account_id=account_id, entity="FUNDING_INSTRUMENT", entity_ids=",".join(batch),
                     start_time=start.astimezone(timezone.utc).isoformat(),
-                    end_time=end.astimezone(timezone.utc).isoformat(), granularity="DAY" if daily is not None else "TOTAL",
+                    end_time=end.astimezone(timezone.utc).isoformat(), granularity=granularity,
                     metric_groups="ENGAGEMENT,BILLING", placement=placement))
+                if window:
+                    params = response["request"]["params"]
+                    if (response["time_series_length"] != periods or params["granularity"] != granularity
+                            or params["placement"] != placement
+                            or datetime.fromisoformat(params["start_time"]) != start
+                            or datetime.fromisoformat(params["end_time"]) != end):
+                        raise Unavailable("X did not confirm the requested hourly window.")
                 rows = {row["id"]: row["id_data"] for row in response["data"]}
                 if len(rows) != len(response["data"]) or set(rows) != set(batch):
                     raise Unavailable()
@@ -251,6 +270,8 @@ def x_reader(call, day, end_day=None, *, daily=None):
                     spend, impressions, clicks = (metrics.get(key) for key in
                         ("billed_charge_local_micro", "impressions", "clicks"))
                     if all(value is None for value in (spend, impressions, clicks)):
+                        if missing_placements is not None:
+                            missing_placements.add(placement)
                         continue
                     if any(not isinstance(value, list) or len(value) != periods
                            for value in (spend, impressions, clicks)):
@@ -269,6 +290,43 @@ def x_reader(call, day, end_day=None, *, daily=None):
         return totals
 
     return accounts, report
+
+
+async def x_hourly_report(call, starts_at, ends_at):
+    window = _hour_window(starts_at, ends_at)
+    accounts, report = x_reader(call, window=window)
+    totals = defaultdict(list)
+    reported, issues = [], []
+    seen = set()
+    with anyio.fail_after(45):
+        for account in await accounts():
+            ident = account["id"]
+            if ident in seen:
+                raise Unavailable("X returned a duplicate reporting account.")
+            seen.add(ident)
+            missing_placements = set()
+            try:
+                rows = await report(account, missing_placements)
+            except (KeyError, TypeError, AttributeError, IndexError, DecimalException, ValueError) as error:
+                message = str(error) if isinstance(error, Unavailable) and str(error) else "X returned no verifiable hourly metrics."
+                issues.append({"account_id": ident, "name": account.get("name"),
+                               "status": getattr(error, "status", "unavailable"), "message": message})
+                continue
+            account_totals = defaultdict(list)
+            for code, metrics in rows:
+                account_totals[code].append(metrics)
+                totals[code].append(metrics)
+            reported.append({"account_id": ident, "name": account.get("name"),
+                             "by_currency": summary._rollup(account_totals)[1]})
+            if missing_placements:
+                issues.append({"account_id": ident, "name": account.get("name"), "status": "partial",
+                               "message": "X omitted hourly metrics for some funding sources or placements.",
+                               "placements_with_missing_metrics": sorted(missing_placements)})
+    start, end = window
+    return {"report": "X Ads Funding Instrument by Hour",
+            "starts_at": start.isoformat(), "ends_at": end.isoformat(),
+            "status": ("partial" if issues else "ok") if reported else ("unavailable" if issues else "no_accounts"),
+            "by_currency": summary._rollup(totals)[1], "accounts": reported, "issues": issues}
 
 
 async def read(platform, call, day):
@@ -291,10 +349,32 @@ async def read(platform, call, day):
     return {"status": status, "by_currency": summary._rollup(totals)[1]}
 
 
-def merge(data, reports):
-    """Combine observed rows only, keeping absent platforms visible in coverage."""
+def combine_hourly(reports):
+    """Count an advertiser once even when multiple sign-ins can read it."""
+    accounts, issues = {}, []
+    window = {}
+    for label, report in reports:
+        if "starts_at" in report:
+            window = {key: report[key] for key in ("report", "starts_at", "ends_at")}
+        for row in report["accounts"]:
+            accounts.setdefault(row["account_id"], dict(row, connection_label=label))
+        issues.extend(dict(issue, connection_label=label) for issue in report.get("issues", ()))
+        if not report["accounts"] and not report.get("issues") and report["status"] != "no_accounts":
+            issues.append({"connection_label": label, "status": report["status"],
+                           "message": report.get("message", "Could not read this sign-in.")})
+    status = ("partial" if issues else "ok") if accounts else ("unavailable" if issues else "no_accounts")
+    return {**window, "status": status, "accounts": list(accounts.values()), "issues": issues,
+            "by_currency": _currencies(accounts.values())}
+
+
+def _currencies(reports):
     totals = defaultdict(list)
-    for report in (data, *reports.values()):
+    for report in reports:
         for code, metrics in report.get("by_currency", {}).items():
             totals[code].append((Decimal(str(metrics["spend"])), metrics["impressions"], metrics["clicks"]))
-    return dict(data, by_currency=summary._rollup(totals)[1], platforms={**data["platforms"], **reports})
+    return summary._rollup(totals)[1]
+
+
+def merge(data, reports):
+    """Combine observed rows only, keeping absent platforms visible in coverage."""
+    return dict(data, by_currency=_currencies((data, *reports.values())), platforms={**data["platforms"], **reports})

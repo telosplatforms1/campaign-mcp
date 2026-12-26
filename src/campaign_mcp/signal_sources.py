@@ -6,13 +6,15 @@ import json
 import os
 import re
 import time
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from urllib.parse import urlsplit
 
 import httpx
 
+from . import connector_store
 from .competitor_sampling import MAX_NEW
 from .competitor_signals import Evidence, today
+from .creative_history import _date
 
 BING = "https://adlibrary.api.bingads.microsoft.com/api/v1"
 APPLE = "https://adrepository.apple.com/api/v1/ad-repository-"
@@ -71,6 +73,26 @@ def bing_detail(client, key):
         countries=packed(d.get("ImpressionsByCountry")),
         targeting=packed(d.get("Targets")),
     )
+
+
+def connected_meta_observations(row):
+    """Record an exact ID match from the connector's active-only sample."""
+    def delivery_day(field):
+        value = row.get(field)
+        if type(value) is int:
+            try:
+                return datetime.fromtimestamp(value, tz=UTC).date()
+            except (OSError, OverflowError, ValueError):
+                return None
+        return _date(value)
+
+    first, last = delivery_day("ad_delivery_start_time"), delivery_day("ad_delivery_stop_time")
+    day = today()
+    if last and last < day:
+        # A stale active listing can disagree with an explicit stop. Keep the dates.
+        return evidence("meta", "Meta connector · active sample", first=first and str(first), last=str(last))
+    return evidence("meta", "Meta connector · active sample", first=str(first) if first and first <= day else None,
+                    status="active")
 
 
 def api_observations(kind, row):
@@ -225,44 +247,51 @@ def tiktok_detail(client, key):
     )
 
 
-def x_report(contents, key, scope):
-    """Accept a single exact ad or promoted post ID. Never add overlapping targeting rows."""
+def x_rows(contents):
+    """Use the same exact post identifiers for discovery and later refreshes."""
     if len(contents) > 2_000_000:
         raise ValueError("Use a smaller CSV report.")
-
-    def normalize(value):
-        return re.sub("[^a-z0-9]", "", value.lower())
-
-    period = re.fullmatch(r"[A-Za-z]{2} · (\d{4}-\d{2}-\d{2}) – (\d{4}-\d{2}-\d{2})", scope)
-    matches = []
     for raw in csv.DictReader(io.StringIO(contents.lstrip("\ufeff"))):
-        row = {normalize(k): v.strip() for k, v in raw.items() if k and v}
-        if key not in [row.get(k) for k in ("adid", "tweetid", "postid", "promotedtweetid")]:
-            continue
+        row = {re.sub("[^a-z0-9]", "", k.lower()): v.strip() for k, v in raw.items() if k and v}
+        for column in ("posturl", "tweeturl", "promotedtweeturl", "promotedposturl", "adurl", "postlink", "tweetlink", "adlink"):
+            match = re.fullmatch(r"https://(?:www\.)?(?:twitter|x)\.com/(?:\w+|i/web)/status/([0-9]{1,24})(?:[/?#].*)?",
+                                 row.get(column, ""), re.I)
+            if match:
+                row["linkedpostid"] = match[1]
+                break
+        yield row
 
-        def count(*columns, row=row):
-            for name in columns:
-                value = row.get(name, "").replace(",", "")
-                if value.isdigit():
-                    return int(value)
 
-        matches.append(
-            evidence(
-                "x",
-                scope,
-                impressions=count("impressions", "impression", "totalimpressions"),
-                reach=count("reach", "totalreach"),
-                targeting=row.get("targetingparameters"),
-                window_first=period[1] if period else row.get("reportstartdate"),
-                window_last=period[2] if period else row.get("reportenddate"),
-                # Export start/end can describe the report itself. Only take ad-level columns.
-                first=row.get("firstshown") or row.get("firstimpressiondate") or row.get("adstartdate"),
-                last=row.get("lastshown") or row.get("lastimpressiondate") or row.get("adenddate"),
-            )
-        )
-    if len(matches) != 1 or not matches[0]:
+def x_report(contents, key, scope):
+    """Accept a single exact ad or promoted post ID. Never add overlapping targeting rows."""
+    matches = [row for row in x_rows(contents) if key in [
+        row.get(k) for k in ("adid", "tweetid", "postid", "promotedtweetid", "promotedpostid", "linkedpostid")]]
+    if len(matches) != 1 or not (signals := x_evidence(matches[0], scope)):
         raise ValueError("Provide exactly one X report row for the saved ad ID and date range.")
-    return matches[0]
+    return signals
+
+
+def x_evidence(row, scope):
+    period = re.fullmatch(r"[A-Za-z]{2} · (\d{4}-\d{2}-\d{2}) – (\d{4}-\d{2}-\d{2})", scope)
+
+    def count(*columns):
+        for name in columns:
+            value = row.get(name, "").replace(",", "")
+            if value.isdigit():
+                return int(value)
+
+    return evidence(
+        "x",
+        scope,
+        impressions=count("impressions", "impression", "totalimpressions"),
+        reach=count("reach", "totalreach"),
+        targeting=row.get("targetingparameters"),
+        window_first=period[1] if period else row.get("reportstartdate"),
+        window_last=period[2] if period else row.get("reportenddate"),
+        # Export start/end can describe the report itself. Only take ad-level columns.
+        first=row.get("firstshown") or row.get("firstimpressiondate") or row.get("adstartdate"),
+        last=row.get("lastshown") or row.get("lastimpressiondate") or row.get("adenddate"),
+    )
 
 
 def extract(pattern, body):
@@ -280,6 +309,7 @@ def google_metrics(body):
             "impressions",
             r"(?:Total impressions|Impressions|Times shown|Number of times (?:the |this )?ad was shown)",
         ),
+        ("reach", r"(?:Total number of recipients|Unique users reached|Reach)"),
         ("search", "Google Search"),
         ("youtube", "YouTube"),
     ):
@@ -302,7 +332,8 @@ def page_observations(kind, body, market=""):
             market or "EU-targeted",
             impressions=extract(r"^(?:Estimated (?:total )?|Total )?impressions:?\s*" + COUNT + r"\s*$", body),
             countries=extract(r"^Impressions by country:?\s*((?:[^\n]{1,45}\s+<?\d+%\s*){1,6})", body),
-            targeting=extract(r"^Targeting(?: parameters)?:?\s*([^\n]{1,120})", body),
+            targeting=extract(r"^Targeting includes\s+([^\n]{1,120})", body)
+            or extract(r"^Targeting(?: parameters)?:[ \t]*([^\n]{1,120})", body),
             first=period[1] if period else extract(r"^First shown:?\s*([^\n]+)", body),
             last=period[2] if period else extract(r"^Last shown:?\s*([^\n]+)", body),
         )
@@ -448,7 +479,9 @@ async def read_detail(browser, provider, key, item):
         kind = "top_ads" if key.startswith("top-") else provider
         # Wait for client-rendered details or an access barrier, never interact with the ad.
         await page.wait_for_function(
-            r"""() => /impressions|shown|CTR|sponsored|unique users|captcha|consent|verification|sign in to/i.test(document.body.innerText)"""
+            r"""(linkedin) => /impressions|shown|CTR|sponsored|unique users|captcha|consent|verification|sign in to/i.test(document.body.innerText)
+                || (linkedin && /Ad Details/i.test(document.body.innerText) && /About the ad/i.test(document.body.innerText))""",
+            arg=provider == "linkedin",
         )
         body = await page.locator("body").inner_text()
         if _BLOCK.search(body) or await page.locator("input[type=password]:visible").count():
@@ -483,10 +516,14 @@ def _field(data, names):
                 return found
 
 
+def x_token():
+    return connector_store.get("CAMPAIGN_MCP_X_LIBRARY_TOKEN")
+
+
 def x_export(client, user_id, country):
     end = today() - timedelta(days=1)
     start = end - timedelta(days=6)
-    headers = {"Authorization": "Bearer " + os.environ["CAMPAIGN_MCP_X_LIBRARY_TOKEN"]}
+    headers = {"Authorization": "Bearer " + x_token()}
     payload = {
         "user": user_id,
         "geoLocation": country,

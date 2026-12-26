@@ -161,9 +161,8 @@ def scan(website, prefix, sitemap, prop, offset, limit, indexing, client):
         prefix, sitemap, prop = scope(site, prefix, sitemap, prop)
     urls, missing, gaps = inventory(site, prefix, sitemap)
     rows = []
-    reader = None
     for url in urls[offset : offset + limit]:
-        if reader is None or (client and not indexing) or crawl.monotonic() >= reader.deadline:
+        if not rows or (client and not indexing) or crawl.monotonic() >= reader.deadline:
             reader = crawl.Reader(site)
         row, text = page(url, reader)
         rows.append(row)

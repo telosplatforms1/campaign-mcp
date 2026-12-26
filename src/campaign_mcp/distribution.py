@@ -9,7 +9,7 @@ from uuid import uuid4
 
 from pydantic import HttpUrl, validate_call
 
-from . import backlinks, research_sources, visibility, editorial
+from . import backlinks, buyer_queries, research_sources, visibility, editorial
 from .local_research import _path
 from .connector_guides import Approach
 from .storage import database, managed_file
@@ -86,9 +86,14 @@ def distribution_setup(website: str, brand: str | None = None, topics: list[str]
                        competitors: list[str] | None = None,
                        haro: Literal["off", "signup", "self_managed"] | None = None,
                        daily: bool | None = None, approach: Approach | None = None,
-                       daily_source: Literal["codex", "claude", "providers"] | None = None) -> dict:
+                       daily_source: Literal["codex", "claude", "providers"] | None = None,
+                       buyer_plan: buyer_queries.Plan | None = None,
+                       search_console_property: str | None = None) -> dict:
     """Read or update one website's discovery setup. Start with website alone. Supply public brand,
-    topics and competitors together after the audit. Daily public discovery and HARO are independent
+    topics and competitors together after the audit. If query_generation is returned, use the audit
+    and its instructions to generate buyer_plan and submit it with website. Only use search_console_property
+    when authorized for this site's organic queries. Never send private search data to public engines.
+    Daily public discovery and HARO are independent
     opt-ins. Use signup for the user's own HARO signup link, self_managed after their confirmation,
     off to skip. Never ask for an email address or password. Save approach only on explicit choice. Omitted preferences stay unchanged."""
     website = website.strip()
@@ -133,14 +138,38 @@ def distribution_setup(website: str, brand: str | None = None, topics: list[str]
         if row["due"] is not None and not row["profile"]:
             raise ValueError("Finish the public search profile before enabling daily searches.")
         saved = json.loads(row["profile"]) if row["profile"] else None
+        if not saved and (buyer_plan or search_console_property):
+            raise ValueError("Set up the website profile first.")
         if saved:
             visibility._prepare(db)
             _, version = visibility._profile(db, site)
+            if buyer_plan is not None:
+                visibility.save_plan(db, site, version, saved, buyer_plan)
             signals = visibility._signals(db, site, version)
+            planned = any("candidate" in row for row in visibility._saved_signals(db, site, version).values())
+    questions = visibility.prompts(saved, signals) if saved else []
+    generation = {}
+    if saved and not planned:
+        themes = []
+        if search_console_property:
+            from . import search_console
+            prop = search_console_property
+            try:
+                domain = search_console._site(prop)
+            except search_console.Problem as error:
+                raise ValueError(str(error)) from error
+            if domain.removeprefix("www.") != site:
+                raise ValueError("Choose this website's Search Console property.")
+            prefix = "https://" + domain + "/" if prop.startswith("sc-domain:") else prop
+            result = search_console.search_console_keywords(prop, prefix, limit=25)
+            generation["search_console_status"] = result["status"]
+            if result["status"] == "ok":
+                themes = buyer_queries.search_themes(result["queries"], saved, site)
+        generation["query_generation"] = buyer_queries.prompt(saved, search_themes=themes)
     plan = backlinks.backlink_search_plan(website, **saved) if saved else None
     return {"site": site, "approach": choice, "profile": saved, "plan": plan, "daily": row["due"] is not None,
             "daily_source": row["daily_source"], "last_run": row["last_run"], "haro": row["haro"], "haro_instructions": HARO[row["haro"]],
-            "answer_questions": visibility.prompts(saved, signals) if saved else [],
+            "answer_questions": questions, **generation,
             **(visibility.brand_context(site) if saved else {}),
             "next": visibility.GUIDE + " " + editorial.GUIDE if saved else GUIDE}
 

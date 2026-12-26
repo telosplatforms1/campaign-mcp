@@ -253,6 +253,6 @@ class PlatformToolTests(unittest.TestCase):
             draft = X.prepare_action("update_campaign", {**edit, field: value})
             ident, revision = draft["draft_id"], draft["revision"]
             drafts.approve_ad(ident, revision, ["x"])
-            with self.assertRaisesRegex(drafts.DraftError, "verify tracking"):
+            with self.assertRaisesRegex(drafts.DraftError, "reviewed campaign"):
                 ad_creation.create_approved_ad(ident, revision, "x")
         self.assertEqual(self.session.calls, [("update_campaign", edit)])

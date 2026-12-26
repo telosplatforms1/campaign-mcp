@@ -9,6 +9,7 @@ from unittest.mock import patch
 import pytest
 from mcp.server.fastmcp import FastMCP
 
+from df_query_fixtures import panel
 from campaign_mcp import (board_research, board_server, buyer_intent, catalog, credential_context,
                           distribution, google, oauth, visibility, visibility_browser, visibility_dashboard)
 from campaign_mcp.storage import use_campaign_file
@@ -51,10 +52,15 @@ def test_invalid_assessments_fail_before_network(bad):
         google.google_ads_buyer_intent("1234567890", ["hello"], "2124", assessments={"hello": bad})
 
 
+def seed():
+    initial = distribution.distribution_setup(SITE, **PROFILE, buyer_plan=panel(*PROFILE["topics"], count=5))
+    visibility.save_aeo_buyer_signals(SITE, [dict(question=q["question"]) for q in initial["answer_questions"]])
+
+
 @pytest.fixture
 def owner(tmp_path):
     with use_campaign_file(tmp_path / "acorn.db"), patch.object(google, "_headers", side_effect=AssertionError):
-        distribution.distribution_setup(SITE, **PROFILE)
+        seed()
         yield
 
 
@@ -83,16 +89,16 @@ def test_offline_ranking_and_evidence_survive_edits(owner, tmp_path):
     assert pending["question"] == second["question"] and pending["buyer_intent"]["score"] == 97
     assert "buyer_signals" not in pending
     queue = visibility_browser.browser_visibility_plan(SITE, "Other")
-    assert queue["questions"][-1]["intent"] == "comparison"
+    assert any(q["intent"] == "comparison" for q in queue["questions"])
     assert second["question"] not in [p["question"] for p in
         visibility_browser.browser_visibility_plan(SITE, "Example")["questions"]]
     page = visibility_dashboard.dashboard(after, "Acorn", [])
     assert "Seeking &lt;providers&gt;" in page and "Unscored" in page and "None/100" not in page
     with use_campaign_file(tmp_path / "other.db"):
-        distribution.distribution_setup(SITE, **PROFILE)
+        seed()
         assert report()["questions"] == before["questions"]
     distribution.distribution_setup(SITE, **dict(PROFILE, brand="Different"))
-    assert report()["questions"] == before["questions"]
+    assert report()["questions"] == []
     distribution.distribution_setup(SITE, **PROFILE)
     assert report()["questions"] == after["questions"]
     visibility.save_aeo_buyer_signals(SITE, [dict(question=p["question"]) for p in (first, second)])
@@ -100,7 +106,7 @@ def test_offline_ranking_and_evidence_survive_edits(owner, tmp_path):
 
 
 def test_rescore_preserves_metrics_and_editing_metrics_preserves_score(owner):
-    q = visibility.prompts(PROFILE)[0]["question"]
+    q = visibility.answer_visibility_report(SITE)["questions"][0]["question"]
     metrics = dict(source="first_party", monthly_searches=45)
     visibility.save_aeo_buyer_signals(SITE, [dict(question=q, **metrics)])
     assessment = dict(score=76, reason="Asks for a shortlist")
@@ -116,11 +122,11 @@ def test_rescore_preserves_metrics_and_editing_metrics_preserves_score(owner):
         assert row["buyer_intent"] == assessment
         assert row["buyer_signals"] == (m if m["source"] else {})
     legacy = visibility.prompts(PROFILE, {q: dict(metrics, intent="transactional")})
-    assert legacy[0]["buyer_intent"]["score"] is None
+    assert not legacy  # No template regeneration from historical metrics.
 
 
 def test_aeo_source_validation_and_rollback(owner):
-    a, b = visibility.prompts(PROFILE)[:2]
+    a, b = visibility.answer_visibility_report(SITE)["questions"][:2]
     q = a["question"]
     for invalid in [dict(cpc=4), dict(source="google_ads_keyword_planner", monthly_searches=10),
                     dict(source="licensed", difficulty=101), dict(source="licensed", monthly_searches=-1),
@@ -203,7 +209,13 @@ def test_invalid_google_input_rejected_before_authorization(keywords, geo):
 def test_automatic_questions_in_board(tmp_path, monkeypatch):
     pw = pytest.importorskip("playwright.sync_api")
     monkeypatch.setenv("CAMPAIGN_MCP_SANDBOX_FILE", str(tmp_path / "board.db"))
-    distribution.distribution_setup(SITE, **PROFILE)
+    seed()
+    from campaign_mcp import google_tracking
+    live = dict(keyword="monthly billing", status="outside_top_10", monthly_searches=100,
+                checked_at="2026-12-20T14:58:42+00:00", history=[], question="Which tools offer billing?",
+                competitor_positions=[dict(domain="birch.example", position=6)])
+    monkeypatch.setattr(google_tracking, "results", lambda *args: dict(
+        weekly=False, rankings=[live], market=dict(location_code=2840, language_code="en", device="desktop")))
     board = board_server.BoardServer()
     thread = threading.Thread(target=board.run, daemon=True)
     thread.start()
@@ -220,8 +232,8 @@ def test_automatic_questions_in_board(tmp_path, monkeypatch):
             pw.expect(page.get_by_text("Your model scores purchase readiness", exact=False)).to_have_count(0)
             for label in ("Buyer intent", "Copy", "Record", "Copy scoring request", "Record answer"):
                 pw.expect(page.get_by_role("button", name=label, exact=True)).to_have_count(0)
-            pw.expect(first).to_contain_text("Researching criteria")
-            q = visibility.prompts(PROFILE)[3]["question"]
+            pw.expect(first).to_contain_text("Shortlisting providers")
+            q = visibility.answer_visibility_report(SITE)["questions"][3]["question"]
             visibility.save_aeo_buyer_signals(SITE, [dict(question=q, assessment=dict(score=88, reason="Rental comparison"))])
             page.reload()
             page.get_by_role("button", name="Questions", exact=True).click()
@@ -229,6 +241,9 @@ def test_automatic_questions_in_board(tmp_path, monkeypatch):
             pw.expect(first).to_contain_text("Rental comparison")
             page.set_viewport_size({"width": 390, "height": 844})
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            page.get_by_role("button", name="Google", exact=True).click()
+            page.get_by_text("monthly billing", exact=True).click()
+            pw.expect(page.get_by_text("birch.example #6", exact=True)).to_be_visible()
             browser.close()
     finally:
         board.server.should_exit = True

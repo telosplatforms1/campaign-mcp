@@ -1,8 +1,12 @@
 """Local Distribution Factory workspace. Uses the same reports and evidence as the CLI."""
+import asyncio
 import json
+import logging
 import os
 import anyio
 import sqlite3
+import time
+from uuid import uuid4
 
 from pydantic import ValidationError
 from starlette.concurrency import run_in_threadpool
@@ -10,7 +14,7 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 
 from .storage import managed_file
-from . import website_audit, competitor_intelligence, strong_ads, automation, article_analysis, comparison, sweep_checks, autopilot, telos_sign_in, telos_visibility, history_sources
+from . import x_competitor_ads, competitor_preview, website_audit, competitor_intelligence, strong_ads, automation, article_analysis, comparison, sweep_checks, autopilot, telos_sign_in, telos_visibility, history_sources
 from . import ad_results, backlinks, board_inbox, boards, collectors, distribution, drafts, editorial, local_research, monitoring, visibility
 
 PAGES = ("wallet", "aeo-geo", "backlinks", "content", "competitors", "articles", "signals", "monitoring",
@@ -22,6 +26,8 @@ def _report(view, query):
     if view == "websites":
         return {"sites": board_inbox.site_profiles()}
     if view == "ad-drafts":
+        if draft_id := query.get("draft"):
+            return drafts._draft_rows(1, draft_id)
         return dict(drafts.list_ad_drafts(limit=50), proposals=[
             c for c in autopilot.campaign_rows() if c["status"] in ("review", "approved", "ready")])
     if view == "signals":
@@ -64,8 +70,11 @@ def _report(view, query):
     if view == "performance":
         results = ad_results.compare_ad_results(profile["brand"], limit=100)
         reports = monitoring.monitoring_report(site)["reports"]
-        results["totals"] = next((r.get("metrics", {}).get("totals", {}) for r in
-                                  reports[0]["sections"] if r["key"] == "advertising"), {}) if reports else {}
+        account_report = next((r.get("metrics", {}) for r in reports[0]["sections"]
+                               if r["key"] == "advertising"), {}) if reports else {}
+        results["totals"] = account_report.get("totals", {})
+        results["reporting_coverage"] = account_report.get("coverage", {})
+        results["reporting_date"] = account_report.get("end_date")
         results["campaigns"] = [dict(id=c["id"], headline=c["headlines"][0], metrics=c["metrics"], status=c["status"])
                                 for state, c in autopilot._campaigns() if state["site"] == site and c.get("metrics")]
         results["past"] = [b for b in boards.list_campaigns() if not b["competitor_of"]
@@ -113,6 +122,33 @@ def _report(view, query):
     raise ValueError("Unknown report.")
 
 
+def _add_competitor(site, data):
+    name, domain = data["name"], data["domain"]
+    board = boards.Board(brand=name, name=name, competitor_of=site, competitor_domain=domain)
+    with boards._database() as db:
+        db.execute("BEGIN IMMEDIATE")
+        for raw, in db.execute("SELECT board FROM boards WHERE lower(json_extract(board, '$.competitor_of'))=?", (site,)):
+            other = json.loads(raw)
+            if (name.casefold() in (other["brand"].casefold(), other["name"].casefold())
+                    or other.get("competitor_domain", "").lower().removeprefix("www.") == domain):
+                raise ValueError("That competitor already has an ad board for this website.")
+        saved = boards._write(db, uuid4().hex, board.model_dump(mode="json"))
+
+    # Commit the empty board before contacting public libraries.
+    result = {"board_id": saved["board_id"]}
+    try:
+        automation._discover_ads(site, name, domain, saved)
+    except Exception as exc:
+        logging.warning("Public competitor ad lookup failed (%s)", type(exc).__name__)
+        result["failed"] = True
+    if data["x_configured"]:
+        result["x_status"] = x_competitor_ads.discover(saved["board_id"], data["x_handle"])
+    else:
+        result["x_status"] = "X skipped. Set up X Ads Repository in Connectors."
+    result["found"] = len(boards.get_creative_board(saved["board_id"])["board"]["items"])
+    return result
+
+
 def _save(action, data):
     site = data["site"]
     if not isinstance(site, str):
@@ -131,6 +167,10 @@ def _save(action, data):
         return result
     if not any(s["site"] == site and s["brand"] for s in board_inbox.site_profiles()):
         raise ValueError("Select a configured website first.")
+    if action == "preview-competitor":
+        return competitor_preview.preview(site, data["domain"])
+    if action == "add-competitor":
+        return _add_competitor(site, data)
     if action == "comparison-reviews":
         status = article_analysis.resume_reviews(site)
         pages = comparison.snapshot(site).get("pages", [])
@@ -162,6 +202,7 @@ def _save(action, data):
     if action == "monitoring":
         return monitoring.configure_monitoring(site, enabled=data["enabled"], source=data.get("source"),
                                                categories=data.get("categories"), platforms=data.get("platforms"),
+                                               connected_reports=data.get("connected_reports"),
                                                engines=data.get("engines"),
                                                aeo_only=data.get("aeo_only", False),
                                                aeo_budget_micros=data.get("aeo_budget_micros"),
@@ -208,10 +249,105 @@ async def _wallet():
     return state
 
 
+async def _live_performance(profile, site, scope_key, start, end, *, on_overview=None):
+    from . import board_performance, board_performance_cache, board_returns
+
+    started_at = time.time()
+    report = await board_performance.live(profile.get("approach"), start, end, on_overview=on_overview)
+    try:
+        await run_in_threadpool(board_performance.attach_returns, report, profile.get("brand"))
+    except (sqlite3.Error, OSError, ValueError):
+        report["returns_unavailable"] = True
+    await board_returns.apply_stripe(report, site)
+    try:
+        await run_in_threadpool(board_performance_cache.save, scope_key, start, end, started_at, report)
+    except (sqlite3.Error, OSError):
+        logging.getLogger(__name__).warning("Could not save the Ad Performance report.")
+    return report
+
+
+class _OverviewProgress:
+    def __init__(self):
+        self.version = 0
+        self.report = None
+        self.finished = False
+        self.changed = asyncio.Event()
+
+    def publish(self, report):
+        self.version += 1
+        self.report = report
+        self.changed.set()
+        self.changed = asyncio.Event()
+
+    def finish(self):
+        self.finished = True
+        self.changed.set()
+
+    async def after(self, version):
+        while self.version <= version and not self.finished:
+            await self.changed.wait()
+        report = self.report if self.version > version else None
+        return {"report": report, "version": self.version, "finished": self.finished}
+
+
+async def _performance(request):
+    from . import board_performance, board_performance_cache
+
+    query = request.query_params
+    site = query.get("site", "")
+    sites = await run_in_threadpool(board_inbox.site_profiles)
+    profile = next((s for s in sites if s["site"] == site), {})
+    if site and not profile:
+        raise ValueError("Choose a saved website.")
+    start, end = board_performance.report_range(query.get("start"), query.get("end"))
+    try:
+        scope_key = await run_in_threadpool(board_performance_cache.scope, site, profile)
+    except OSError:
+        scope_key = None
+    if query.get("cached") == "1":
+        try:
+            report = await run_in_threadpool(board_performance_cache.read, scope_key, start, end)
+        except (sqlite3.Error, OSError, ValueError):
+            report = None
+        return JSONResponse({"report": report})
+    overview_only = query.get("overview") == "1"
+    if scope_key is None:
+        if overview_only:
+            return JSONResponse({"report": None})
+        return JSONResponse(await _live_performance(profile, site, scope_key, start, end))
+    # Share a refresh across windows, including when a viewer closes its tab.
+    state = request.app.state
+    if not hasattr(state, "performance_refreshes"):
+        state.performance_refreshes = {}
+    pending = state.performance_refreshes
+    key = scope_key, start, end
+    if overview_only:
+        refresh = pending.get(key)
+        if not refresh:
+            return JSONResponse({"report": None, "finished": True})
+        version = int(query.get("after", "0"))
+        return JSONResponse(await refresh[1].after(version))
+    if key not in pending:
+        overview = _OverviewProgress()
+        task = asyncio.create_task(_live_performance(
+            profile, site, scope_key, start, end, on_overview=overview.publish))
+        pending[key] = task, overview
+
+        def finish(_):
+            pending.pop(key, None)
+            overview.finish()
+
+        task.add_done_callback(finish)
+    task, _ = pending[key]
+    return JSONResponse(await asyncio.shield(task))
+
+
 async def endpoint(request):
     """LocalOnly guards both the page and API, including the Origin on every write."""
     key = request.path_params["key"]
     try:
+        if key == "live-accounts" and request.method == "GET":
+            return await _performance(request)
         if key == "autopilot-page" and request.method == "GET":
             page = await run_in_threadpool(autopilot.autopilot_landing_page, request.query_params["site"],
                                            request.query_params["campaign"])
@@ -234,14 +370,32 @@ async def endpoint(request):
                 return JSONResponse({"url": telos_sign_in.link(wallet=True, read_only=action == "read")})
             return JSONResponse({"error": "Invalid wallet action."}, 400)
         if request.method == "POST":
-            if key not in {"report-once", "research-once", "comparison-reviews", "article-analysis", "comparison-scan", "autopilot", "websites", "monitoring", "resume-engine", "private-review", "buyer-intent", "answer", "audit", "link", "article"}:
+            if key not in {"preview-competitor", "add-competitor", "report-once", "research-once", "comparison-reviews", "article-analysis", "comparison-scan", "autopilot", "websites", "monitoring", "resume-engine", "private-review", "buyer-intent", "answer", "audit", "link", "article"}:
                 return JSONResponse({"error": "Unknown action."}, 404)
             raw = bytearray()
             async for chunk in request.stream():
                 if len(raw) + len(chunk) > 4_500_000:
                     return JSONResponse({"error": "Use a smaller document."}, 413)
                 raw.extend(chunk)
-            result = await run_in_threadpool(_save, key, json.loads(raw))
+            data = json.loads(raw)
+            if key in ("preview-competitor", "add-competitor"):
+                # Only a short-lived, server-issued preview can create a board.
+                state = request.app.state
+                if not hasattr(state, "competitor_previews"):
+                    state.competitor_previews = {}
+                pending = state.competitor_previews
+                if key == "add-competitor":
+                    entry = pending.pop(data["token"], None)
+                    if not entry or entry[0] < time.monotonic() or entry[1]["site"] != data["site"]:
+                        raise ValueError("Check the website again before confirming.")
+                    data = entry[1]
+            result = await run_in_threadpool(_save, key, data)
+            if key == "preview-competitor":
+                while len(pending) >= 64:
+                    pending.pop(next(iter(pending)))
+                result["token"] = uuid4().hex
+                pending[result["token"]] = (time.monotonic() + 600, dict(
+                    site=data["site"], name=result["name"], domain=result["domain"], x_handle=result["x_handle"], x_configured=result["x_configured"]))
         else:
             if key not in PAGES and key not in ("autopilot", "comparison-reviews"):
                 return JSONResponse({"error": "Unknown report."}, 404)

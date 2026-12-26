@@ -73,6 +73,10 @@ def save_grant(provider: str, grant: Grant) -> None:
         save_private_json(credential_path(provider), record)
 
 
+class TemporarySignInError(SignInError):
+    """Retry a read later without requesting new consent."""
+
+
 class GrantUnavailable(SignInError):
     def __init__(self, status: str, message: str):
         super().__init__(message)
@@ -155,6 +159,7 @@ def await_authorization(
     *,
     port: int = 0,
     path: str = "/callback",
+    require_browser: bool = False,
 ) -> tuple[str, str]:
     state = secrets.token_urlsafe(32)
     authorization_code = None
@@ -193,6 +198,8 @@ def await_authorization(
         query = urlencode({**params, "response_type": "code", "state": state, "redirect_uri": redirect_uri})
         url = f"{authorize_url}?{query}"
         if not webbrowser.open(url):
+            if require_browser:
+                raise SignInError("Open a local browser to authorize Search Console.")
             print(f"Open this URL in your browser:\n{url}", flush=True)
 
         deadline = time.monotonic() + 180
@@ -219,10 +226,11 @@ def exchange_code(
     try:
         response = httpx.post(token_url, data=fields, auth=auth, headers=headers, timeout=10)
     except httpx.RequestError:
-        raise SignInError(f"Could not reach {platform}'s token endpoint.") from None
+        raise TemporarySignInError(f"Could not reach {platform}'s token endpoint.") from None
 
     if not response.is_success:
-        raise SignInError(f"{platform} rejected the token exchange (HTTP {response.status_code}).")
+        error = TemporarySignInError if response.status_code in (408, 429) or response.status_code >= 500 else SignInError
+        raise error(f"{platform} rejected the token exchange (HTTP {response.status_code}).")
     try:
         payload = response.json()
         access_token = payload["access_token"]

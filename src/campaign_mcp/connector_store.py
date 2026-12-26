@@ -20,8 +20,10 @@ FIELDS = {
     "tiktok": ("TIKTOK_ADS_MCP_CLIENT_ID",),
     "openai": ("OPENAI_ADS_API_KEY",),
     "google": ("GOOGLE_ADS_CLIENT_ID", "GOOGLE_ADS_CLIENT_SECRET"),
+    "x_library": ("CAMPAIGN_MCP_X_LIBRARY_TOKEN",),
     "xai": ("XAI_API_KEY",),
     "perplexity": ("PERPLEXITY_API_KEY",),
+    "dataforseo": ("DATAFORSEO_LOGIN", "DATAFORSEO_PASSWORD"),
 }
 _PROVIDER = {name: provider for provider, fields in FIELDS.items() for name in fields}
 STORE_NAME = {"darwin": "Keychain", "win32": "Windows Credential Manager"}.get(sys.platform, "Secret Service")

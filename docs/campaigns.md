@@ -30,9 +30,32 @@ Ask **“What have we proven so far?”** to review the evidence. Saving a test 
 
 In a connected chat, say **campaign** or **start a campaign**. If you registered `distribution-factory` in Claude Code, you can also run `/mcp__distribution-factory__campaign`.
 
+### Before you see a recommendation
+
+Each call to `campaign` starts fresh research for the advertiser, even with a saved audit or an agreed plan. Include your website and what you want to promote. If the website is unclear, the agent asks for it first.
+
+The agent checks your site and reviews current evidence for the proposed campaign.
+
+| Area | Evidence required |
+| --- | --- |
+| Demand | Two independent sites, search intent, and available keyword costs or an explanation of what's missing |
+| Buyers | Three firsthand reviews or discussions from the past year across at least two independent sites, including triggers, objections and pain points |
+| Alternatives | Three distinct competitor domains, their offers, pricing, landing pages and a fresh ad library lookup for each |
+| Performance | Saved results and tracking gaps, plus the last 30 completed days of authorized ad history where available |
+
+The agent submits the brief with `record_campaign_research`. The server checks dates, distinct pages and findings, website and ad lookup records, and short supporting phrases on public pages. Sources checked only in the browser are identified separately. Where public reads are enabled, at least one source each for demand, buyers and competitors must pass the automatic text check. Matching text establishes what appeared on a page. The agent evaluates relevance and reliability.
+
+You'll see dated sources, confidence, conflicting findings and open questions. Missing access to an ad account or an ad library is a gap. It cannot establish zero sales or an absence of competitor ads. If core evidence is missing, the agent should explain what is needed and pause.
+
+The agent compares at least two approaches with `save_campaign_strategy`. Each needs an audience, offer, channel, message, evidence references, tradeoffs and a decision rule. The campaign tools unlock planning and creative work after that check. Publishing, paid generation and spend still require their own approvals.
+
+Use `campaign_research_status(brand)` to continue the current run across chats. A new start for the same brand replaces the previous run. Each run expires after seven days. Other brands and profiles have independent records.
+
+### Review the proposed campaign
+
 1. **Choose a message.** Tell the agent what you're promoting. It checks for `DESIGN.md` and an example landing page and asks only for what's missing. It suggests concepts based on `BRAND.md`. For each static ad, you'll see a headline (usually 4–9 words), a visual idea, a conversational caption and a line about one verified benefit. Pick a concept, edit it or write your own. The caption stays off the graphic. The benefit can go on it if it's readable on a phone.
 2. **Review the ads.** Choose one or more platforms. For a slide sequence, approve the storyboard first. The agent makes one image for the tagline. Once you approve it on the [campaign's page](#your-campaigns), it makes the rest. You can edit and approve each one in a preview of its placement.
-3. **Review the landing page.** Once you approve the graphics, the agent builds the page with Impeccable and shows it to you.
+3. **Review the landing page.** Open **Page & tracking kit** for the private draft or existing destination. The agent integrates the page and measurement into the site, checks the CTA and shows you the preview.
 4. **Confirm where to publish.** Approve the page and its destination. The agent publishes it and checks the live URL.
 
 Uploading ads and turning them on require separate approval.
@@ -65,6 +88,19 @@ Try “Turn this static ad into three video concepts.” Your assistant loads th
 
 For a product Reel, try “Open with my existing ad, show how to find pricing in the product, then close with the link.” The assistant also loads [Hook + Demo](../src/campaign_mcp/writing_skills/hook-and-demo/SKILL.md) to plan a real screen recording, edit it and show you a private preview. It uses the recording and rendering tools available on your system or footage you supply.
 
+The video skills ship inside Distribution Factory. No personal skill installation is required. Ask for a whole ad or a single stage, such as “Review this Reel on mute and give me timecoded fixes.”
+
+| Bundled skill | What the assistant does |
+| --- | --- |
+| Video director | Plans the story and identifies the footage to record, supply or generate |
+| Cinematography | Chooses framing, camera movement, lighting and continuity |
+| Video prompt engineering | Checks the current Telos catalog, prepares model-specific prompts and quotes the total |
+| Motion design | Places typography, logos, charts and callouts inside the placement's safe area |
+| Video editing | Assembles footage, captions and sound with available tools such as Remotion and FFmpeg |
+| Video QA | Checks the export against source evidence, timing, audio and placement constraints |
+
+Generated footage always uses Telos. Clients without media tools can plan or review an ad, work with supplied footage or continue generation in a Telos-enabled client. Editing depends on the host's available tools. The skills do not install a renderer or grant billing access.
+
 Before generating a video, the assistant asks what should happen and waits for your answer. If you start from an image, explain what should move and what should stay still. If you've already described the action, the assistant confirms it. You'll approve the cost separately.
 
 The local app uses your active Telos CLI workspace. Check it with `telos account status`. If needed, run `telos account login --scope inference:write` once. Signing in through a browser alone doesn't grant CLI access.
@@ -93,7 +129,7 @@ Before writing copy, generating images, preparing a preview or creating an ad (e
 
 The agent checks the brand library with `get_brand_design`, then looks in the project and any references you've shared. If a reference is missing or unusable, it asks you for it. If you can't supply it, the agent checks your public marketing site unless you've declined browsing. It asks for the URL only if it doesn't already have it. Work on the ad starts once both references are ready.
 
-By default, the agent expects a new ad to have a landing page. If you haven't requested one or given a destination, it asks once whether to build one, along with any questions about missing references.
+Every new campaign includes a private landing page or reuses a matching destination. The agent asks for missing facts such as the signup URL, then prepares the page automatically. A design reference alone is never a destination.
 
 Use `save_example_landing_page` to save a verified URL or absolute local path beside the brand's `DESIGN.md`. The page can stay on your computer. Publish it only when requested.
 
@@ -142,6 +178,14 @@ When you connect, Distribution Factory gives your agent instructions to try the 
 
 The agent needs browser access and any required approvals. It must keep the account, creative, targeting, budget and requested draft or live status unchanged. If a request might have succeeded, check the platform before retrying. Verify the result there afterward.
 
+## Automatic page and tracking setup
+
+Each campaign board includes a private page based on its current copy. Pass the advertiser domain, verified signup URL, headline, offer and button text in `landing_page` when saving the board. Set `destination_url` to a clean, relevant HTTPS page to reuse it. Autopilot uses its configured published URL and signup URL. Competitor and past-ad boards do not create pages.
+
+The `campaign_landing_page(board_id)` tool returns the live board's private preview, per-placement tagged URLs and site files. The published page needs to match its approved destination. The private preview never sends events. The download contains a consent-aware browser helper, a server module for signup and first payment, and either the page or an inclusion snippet. Site files are inputs to the agent's site integration work. They do not grant deployment access or replace a verified provider connection.
+
+After publication, save the live destination on the board. Use each approved item's exact `landing.links` URL in its provider draft. Run `check_board_attribution` for each current placement. A creative board cannot launch an ad. These diagnostic checks never authorize delivery. Autopilot runs an independent [end-to-end check](campaign-tracking.md) on the actual provider campaign before launch or resume.
+
 ## Build a landing page from a reference site
 
 The first time you build a landing page, Distribution Factory uses the GitHub CLI (`gh`) to download a pinned version of the [Impeccable skill](https://impeccable.style/docs/new-work/). It verifies the archive checksum and saves a copy in your profile for future pages.
@@ -154,7 +198,7 @@ Use the skill and the brand's `DESIGN.md` to build a page that delivers what the
 
 Check that visitors can read the text over the image. Test the CTA on desktop and mobile.
 
-Use [Check tracking](campaign-tracking.md) on the campaign to test attribution through signup and the first payment. The agent checks what your site already tracks and fills in the gaps. It carries the link tags and click ID to the signup form and saves them with the account. With the visitor's consent, your server reports signups and first payments through each platform's conversion API.
+Use [Check tracking](campaign-tracking.md) on the campaign to test attribution through signup and the first payment. The agent checks what your site already tracks and fills in the gaps. It carries the link tags and click ID to the signup form and saves them with the account. The payment server records consented conversions. Provider reporting requires a configured conversion integration. Missing receipts produce a warning.
 
 The agent lists any access tokens you'll need to add to your server settings. If you can't change the server code, it uses link tags and the platform's browser tag. This can miss some signups.
 

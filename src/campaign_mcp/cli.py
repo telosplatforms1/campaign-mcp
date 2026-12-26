@@ -9,24 +9,24 @@ from typing import get_args
 import anyio
 from mcp.server.fastmcp import FastMCP
 
-from . import monitoring, visibility
+from . import campaign_research, monitoring, visibility
 
 from . import competitor_tracking, history_sources, sales_sources
 
-from .catalog import AD_MANAGEMENT_TOOLS, AD_ACCOUNT_TOOLS, AD_CREATIVE_CHECK, CONNECTION_META, CREATIVE_DIRECTION, EXISTING_CONNECTORS, KEEP_HYPOTHESES_CURRENT, LANDING_PAGE_GUIDANCE, ONBOARDING, REPLY_STYLE, ROAS_POLICY, campaign, find_wedge, get_started, register_tools
+from .catalog import AD_ACCOUNT_TOOLS, AD_MANAGEMENT_TOOLS, AD_CREATIVE_CHECK, CONNECTION_META, CREATIVE_DIRECTION, EXISTING_CONNECTORS, KEEP_HYPOTHESES_CURRENT, LANDING_PAGE_GUIDANCE, ONBOARDING, REPLY_STYLE, ROAS_POLICY, campaign, find_wedge, get_started, register_tools
 from . import ads_mcp, board_server, connector_guides, connector_store, boards, drafts, instinct, linkedin, local_research, oauth, openai_ads, reddit, research, summary, telos_sign_in
 
 
 class LocalServer(FastMCP):
     async def list_tools(self):
         tools = await super().list_tools()
-        if not (grant := telos_sign_in.grant()):
+        if not (grant := telos_sign_in.connector_grant()):
             return tools
         # A signed-in client delegates connections to Telos, which can offer
         # platforms beyond the ones supported by local developer apps.
         hosted = {}
         available = set()
-        if telos_sign_in.WRITE_SCOPE not in grant.scopes:
+        if not telos_sign_in.isolated() and telos_sign_in.WRITE_SCOPE not in grant.scopes:
             tools = [t for t in tools if t.name not in AD_MANAGEMENT_TOOLS]
         try:
             with anyio.fail_after(8):
@@ -35,24 +35,35 @@ class LocalServer(FastMCP):
                     while True:
                         page = await remote.list_tools(cursor=cursor)
                         available.update(t.name for t in page.tools)
-                        hosted.update({t.name: t for t in page.tools if (t.meta or {}).get(CONNECTION_META)})
+                        hosted.update({t.name: t for t in page.tools if (t.meta or {}).get(CONNECTION_META)
+                                       or (t.name in AD_ACCOUNT_TOOLS and "ad_connection_id" in t.inputSchema.get("properties", {}))})
                         cursor = page.nextCursor
                         if not cursor:
                             break
         except (TimeoutError, ExceptionGroup):
             return tools
-        tools = [t for t in tools if t.name not in AD_MANAGEMENT_TOOLS or t.name in available]
+        if not telos_sign_in.isolated():
+            tools = [t for t in tools if t.name not in AD_MANAGEMENT_TOOLS or t.name in available]
         for tool in tools:
-            if (tool.meta or {}).get(CONNECTION_META) and tool.name in hosted:
+            if telos_sign_in.isolated() and tool.name not in telos_sign_in.CONNECTOR_TOOLS:
+                continue
+            if tool.name in hosted:
                 tool.inputSchema = hosted[tool.name].inputSchema
                 tool.description = hosted[tool.name].description
         return tools
 
     async def call_tool(self, name, arguments):
+        campaign_research.before_tool(name, arguments or {})
+        started = campaign_research.check_start(name, arguments or {})
+        if name == "find_competitor_ads" and arguments and "campaign_brand" in arguments:
+            # The local advertiser context must not be sent to a delegated provider.
+            arguments = {k: v for k, v in arguments.items() if k != "campaign_brand"}
         result = await self._dispatch(name, arguments)
         if name == "find_competitor_ads" and not result.isError:
             from . import library_browser
-            return await library_browser.complete(result, arguments["name"], arguments["website"])
+            result = await library_browser.complete(result, arguments["name"], arguments["website"])
+        if started:
+            campaign_research.checked(name, arguments, result, started)
         # Enrich locally after provider delegation, never in the hosted process or saved history.
         if name in history_sources.HISTORY_TOOLS or name in sales_sources.REPORTS:
             return await sales_sources.enrich(self.get_context(), name, result)
@@ -79,11 +90,16 @@ class LocalServer(FastMCP):
         if name == "connect_ad_accounts":
             # The gateway may default to management for a write-capable grant.
             arguments = {"read_only": True, **(arguments or {})}
+        if telos_sign_in.isolated() and name in telos_sign_in.CONNECTOR_TOOLS:
+            if saved := telos_sign_in.connector_grant():
+                return await telos_sign_in.call_tool(saved, name, arguments or {})
         if name in AD_ACCOUNT_TOOLS and (grant := telos_sign_in.grant()):
+            # Check before forwarding images. A provider grant does not expand this client's Telos scopes.
             if name in AD_MANAGEMENT_TOOLS and telos_sign_in.WRITE_SCOPE not in grant.scopes:
                 raise telos_sign_in.TelosError(
-                    "Ad management requires campaign:ads. Choose Enable ad management in Connectors → Telos "
-                    "or request connect_ad_accounts with read_only=false. Each ad still requires approval."
+                    "This DF session has reporting access only. Ad drafts and changes require campaign:ads. "
+                    "Choose Enable ad management in Connectors → Telos or use connect_ad_accounts with "
+                    "read_only=false for the requested platform. Ad creation still requires approval."
                 )
             needs_write = name == "connect_ad_accounts" and not arguments.get("read_only")
             if not needs_write or telos_sign_in.WRITE_SCOPE in grant.scopes:
@@ -109,6 +125,9 @@ server = LocalServer(
         "Review outcomes with automation_history. Never ask for credentials in chat. "
         "For Start Distribution Factory Autopilot, call start_autopilot first. Share its private board link. "
         "Do not enable scheduling or spending yourself. For regular Autopilot reviews use autopilot_status. "
+        "On Autopilot startup or reconnect, discover opted-in sites via marketing_check_in. After enabling Automatic, "
+        "repeat for that domain. Report available native heartbeat and scheduled task capabilities. Follow register once per key. "
+        "On recurring calls follow draft requests privately and remove the callback on stop. "
         "For 'Start Distribution Factory' or explicit onboarding, always call start_distribution_factory first, "
         "even for returning users. It opens the web app. Call wait_for_setup with the returned session, then "
         "get_started with the chosen approach. Never substitute chat choices, ad status checks or a second launch. "
@@ -130,7 +149,8 @@ server = LocalServer(
         "where permitted. A web search or page fetch cannot verify an ad. Report specific blockers and user_opens links. "
         "When the user wants to work out, change or review who to win first, or what is assumed, proven or disproven, call the find_wedge tool and follow it. "
         f"{KEEP_HYPOTHESES_CURRENT} "
-        "For other marketing or campaign requests, first call get_started with any supplied website before asking questions. Use campaign after the audit only for requested paid campaigns. "
+        f"{campaign_research.ROUTING} "
+        "For other marketing requests, first call get_started with any supplied website before asking questions. "
         f"{connector_guides.INSTRUCTIONS} "
         "For a requested Telos ad login, use connect_ad_accounts with read_only=true for reports. "
         "Show the links, let the user authorize each account, then call complete_ad_sign_in. "
@@ -202,6 +222,15 @@ register_interface(server)
 def main() -> None:
     parser = argparse.ArgumentParser(prog="campaign-mcp")
     commands = parser.add_subparsers(dest="command", required=True)
+    console = commands.add_parser("search-console", help="Local Google Search Console connector")
+    console.add_argument("action", choices=["connect", "status", "performance", "inspect", "sitemap", "submit", "keywords", "opportunities"])
+    console.add_argument("--site", required=True)
+    console.add_argument("--url")
+    console.add_argument("--allow-sitemaps", action="store_true")
+    console.add_argument("--confirm", action="store_true")
+    console.add_argument("--production", action="store_true", help="Require the original local production profile")
+    reviews = commands.add_parser("serve-reviews", help="Production-only scheduled review connector")
+    reviews.add_argument("--config-home", type=Path, required=True)
     from . import editorial_view
     inbox = commands.add_parser("haro", help="Open the private local HARO question inbox")
     inbox.add_argument("website")
@@ -240,6 +269,10 @@ def main() -> None:
     oauth_providers = {"linkedin": linkedin, "reddit": reddit, **ads_mcp.PLATFORMS}
     sign_in.add_argument("--provider", choices=tuple(oauth_providers), default="linkedin")
     status.add_argument("--provider", choices=(*oauth_providers, "openai"), default="linkedin")
+    reset = commands.add_parser("reset", help="Select a blank test profile for local MCP and board sessions")
+    mode = reset.add_mutually_exclusive_group()
+    mode.add_argument("--restore", action="store_true", help="Return to normal client profiles")
+    mode.add_argument("--status", action="store_true", help="Show the profile selected for the next launch")
     commands.add_parser("serve", help="Run the MCP server over stdio")
     commands.add_parser("serve-instinct", help="Connect Instinct to the shared Telos Distribution Factory")
     commands.add_parser("serve-http", help="Run the private shared Distribution Factory service over HTTP")
@@ -267,6 +300,45 @@ def main() -> None:
     approve.add_argument("revision")
     approve.add_argument("platforms", nargs="+", choices=get_args(drafts.Platform))
     args = parser.parse_args()
+    if args.command == "search-console":
+        from . import search_console as sc
+        if args.production:
+            from .scheduled_reviews import check_profile
+            check_profile(Path.home() / ".config")
+        if args.action in ("connect", "status"):
+            result = sc.search_console_connect(args.site, args.action == "connect", args.allow_sitemaps)
+        else:
+            if not args.url:
+                console.error("--url is required for this action")
+            if args.action == "submit":
+                result = sc.search_console_submit_sitemap(args.site, args.url, args.confirm)
+            else:
+                handler = {"performance": sc.search_console_performance, "keywords": sc.search_console_keywords,
+                           "opportunities": sc.search_console_opportunities, "inspect": sc.search_console_inspect_url,
+                           "sitemap": sc.search_console_sitemap_status}[args.action]
+                result = handler(args.site, args.url)
+        print(json.dumps(result))
+        return
+    if args.command == "serve-reviews":
+        from .scheduled_reviews import review_server
+        target = review_server(args.config_home)
+        competitor_tracking.start()
+        monitoring.start()
+        target.run()
+        return
+    if args.command == "serve":
+        from .profile_server import serve
+        serve()
+        return
+    if args.command in {"reset", "board"}:
+        from . import test_profiles
+        try:
+            if args.command == "reset":
+                test_profiles.reset(restore=args.restore, status=args.status)
+                return
+            test_profiles.activate()
+        except (ValueError, OSError) as exc:
+            parser.error(str(exc))
     if args.command == "haro":
         from . import haro
         try:
@@ -293,20 +365,17 @@ def main() -> None:
             audit.error(str(exc))
         return
 
-    if args.command in {"serve", "board", "research-worker"}:
+    if args.command in {"board", "research-worker"}:
         competitor_tracking.start()
         if args.command != "research-worker":
-            monitoring.start()
             from . import routines
+            monitoring.start()
             routines.start()
     if args.command == "competitor-due":
         print(json.dumps(anyio.run(competitor_tracking.due)))
         return
     if args.command == "competitor-worker":
         competitor_tracking.worker()
-        return
-    if args.command == "serve":
-        server.run()
         return
 
     if args.command == "board":

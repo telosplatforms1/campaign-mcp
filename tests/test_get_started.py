@@ -64,6 +64,9 @@ class GetStartedTests(unittest.TestCase):
     def test_explicit_campaign_keeps_paid_workflow(self):
         from campaign_mcp import catalog
         paid = catalog.campaign("plan a paid test", website="example.com")
+        self.assertNotIn("Agree the wedge", paid)
+        self.assertIn("record_campaign_research", paid)
+        paid += catalog._campaign_plan("plan a paid test")
         self.assertLess(paid.index("Past campaigns"), paid.index("Agree the wedge"))
         self.assertLess(paid.index("Agree the wedge"), paid.index("set_campaign_research_topic"))
         for term in ("RESEARCH.md", "HYPOTHESIS.md", "connect_ad_accounts", "already have tools from other connectors",
@@ -87,7 +90,11 @@ class GetStartedTests(unittest.TestCase):
         designs.save_brand_design(site, "Saved")
         resume = catalog.campaign(website=site)
         self.assertNotIn("call propose_hook_experiment", new)
-        for steps in (incomplete, resume, catalog.find_wedge("AI startup founders reducing cost")):
+        for research in (incomplete, resume):
+            self.assertNotIn("call propose_hook_experiment", research)
+            self.assertIn("record_campaign_research", research)
+        plan = catalog._campaign_plan("initial test")
+        for steps in (plan, catalog.find_wedge("AI startup founders reducing cost")):
             self.assertIn("explicitly requested paid campaign", steps)
             self.assertIn("Never initiate outreach", steps)
             self.assertNotIn("propose the smallest test", steps)
@@ -96,5 +103,5 @@ class GetStartedTests(unittest.TestCase):
             self.assertLess(steps.index("total ad budget and currency"), steps.index("call propose_hook_experiment"))
             self.assertIn("two distinct hook ideas", steps)
             self.assertIn("never authorizes ad creation", steps)
-        self.assertLess(incomplete.index("call propose_hook_experiment"), incomplete.index("set_campaign_research_topic"))
-        self.assertIn("reuse the chosen platforms", resume)
+        self.assertLess(plan.index("call propose_hook_experiment"), plan.index("set_campaign_research_topic"))
+        self.assertIn("reuse the chosen platforms", plan)

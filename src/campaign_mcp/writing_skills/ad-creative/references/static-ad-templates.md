@@ -62,7 +62,7 @@ Side-by-side comparison. Competitor or "old way" on the left (grayed out), your 
 
 ### 3. Stat Callout
 
-One dominant number takes up 60% of the visual. Supporting context below.
+Use one dominant number with its necessary units and qualifiers. Put further context in the post caption.
 
 - **Tier**: C — **Role**: situational supporting cast. Statistics statics work for luxury/retail brands and awareness/traffic objectives, but under-deliver on direct-response D2C ROI. Use when the number *is* the differentiator, not as a default.
 - **Structure**: Giant stat, one line of context, product or logo anchor
@@ -445,7 +445,7 @@ Each generated concept follows this structure:
 ## Concept [N]: [Template Name]
 
 **Headline**: [the headline copy]
-**Body**: [supporting copy, if the template uses it]
+**Post caption**: [supporting copy outside the graphic]
 **Visual**: [layout description specific enough to design or generate from]
 **Image prompt**: [prompt for the image tool, if generating — see generative-tools.md]
 **Grounded in**: [which review / winning ad / comment this traces to, quoted or named]

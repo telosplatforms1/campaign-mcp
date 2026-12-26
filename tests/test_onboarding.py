@@ -83,7 +83,10 @@ class RoutingTests(unittest.TestCase):
 
     def test_partial_and_returning(self):
         self.audit("example.com")
-        self.assertIn("4. Build the accompanying landing page", catalog.campaign("new launch"))
+        research = catalog.campaign("new launch")
+        self.assertIn("record_campaign_research", research)
+        self.assertNotIn("4. Build the accompanying landing page", research)
+        self.assertIn("4. Build the accompanying landing page", catalog._campaign_plan("new launch"))
         self.assertTrue(catalog.campaign(website="https://www.example.com/").startswith("Resume example.com"))
         self.assertTrue(catalog.campaign("for other.com").startswith("Welcome"))
         designs.save_brand_profile("other.com", "PRODUCT.md", "Test")

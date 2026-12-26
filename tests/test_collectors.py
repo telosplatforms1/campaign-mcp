@@ -10,6 +10,7 @@ from unittest.mock import patch
 import pytest
 from mcp.server.fastmcp import FastMCP
 
+from df_query_fixtures import panel
 from campaign_mcp import backlinks, catalog, collectors as c, distribution, visibility
 from campaign_mcp.storage import use_campaign_file
 
@@ -27,7 +28,7 @@ def profile(tmp_path, monkeypatch):
     monkeypatch.setenv("CAMPAIGN_MCP_COLLECTORS_FILE", str(config))
     monkeypatch.delenv("CAMPAIGN_MCP_MANAGED_COLLECTORS", raising=False)
     with use_campaign_file(tmp_path / "one.sqlite3"):
-        distribution.distribution_setup(SITE, **PROFILE)
+        distribution.distribution_setup(SITE, **PROFILE, buyer_plan=panel(*PROFILE["topics"]))
         yield config
 
 
@@ -74,7 +75,7 @@ def test_managed_ownership(tmp_path, monkeypatch):
     assert asyncio.run(c.collect_visibility_answers(SITE, item.engine))["next"] == "running"
     c._state(SITE, item, finish="another", reason="Blocked")
     with use_campaign_file(tmp_path / "other.sqlite3"):
-        distribution.distribution_setup(SITE, **PROFILE)
+        distribution.distribution_setup(SITE, **PROFILE, buyer_plan=panel(*PROFILE["topics"]))
         assert c._status(SITE, item)["next"] == "collect"
     assert c._run(SITE, item)["sessions"] == 0
     assert c._status(SITE, item)["next"] == "review"
@@ -149,8 +150,8 @@ def test_https_adapter_and_guided_recovery(monkeypatch):
             report = visibility.answer_visibility_report(SITE)
             assert report["current"]["answers"] == 3
             assert [r["collection"] for r in report["recent_answers"]] == ["browser","guided","browser"]
-            assert report["competitor_gaps"][0]["exclusive_vs_brand"] == 1
-            assert report["content_briefs"][0]["missed_answers"] == 1
+            assert report["competitor_gaps"][0]["exclusive_vs_brand"] == 2
+            assert report["content_briefs"][0]["missed_answers"] == 2
             assert not visibility.answer_visibility_report(SITE, origin="local")["current"]["answers"]
         finally:
             server.shutdown()

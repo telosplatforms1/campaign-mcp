@@ -73,3 +73,34 @@ def test_x_reads_each_placement_and_uses_funding_currency_and_micros():
     assert result["by_currency"]["CAD"]["impressions"] == 250
     assert call.await_args_list[2].args[1]["start_time"] == "2026-12-21T05:00:00+00:00"
     assert [c.args[1]["placement"] for c in call.await_args_list[2:]] == ["ALL_ON_TWITTER", "PUBLISHER_NETWORK"]
+
+
+def test_x_hourly_checks_the_echoed_window_and_keeps_missing_placement_visible():
+    start = "2026-12-25T16:00:00Z"
+    end = "2026-12-26T16:00:00Z"
+
+    def stats(placement, metrics, ends_at=end):
+        return {"request": {"params": {"start_time": start, "end_time": ends_at,
+                                       "granularity": "HOUR", "placement": placement}},
+                "time_series_length": 24,
+                "data": [{"id": "fund", "id_data": [{"segment": None, "metrics": metrics}]}]}
+
+    accounts = {"data": [{"id": "personal", "name": "Personal ad account"}]}
+    instruments = {"data": [{"id": "fund", "currency": "CAD"}]}
+    active = {"billed_charge_local_micro": [2_000_000] + [0] * 23,
+              "impressions": [30] + [0] * 23, "clicks": [2] + [0] * 23}
+    call = AsyncMock(side_effect=[accounts, instruments, stats("ALL_ON_TWITTER", active),
+                                  stats("PUBLISHER_NETWORK", {})])
+    result = anyio.run(reporting.x_hourly_report, call, start, end)
+    assert result["status"] == "partial"
+    assert result["accounts"][0]["account_id"] == "personal"
+    assert result["issues"][0]["placements_with_missing_metrics"] == ["PUBLISHER_NETWORK"]
+    assert result["by_currency"]["CAD"]["spend"] == 2
+    assert result["by_currency"]["CAD"]["clicks"] == 2
+
+    call = AsyncMock(side_effect=[accounts, instruments,
+                                  stats("ALL_ON_TWITTER", active, "2026-12-26T17:00:00Z")])
+    result = anyio.run(reporting.x_hourly_report, call, start, end)
+    assert result["status"] == "unavailable"
+    assert result["by_currency"] == {}
+    assert "requested hourly window" in result["issues"][0]["message"]

@@ -1,6 +1,6 @@
 """Bounded, evidence-only checks. Never publish, change accounts or edit approved drafts."""
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from functools import cached_property
 from hashlib import sha256
 import logging
@@ -500,27 +500,89 @@ class Checks:
             return result("Use your own HARO account and connected local feed. No mailbox accessed.", "off")
         counts = board_inbox.feed_counts(self.profile["topics"], self.now)
         if counts is None:
-            return result("Connect the feed in the running board or review a digest manually.", "unavailable")
+            return result("The HARO feed is unavailable.", "unavailable",
+                          action="Reconnect the HARO feed in the running board or review a digest manually.")
         return result(f"{counts[0]} matching open requests, {counts[1]} due within 24 hours.",
                       action="Review urgent requests and respond yourself." if counts[1] else "",
                       matches=counts[0], urgent=counts[1])
 
     def advertising(self):
-        from . import summary, telos_sign_in
+        from . import provider_ad_reporting, scheduled_reviews as reviews, summary, telos_sign_in
         platforms = self.config["platforms"]
-        if self.automatic and self.config.get("connected_reports") and not platforms:
-            from .connections import ad_connections
-            platforms = [c["platform"] for c in ad_connections()["connections"]
-                         if c["status"] == "connected" and c["platform"] in summary.default_platforms()]
-        if platforms and not managed_file() and not telos_sign_in.grant():
-            data = summary.ads_summary(days=1, platforms=platforms)
-            totals = data["by_currency"]
-            amounts = ", ".join(f"{c} {v['spend']}" for c, v in totals.items() if v["spend"] is not None)
-            return result(f"Selected accounts · {data['end_date']} · {amounts or 'No spend data available'}. "
-                          "Verify conversion tracking separately.", "checked" if amounts and not data["partial"] else "partial",
-                          totals=totals, coverage={p: r["status"] for p, r in data["platforms"].items()})
+        connected_only = bool(self.config.get("connected_reports") and not platforms)
+        actions = {}
+        if (platforms or connected_only) and not managed_file():
+            import anyio
+            from . import connections, distribution
+            data = None
+            if telos_sign_in.grant() or distribution.setup_approach(self.site) == "telos":
+                connector = "telos"
+                if connected_only:
+                    actions = anyio.run(reviews.telos_actions, None, True)
+                    platforms = [p for p in actions if p != "telos"]
+                else:
+                    actions = anyio.run(reviews.telos_actions, platforms)
+                readable = [p for p in platforms if actions.get(p) in ("continue", "renew")
+                            and p in summary.REPORTING_PLATFORMS]
+                if readable:
+                    data = anyio.run(reviews.telos_summary, readable)
+                    if data is None:
+                        for platform in readable:
+                            if actions[platform] == "continue":
+                                actions[platform] = "retry"
+            else:
+                connector = "open_source"
+                local_platforms = [p for p in platforms if p in connections.ADS]
+                saved = connections.ad_connections(None if connected_only else local_platforms)["connections"]
+                if connected_only:
+                    saved = [c for c in saved if c["status"] in ("connected", "expiring")]
+                    platforms = [c["platform"] for c in saved]
+                readable = [p for p in platforms if p in summary.REPORTING_PLATFORMS]
+                if readable:
+                    data = summary.ads_summary(days=1, platforms=readable)
+                    if any(reviews.recovery(issue["status"]) == "retry"
+                           for report in data["platforms"].values() for issue in report.get("issues", [])):
+                        data = summary.ads_summary(days=1, platforms=readable)
+                for row in saved:
+                    platform = row["platform"]
+                    report = data["platforms"].get(platform, {}) if data else {}
+                    issues = report.get("issues", [])
+                    action = reviews.recovery(row["status"])
+                    if issues:
+                        states = {reviews.recovery(issue["status"]) for issue in issues}
+                        if "reconnect" in states:
+                            action = "reconnect"
+                        elif action == "continue":
+                            action = "retry" if states == {"retry"} else "check_access"
+                    elif report and action != "renew":
+                        action = "continue"
+                    actions[platform] = action
+            day = data["end_date"] if data else str(date.today() - timedelta(days=1))
+            extra = {}
+            for platform in platforms:
+                if platform in provider_ad_reporting.PLATFORMS and actions.get(platform) in ("continue", "renew"):
+                    extra[platform] = anyio.run(reviews.provider_summary, platform, connector, day)
+                elif platform not in (*summary.REPORTING_PLATFORMS, *provider_ad_reporting.PLATFORMS):
+                    extra[platform] = {"status": "reporting_not_available"}
+            if extra:
+                data = provider_ad_reporting.merge(data or dict(
+                    start_date=day, end_date=day, partial=False, platforms={}), extra)
+            if data is not None:
+                totals = data["by_currency"]
+                amounts = ", ".join(f"{c} {v['spend']}" for c, v in totals.items() if v["spend"] is not None)
+                coverage = {p: data["platforms"].get(p, {}).get("status", "unavailable") for p in platforms}
+                partial = data["partial"] or any(coverage.get(p) != "ok" for p in platforms)
+                gaps = [p for p in platforms if coverage[p] != "ok"]
+                label = "Connected accounts" if connected_only else "Selected accounts"
+                return result(f"{label} · {data['end_date']} · {amounts or 'No spend data available'}. "
+                              + ("Incomplete coverage: " + ", ".join(gaps) + ". " if gaps else "") +
+                              "Verify conversion tracking separately.", "checked" if amounts and not partial else "partial",
+                              action=reviews.access_message(actions), connector=connector, urgent="reconnect" in actions.values(),
+                              totals=totals, coverage=coverage, start_date=data.get("start_date"), end_date=data["end_date"])
         data = ad_results.compare_ad_results(self.profile["brand"])
         return result(f"{data['ads']} saved ads for this site. Sales status {data['sales_status']}. "
                       "No live account read.", "saved" if data["ads"] else "unavailable",
+                      action=reviews.access_message(actions) if actions else "",
+                      connector="telos" if actions else None, urgent="reconnect" in actions.values(),
                       ads=data["ads"], sales=data["sales_status"])
 

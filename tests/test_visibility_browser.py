@@ -9,6 +9,7 @@ from unittest.mock import patch
 import pytest
 from mcp.server.fastmcp import FastMCP
 
+from df_query_fixtures import panel
 from campaign_mcp import backlinks, catalog, distribution, visibility
 from campaign_mcp import visibility_browser as runner
 from campaign_mcp.storage import use_campaign_file
@@ -20,7 +21,7 @@ PROFILE = dict(brand="Acorn", topics=["invoicing"], competitors=["Birch"])
 @pytest.fixture(autouse=True)
 def profile(tmp_path):
     with use_campaign_file(tmp_path / "profile.sqlite3"):
-        distribution.distribution_setup(SITE, **PROFILE)
+        distribution.distribution_setup(SITE, **PROFILE, buyer_plan=panel(*PROFILE["topics"]))
         yield
 
 
@@ -35,7 +36,7 @@ def test_due_is_private_scoped_and_does_not_reveal_answers(tmp_path):
     assert runner.browser_visibility_plan(SITE, "a", origin="local")["due"] == 3
     assert not any("brand_mentions" in q for q in plan["questions"])
     with use_campaign_file(tmp_path / "different.sqlite3"):
-        distribution.distribution_setup(SITE, **PROFILE)
+        distribution.distribution_setup(SITE, **PROFILE, buyer_plan=panel(*PROFILE["topics"]))
         assert runner.browser_visibility_plan(SITE, "A")["due"] == 3
 
 

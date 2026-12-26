@@ -63,6 +63,19 @@ def _rows(response):
     raise ValueError
 
 
+async def connected_meta_ads(selector, status):
+    """Read the public library through the existing Meta connector."""
+    args = {"name": "ads_library_search", "arguments": {
+        **selector, "ad_active_status": status, "limit": competitor_sampling.MAX_NEW}}
+    async with asyncio.timeout(20):
+        if grant := telos_sign_in.grant():
+            result = await telos_sign_in.call_tool(grant, "meta_ads_call_tool", args)
+            response = result.model_dump(mode="json", by_alias=True, exclude_none=True)
+        else:
+            response = await asyncio.to_thread(ads_mcp.PLATFORMS["meta"].call_tool, **args)
+        return _rows(response)
+
+
 async def search_meta_library(
     name: str, page_id: str = "", status: Literal["ACTIVE", "INACTIVE", "ALL"] = "ALL", country: str = "",
     fresh: bool = True,
@@ -98,16 +111,8 @@ async def search_meta_library(
     selector = {"page_ids": [page_id]} if page_id else {"search_terms": name}
     if country:
         selector["countries"] = [country]
-    args = {"name": "ads_library_search", "arguments": {
-        **selector, "ad_active_status": status, "limit": competitor_sampling.MAX_NEW}}
     try:
-        async with asyncio.timeout(20):
-            if grant := telos_sign_in.grant():
-                result = await telos_sign_in.call_tool(grant, "meta_ads_call_tool", args)
-                response = result.model_dump(mode="json", by_alias=True, exclude_none=True)
-            else:
-                response = await asyncio.to_thread(ads_mcp.PLATFORMS["meta"].call_tool, **args)
-            rows = _rows(response)
+        rows = await connected_meta_ads(selector, status)
     except Exception:
         return dict(advertiser=advertiser, coverage="unavailable", requested_status=status, country=country, returned_count=0, ads=[],
                     reason="Meta library connection or response unavailable. Preserve saved history.")

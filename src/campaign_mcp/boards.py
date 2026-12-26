@@ -19,7 +19,7 @@ from uuid import uuid4
 import httpx
 from pydantic import BaseModel, Field
 
-from . import competitor_signals, creative_history, drafts
+from . import competitor_signals, creative_history, drafts, landing_pages
 from .drafts import DraftError
 
 MAX_VIDEO_BYTES = 200 * 1024 * 1024
@@ -58,6 +58,7 @@ class Board(BaseModel):
     name: str = Field(description="Campaign name. Choose one yourself: two to five words on who it is for or what it offers. The user can rename it on the page, so when revising keep the name get_creative_board returns.")
     competitor_domain: str = Field(default="", max_length=253, description="Verified public domain for weekly Meta and Reddit lookups, without scheme or path.")
     competitor_of: str = Field(default="", description="Only for ads a competitor ran: the user's own brand. The brand and name are then the competitor's, and every item is shown read only under Competitor ads.")
+    landing_page: landing_pages.LandingInputs | None = Field(default=None, description="Provide site, signup_url and page copy for an automatic build. Use destination_url to reuse an existing matching page.")
     destination_url: str = Field(default="", description="Where the ads lead. Leave it out until it is known.")
     handle: str = ""
     avatar_id: str | None = Field(default=None, description="Image ID of the logo or profile picture.")
@@ -86,6 +87,8 @@ def list_placements() -> dict[str, Any]:
 def _database():
     with drafts._database() as connection:
         connection.execute("CREATE TABLE IF NOT EXISTS boards (id TEXT PRIMARY KEY, revision TEXT NOT NULL, board TEXT NOT NULL)")
+        connection.execute("""CREATE TABLE IF NOT EXISTS board_attribution(
+            board TEXT, item TEXT, revision TEXT, card TEXT, report TEXT, PRIMARY KEY(board,item))""")
         competitor_signals.setup(connection)
         yield connection
 
@@ -190,12 +193,30 @@ def _shown(board: dict, item: dict) -> list:
     text = {**board["text"], **item["text"]}
     fields = _placements()[item["placement"]]["text"]
     return [item["placement"], item["media_ids"], {field: text[field] for field in fields if field in text},
-            board["brand"], board["handle"], board["avatar_id"], board["destination_url"], item.get("result", "")]
+            board["brand"], board["handle"], board["avatar_id"], board["destination_url"], board.get("landing_page"), item.get("result", "")]
 
 
 def _media_ids(board: dict) -> list[str]:
     used = {media_id for item in board["items"] for media_id in item["media_ids"]}
     return sorted(used | ({board["avatar_id"]} if board["avatar_id"] else set()))
+
+
+def _provider_campaign_names(connection: sqlite3.Connection, board_id: str, board: dict) -> dict[str, str]:
+    carousel_ids = {item["id"] for item in board["items"] if item["placement"] == "instagram_carousel"}
+    if not carousel_ids or not connection.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'instagram_steps'"
+    ).fetchone():
+        return {}
+    rows = connection.execute("""
+        SELECT steps.item, json_extract(draft.preview, '$.platforms.meta.placement.campaign_name')
+        FROM instagram_steps AS steps
+        JOIN drafts AS draft ON draft.id = json_extract(steps.state, '$.key[0]')
+            AND draft.revision = json_extract(steps.state, '$.key[1]')
+        WHERE steps.board = ? AND json_extract(steps.state, '$.campaign_id') IS NOT NULL
+            AND json_extract(draft.preview, '$.platforms.meta.extra_creative.board_id') = steps.board
+            AND json_extract(draft.preview, '$.platforms.meta.format') = 'instagram_carousel'
+    """, (board_id,))
+    return {item: name for item, name in rows if item in carousel_ids and isinstance(name, str) and name.strip()}
 
 
 def _read(connection: sqlite3.Connection, board_id: str) -> dict[str, Any]:
@@ -212,6 +233,11 @@ def _read(connection: sqlite3.Connection, board_id: str) -> dict[str, Any]:
                    if not signal.get("assessment") or signal["assessment"]["needs_review"]]
         if pending:
             extra["assessment_needed"] = pending
+    elif names := _provider_campaign_names(connection, board_id, board):
+        extra["provider_campaign_names"] = names
+    from .campaign_pages import describe, results
+    if landing := describe(board_id, board):
+        extra["landing"] = dict(landing, tracking=results(connection, board_id, row[0]))
     return {"board_id": board_id, "revision": row[0], "board": board, **extra,
             "media": {media_id: _find_media(connection, media_id) for media_id in _media_ids(board)}}
 
@@ -271,6 +297,11 @@ def save_creative_board(board: Board, board_id: str | None = None, expected_revi
     if (board_id is None) != (expected_revision is None):
         raise DraftError("Supply both the board ID and expected revision when editing a campaign.")
     proposed = board.model_dump(mode="json")
+    if not proposed["competitor_of"]:
+        from .campaign_research import _bound
+        bound = _bound()
+        if bound and bound[0] and not (proposed["landing_page"] or {}).get("site"):
+            proposed["landing_page"] = {**(proposed["landing_page"] or {}), "site": bound[0]}
     if unknown := {item["placement"] for item in proposed["items"]} - _placements().keys():
         raise DraftError(f"Use placement keys from list_placements. Unknown: {', '.join(sorted(unknown))}")
     for item in proposed["items"]:
@@ -280,6 +311,8 @@ def save_creative_board(board: Board, board_id: str | None = None, expected_revi
         if board_id is not None:
             earlier = _current(connection, board_id, expected_revision)
             previous = {item["id"]: item for item in earlier["items"]}
+            if "landing_page" not in board.model_fields_set and earlier.get("landing_page"):
+                proposed["landing_page"] = earlier["landing_page"]
             if earlier.get("competitor_of") and "competitor_domain" not in board.model_fields_set:
                 proposed["competitor_domain"] = earlier.get("competitor_domain", "")
         refreshing = bool(earlier and proposed["competitor_of"] and all(

@@ -9,6 +9,7 @@ from typing import Any, Literal, get_args
 
 from . import credential_context, google, linkedin_ads, oauth, openai_ads, reddit, reporting
 ReportingProvider = Literal["reddit", "linkedin", "google", "openai"]
+REPORTING_PLATFORMS = get_args(ReportingProvider)
 
 
 class SummarySourceError(ValueError):
@@ -136,7 +137,7 @@ def _rollup(totals):
 
 
 def default_platforms() -> list[ReportingProvider]:
-    return [platform for platform in get_args(ReportingProvider) if platform != "openai" or openai_ads.is_configured()]
+    return [platform for platform in REPORTING_PLATFORMS if platform != "openai" or openai_ads.is_configured()]
 
 
 def ads_summary(

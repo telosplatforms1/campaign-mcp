@@ -1,4 +1,5 @@
 import { automation, reviewStatus, statusLabel, trackingLabel } from './autopilot.js';
+import { button, dialogForm, field, note } from './workspace.js';
 import { h, icon, progress } from './dom.js';
 
 const day = (value) => value && new Date(value).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
@@ -17,6 +18,7 @@ function standing({ kind, status, page_status, items, ran, proposed, changes_req
     const state = reviewStatus(status, page_status);
     return [state === 'approved' ? 'copy-approved' : state, statusLabel(state)];
   }
+  if (with_signals !== undefined && !items) return ['draft', 'No ads saved yet'];
   if (with_signals !== undefined) return ['past', with_signals + ' of ' + items + ' with signals'];
   if (!items) return ['draft', 'Draft'];
   if (ran === items) return ['past', `${ran} ${ran === 1 ? 'ad' : 'ads'}`];
@@ -59,9 +61,16 @@ export class CampaignList {
     const settings = automation(request, async message => { await this.load(); this.notice.textContent = message; }, site);
     this.filter = h('select', { 'aria-label': 'Filter by status', onchange: () => this.render() });
     this.tools = h('div', { class: 'workspace campaign-tools' }, this.filter, settings.trigger, settings.dialog);
+    this.refreshGeneration = 0;
     page.replaceChildren(
       h('main', { class: 'campaigns' }, h('div', { class: 'title' }, this.heading = h('h1'), this.notice = h('span', { class: 'notice', role: 'status' }), this.tools,
-        this.view === '#competitors' && h('a', { class: 'strong-link', href: '/campaigns/likely-strong' }, 'All likely strong ads', icon('next'))),
+        this.view === '#competitors' && h('div', { class: 'campaign-tools' },
+          this.refreshNotice = h('span', { class: 'notice', role: 'status' }),
+          this.addButton = h('button', { type: 'button', class: 'plain', 'aria-haspopup': 'dialog', onclick: () => this.addCompetitor() }, 'Add competitor'),
+          this.refreshButton = h('button', { type: 'button', class: 'plain', disabled: true, onclick: () => this.refreshCompetitors() }, 'Refresh'),
+          h('a', { class: 'strong-link', href: '/campaigns/likely-strong' }, 'All strong ads', icon('next')))),
+        this.view === '#competitors' && h('div', { class: 'workspace' }, this.addDialog = h('dialog', { 'aria-labelledby': 'ws-action' })),
+        this.view === '#competitors' && (this.addNotice = h('div', { class: 'notice', role: 'status' })),
         this.list = h('div', { onkeydown: (event) => this.move(event) })),
     );
     if (site) {
@@ -70,12 +79,125 @@ export class CampaignList {
     }
   }
 
+  async addCompetitor() {
+    this.addButton.disabled = true;
+    this.addNotice.replaceChildren();
+    try {
+      const { sites } = await this.request('/workspace/websites');
+      const options = sites.filter(s => s.brand).map(s => [s.site, s.site]);
+      if (!options.length) {
+        this.addNotice.replaceChildren('First, add your website in ', h('a', { href: '/websites' }, 'Website setup'), '.');
+        return;
+      }
+      let site;
+      try { site = sessionStorage.getItem('distribution-factory.site'); } catch { /* Private tab. */ }
+      if (!options.some(([key]) => key === site)) site = options[0][0];
+      const post = (action, data) => this.request('/workspace/' + action, {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ site, ...data }),
+      });
+      const dialog = this.addDialog;
+      const confirm = dialogForm(dialog, async message => {
+        this.addNotice.textContent = message;
+        await this.load().catch(error => { this.notice.textContent = error.message; });
+      });
+      const check = dialogForm(dialog, ({ name, domain, description, logo, mismatch, token, x_handle, x_configured }) => {
+        const status = h('p', { class: 'ws-note', role: 'status' },
+          'Confirm to add this competitor and search public ad libraries once.');
+        const back = button('Change URL', () => enter(domain));
+        confirm('Confirm competitor', [
+          h('div', { class: 'ws-row' }, logo && h('img', { src: logo, alt: '', style: { maxWidth: '110px', maxHeight: '48px' } }),
+            h('div', {}, h('strong', {}, name), note(domain)), back),
+          description && note(description),
+          !x_configured ? note('To include X, set up X Ads Repository in ',
+            h('a', { href: '/connectors#open_source' }, 'Connectors'), ' before adding this competitor.')
+            : x_handle ? note('X @' + x_handle + ' · Germany, France and Ireland · Last 7 complete days. X API credits may apply.')
+            : note('X will be skipped because the website does not identify a unique account.'),
+          mismatch && h('p', { role: 'alert' }, 'The company name differs from the domain. Check that this is the right company.'),
+          status,
+        ], async () => {
+          back.disabled = true;
+          status.textContent = 'Adding ' + name + ' and searching public ad libraries…';
+          try {
+            const result = await post('add-competitor', { token });
+            const saved = name + ' added. ';
+            const detail = result.x_status ? ' ' + result.x_status : '';
+            if (result.failed) return saved + 'Some public ad searches could not finish.' + detail;
+            return saved + (result.found ? result.found + (result.found === 1 ? ' ad saved.' : ' ads saved.') : 'No matching ads were saved.') + detail;
+          } catch (error) {
+            status.textContent = '';
+            back.disabled = false;
+            throw error;
+          }
+        }, 'Confirm and search');
+        dialog.querySelector('h2').tabIndex = -1;
+        dialog.querySelector('h2').focus();
+      });
+      function enter(domain = '') {
+        const status = h('p', { class: 'ws-note', role: 'status' }, 'Review the company before adding it.');
+        const input = field('Competitor website', 'domain', domain, { max: 2048 });
+        const url = input.querySelector('input');
+        url.placeholder = 'example.com';
+        url.inputMode = 'url';
+        const owner = options.length > 1 && field('Your website', 'site', site, { options });
+        check('Add competitor', [
+          owner, input, status,
+        ], async data => {
+          site = data.site || site;
+          status.textContent = 'Checking the company website…';
+          if (owner) owner.querySelector('select').disabled = true;
+          url.readOnly = true;
+          try { return await post('preview-competitor', { domain: data.domain }); }
+          finally {
+            status.textContent = '';
+            url.readOnly = false;
+            if (owner) owner.querySelector('select').disabled = false;
+          }
+        }, 'Check website');
+        url.focus();
+      }
+      enter();
+    } catch (error) { this.addNotice.textContent = error.message; }
+    finally { this.addButton.disabled = false; }
+  }
+
   async load() {
-    const { campaigns } = await this.request('/campaigns');
+    const generation = this.refreshGeneration;
+    const [{ campaigns }, refresh] = await Promise.all([
+      this.request('/campaigns'),
+      this.refreshButton && this.request('/competitor-refresh').catch(() => null),
+    ]);
     this.notice.textContent = '';
-    if (this.renaming || JSON.stringify(campaigns) === JSON.stringify(this.campaigns) && this.list.hasChildNodes()) return;
-    this.campaigns = campaigns;
-    this.render();
+    if (!this.renaming && (JSON.stringify(campaigns) !== JSON.stringify(this.campaigns) || !this.list.hasChildNodes())) {
+      this.campaigns = campaigns;
+      this.render();
+    }
+    if (refresh && !this.refreshPending && generation === this.refreshGeneration) this.showRefresh(refresh);
+  }
+
+  showRefresh({ status, checked, observations, failed_boards }) {
+    this.refreshButton.disabled = status === 'running' || !this.campaigns.some(campaign => campaign.competitor_of && campaign.items);
+    let message = '';
+    if (status === 'running') message = 'Refreshing saved competitor ads…';
+    if (status === 'failed') message = 'Could not complete the refresh. Try again.';
+    if (status === 'complete') {
+      message = `Checked ${checked} ${checked === 1 ? 'ad' : 'ads'} · ${observations} ${observations === 1 ? 'observation' : 'observations'}`;
+      if (failed_boards) message += ` · ${failed_boards} ${failed_boards === 1 ? 'board' : 'boards'} could not be refreshed`;
+    }
+    if (this.refreshNotice.textContent !== message) this.refreshNotice.textContent = message;
+  }
+
+  async refreshCompetitors() {
+    this.refreshGeneration++;
+    this.refreshPending = true;
+    this.showRefresh({ status: 'running' });
+    try {
+      this.showRefresh(await this.request('/competitor-refresh', { method: 'POST' }));
+    } catch (error) {
+      this.showRefresh({ status: 'failed' });
+      this.refreshNotice.textContent = error.message;
+    } finally {
+      this.refreshPending = false;
+    }
   }
 
   render() {

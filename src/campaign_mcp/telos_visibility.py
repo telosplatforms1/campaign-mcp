@@ -10,7 +10,7 @@ from uuid import UUID, uuid4, uuid5, NAMESPACE_URL
 
 import httpx
 
-from . import visibility, telos_sign_in, history_sources
+from . import buyer_queries, visibility, telos_sign_in, history_sources
 from .local_research import _path
 from . import local_research as jobs
 from .storage import managed_file, database
@@ -97,8 +97,12 @@ def plan(site, limit, days, engine=ENGINE):
     today = jobs._now().astimezone(zone).date()
     pending = [q for q in questions if q["question"] not in seen or
                (today - datetime.fromisoformat(seen[q["question"]]).astimezone(zone).date()).days >= days]
-    pending.sort(key=lambda q: (seen.get(q["question"], ""), q["prompted"],
-                                q["buyer_intent"]["score"] is None, q["intent"] == "explanation"))
+    # Preserve due dates. Diversify the highest scored untested questions first.
+    pending.sort(key=lambda q: seen.get(q["question"], ""))
+    fresh = [q for q in pending if q["question"] not in seen]
+    if fresh:
+        pending[:len(fresh)] = buyer_queries.shortlist(
+            fresh, topic=lambda q: q["topic"], limit=len(fresh))
     return dict(engine=engine, origin="observed", days=days, total=len(questions), due=len(pending),
                 questions=[{k: q[k] for k in ("question", "intent", "buyer_intent")} for q in pending[:limit]])
 
@@ -243,7 +247,7 @@ def purchase_once(site, question, engines, request_id, maximum):
     with database(_path()) as db:
         db.execute("BEGIN IMMEDIATE")
         profile, version = visibility._profile(db, site)
-        if question not in {item["question"] for item in visibility.prompts(profile)}:
+        if question not in {item["question"] for item in visibility.prompts(profile, visibility._signals(db, site, version))}:
             raise ValueError("Choose a public question from the current website profile.")
         db.execute("""CREATE TABLE IF NOT EXISTS aeo_one_time (
             ticket TEXT PRIMARY KEY, selection TEXT NOT NULL, result TEXT)""")

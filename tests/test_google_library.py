@@ -93,3 +93,13 @@ class GoogleLibraryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(result["google_ads"]), 1)
         self.assertIn("google_error", result)
         self.assertEqual(images, [b"ok"])
+
+    async def test_history_needs_same_creative_and_confirmed_window(self):
+        from urllib.parse import urlsplit
+        async def links(script):
+            return [AD.split("?")[0] + "?" + urlsplit(self.page.url).query, AD.replace("456", "789")]
+        self.page.locator.return_value.evaluate_all = links
+        rows = [{"source_url": AD}, {"source_url": AD.replace("456", "789")}]
+        await library._history(self.page, "rival.com", rows)
+        self.assertIn("prior_window", rows[0])
+        self.assertNotIn("prior_window", rows[1])

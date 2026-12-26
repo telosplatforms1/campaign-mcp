@@ -19,6 +19,7 @@ dependencies = [
     "playwright>=1.51,<2",
     "pyobjc-framework-vision>=10 ; sys_platform == 'darwin'",
     "resvg-py>=0.2,<1",
+    "stripe>=17,<18",
 ]
 
 [project.optional-dependencies]

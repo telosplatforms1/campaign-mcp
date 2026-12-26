@@ -5,10 +5,11 @@ from datetime import datetime
 from importlib.metadata import entry_points
 from threading import Lock
 from typing import Literal
+from uuid import UUID
 from urllib.parse import parse_qs, urlsplit
 
 import anyio
-from pydantic import BaseModel, ConfigDict, SecretStr, StrictBool, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, StrictBool, ValidationError
 from starlette.concurrency import run_in_threadpool
 from starlette.responses import JSONResponse
 from starlette.routing import Route
@@ -26,13 +27,15 @@ class Action(BaseModel):
     action: Literal["telos_login", "telos_status", "telos_logout", "telos_connect", "connect", "verify", "disconnect"]
     platform: shared_auth.Provider | Literal["microsoft"] | None = None
     read_only: StrictBool = True
+    add_label: str | None = Field(None, min_length=1, max_length=80)
+    connection_id: UUID | None = None
     confirm: StrictBool = False
 
 
 class Credentials(BaseModel):
     model_config = ConfigDict(extra="forbid")
     action: Literal["save", "remove"]
-    platform: shared_auth.Provider | Literal["xai", "perplexity", "wordpress", "ad_export"]
+    platform: shared_auth.Provider | Literal["xai", "perplexity", "dataforseo", "x_library", "wordpress", "ad_export"]
     values: dict[str, SecretStr] | None = None
     confirm: StrictBool = False
 
@@ -96,6 +99,8 @@ def _row(row):
         date = None
     return {
         "platform": row["platform"],
+        **({"connection_id": row["connection_id"], "label": row["label"][:80]}
+           if isinstance(row.get("connection_id"), str) and isinstance(row.get("label"), str) else {}),
         "status": status if status in _STATES else "unknown",
         "access": access if access in ("read", "read_and_write", "api_key") else None,
         "automatic": row.get("renews_automatically") is True,
@@ -117,7 +122,7 @@ def _origin(address):
 
 
 def _snapshot():
-    grant = telos_sign_in.grant()
+    grant = telos_sign_in.connector_grant()
     manage_url = telos_sign_in.connections_page()
     origin = _origin(manage_url)
     rows = []
@@ -132,12 +137,12 @@ def _snapshot():
         "preferences": {s["site"]: s["approach"] for s in board_inbox.site_profiles()},
         "guides": {mode: connector_guides.catalog(mode) for mode in ("open_source", "telos")},
         "store": connector_store.STORE_NAME, "local": rows, "reporting_only": _reporting_only(),
-        "telos": {"signed_in": bool(grant), "manage_url": manage_url if origin else None, "origin": origin,
+        "telos": {"signed_in": telos_sign_in.signed_in(), "isolated": telos_sign_in.isolated(), "manage_url": manage_url if origin else None, "origin": origin,
                   "can_write": bool(grant and telos_sign_in.WRITE_SCOPE in grant.scopes)},
         "connectively": any(entry.name == "connectively" for entry in entry_points(group="campaign_mcp.request_sources")),
         "research": {
             "hosted": os.getenv("CAMPAIGN_MCP_RESEARCH_BACKEND", "").strip().lower() == "telos",
-            "keys": {name: connector_store.describe(name) for name in ("xai", "perplexity", "wordpress", "ad_export")},
+            "keys": {name: connector_store.describe(name) for name in ("xai", "perplexity", "dataforseo", "x_library", "wordpress", "ad_export")},
         },
     }
 
@@ -171,14 +176,15 @@ def _local(command):
         _local_action.release()
 
 
-def _consent_link(link, platform):
+def _consent_link(link, platform, target):
     # The hosted connector can link to its own consent route only.
     if not isinstance(link, str) or not (origin := _origin(link)):
         return False
     url = urlsplit(link)
     if platform == "openai":
         return (origin == _origin(telos_sign_in.connections_page())
-                and url.path == "/distribution-factory/connect" and url.query == "connect_key=openai")
+                and url.path == "/distribution-factory/connect" and parse_qs(url.query, keep_blank_values=True) ==
+                {"connect_key": ["openai"], **{key: [value] for key, value in target.items()}})
     query = parse_qs(url.query)
     return (origin == _origin(telos_sign_in.mcp_url()) and url.path == f"/api/campaign-mcp/browser/{platform}"
             and set(query) == {"state"} and len(query["state"]) == 1)
@@ -188,13 +194,16 @@ async def _telos(command):
     platform = command.platform
     if command.action == "telos_connect" and not platform:
         return JSONResponse({"error": "Choose a platform."}, 400)
-    saved = telos_sign_in.grant()
+    saved = telos_sign_in.connector_grant()
     if not saved:
         return JSONResponse({"error": "Sign in to Telos first."}, 409)
     if command.action == "telos_connect":
         if not command.read_only and telos_sign_in.WRITE_SCOPE not in saved.scopes:
             return JSONResponse({"error": "Change your Telos access first."}, 403)
-        args = {"platforms": [platform], "read_only": command.read_only}
+        if command.add_label and command.connection_id:
+            return JSONResponse({"error": "Choose one sign-in."}, 400)
+        target = command.model_dump(mode="json", include={"connection_id", "add_label"}, exclude_none=True)
+        args = {"platforms": [platform], "read_only": command.read_only, **target}
         with anyio.fail_after(20):
             result = await telos_sign_in.call_tool(saved, "connect_ad_accounts", args)
         rows = history_sources.payload(result).get("connections")
@@ -202,7 +211,7 @@ async def _telos(command):
         if not result.isError and entry.get("status") == "connected":
             return JSONResponse({"status": "connected"})
         link = entry.get("sign_in_url")
-        if not result.isError and _consent_link(link, platform):
+        if not result.isError and _consent_link(link, platform, target):
             return JSONResponse({"url": link})
         return JSONResponse({"error": "Could not start sign-in. Manage this platform in Telos."}, 502)
     with anyio.fail_after(20):

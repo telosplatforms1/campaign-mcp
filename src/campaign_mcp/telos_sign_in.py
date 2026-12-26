@@ -59,6 +59,27 @@ def connections_page() -> str:
     return platform_page("ad-connections")
 
 
+def isolated():
+    return bool(os.getenv("CAMPAIGN_MCP_TEST_PROFILE"))
+
+
+CONNECTOR_TOOLS = frozenset({"ad_connections", "connect_ad_accounts", "complete_ad_sign_in"})
+
+
+def connector_grant() -> oauth.Grant | None:
+    """Never expose a reset profile's Telos token to general account or campaign tools."""
+    if not isolated():
+        return grant()
+    try:
+        return oauth.load_grant("telos-connectors", "Sign in to Telos")
+    except oauth.GrantUnavailable:
+        return None
+
+
+def signed_in():
+    return bool(connector_grant())
+
+
 _grant_lock = threading.Lock()
 
 
@@ -73,6 +94,8 @@ def _save_session(candidate):
 
 
 def grant() -> oauth.Grant | None:
+    if isolated():
+        return None
     try:
         return oauth.load_grant("telos", "connect_ad_accounts")
     except oauth.GrantUnavailable:
@@ -80,6 +103,8 @@ def grant() -> oauth.Grant | None:
 
 
 def wallet_grant() -> oauth.Grant | None:
+    if isolated():
+        return None
     # Connecting a wallet must never change where local ad operations are sent.
     try:
         saved = oauth.load_grant("telos-wallet", "Wallet")
@@ -93,6 +118,11 @@ def disconnect_wallet():
 
 
 def sign_out() -> bool:
+    if isolated():
+        saved = signed_in()
+        oauth.credential_path("telos-connectors").unlink(missing_ok=True)
+        oauth.credential_path("test-login").unlink(missing_ok=True)
+        return saved
     wallet_saved = oauth.credential_path("telos-wallet").exists()
     disconnect_wallet()
     path = oauth.credential_path("telos")
@@ -142,6 +172,10 @@ class _Flow:
                 raise TelosError("Update the Telos server before connecting Wallet.")
         else:
             requested = [scope for scope in requested if scope not in (WALLET_SCOPE, VISIBILITY_SCOPE, SEARCH_SCOPE)]
+        if isolated():
+            requested = [scope for scope in requested if scope == "campaign:read"]
+            if not requested:
+                raise TelosError("Telos connector access is unavailable.")
         query["scope"] = " ".join(scope for scope in requested if not self.read_only or scope != WRITE_SCOPE)
         self.requested_scopes = set(query["scope"].split())
         self.page.flows[query["state"]] = self
@@ -205,6 +239,9 @@ class _SignInPage:
                 request = urlsplit(self.path)
                 try:
                     if request.path in {"/sign-in", "/read-only", "/wallet", "/wallet-aeo", "/wallet-add"}:
+                        if isolated() and request.path != "/read-only":
+                            self._say(403, "Only test sign-in is available in this profile.")
+                            return
                         if request.path in {"/sign-in", "/wallet-aeo"} and os.getenv("CAMPAIGN_MCP_REPORTING_ONLY") == "1":
                             self._say(403, "Only reporting access is available. Use the read-only link.")
                             return
@@ -233,10 +270,17 @@ class _SignInPage:
                 if flow.wallet and set(scopes) != flow.wallet_scopes:
                     self._say(403, "Wallet permissions were not granted. Return to Distribution Factory.")
                     return
+                if isolated() and set(scopes) != {"campaign:read"}:
+                    self._say(403, "Unexpected Telos permissions. The test sign-in was not saved.")
+                    return
                 if flow.read_only and (WRITE_SCOPE in scopes or VISIBILITY_SCOPE in scopes or SEARCH_SCOPE in scopes):
                     self._say(403, "Unexpected ad write permission. The sign-in was not saved.")
                     return
                 grant = oauth.Grant(tokens.access_token, time.time() + (tokens.expires_in or 3600), scopes)
+                if isolated():
+                    oauth.save_grant("telos-connectors", grant)
+                    self._say(200, "Test sign-in complete. Return to Distribution Factory. Account history stays private.")
+                    return
                 if flow.wallet and SEARCH_SCOPE in scopes:
                     from .history_sources import payload
                     from dataclasses import replace
@@ -324,9 +368,24 @@ async def _send_images(session: ClientSession, arguments: dict) -> None:
 
 async def call_tool(saved: oauth.Grant, name: str, arguments: dict):
     """Run one ad account tool with the platform sign-ins Telos keeps."""
+    if isolated():
+        if name not in CONNECTOR_TOOLS or saved != connector_grant():
+            raise TelosError("Only connector setup is available in this test profile.")
+        allowed = {"platforms", "read_only"}
+        if name == "connect_ad_accounts":
+            allowed.update(("add_label", "connection_id"))
+        elif name == "complete_ad_sign_in":
+            allowed.add("connection_id")
+        if set(arguments) - allowed:
+            raise TelosError("Choose only the platforms and sign-ins to connect.")
+        if name == "connect_ad_accounts":
+            if arguments.get("read_only", True) is not True:
+                raise TelosError("Only reporting access is available in this test profile.")
+            arguments = dict(arguments, read_only=True)
     try:
         async with mcp_session(mcp_url(), saved.access_token) as session:
-            await _send_images(session, arguments)
+            if not isolated():
+                await _send_images(session, arguments)
             return await session.call_tool(name, arguments)
     except TelosError:
         raise
@@ -336,7 +395,11 @@ async def call_tool(saved: oauth.Grant, name: str, arguments: dict):
                 if wallet_grant() == saved:
                     disconnect_wallet()
                 raise TelosError("Reconnect Telos in Wallet.") from None
-            oauth.credential_path("telos").unlink(missing_ok=True)
+            if isolated():
+                if connector_grant() == saved:
+                    sign_out()
+            else:
+                oauth.credential_path("telos").unlink(missing_ok=True)
             raise TelosError("The Telos sign-in has ended. Use connect_ad_accounts for a new link.") from None
         raise TelosError("Could not reach Telos. Check the result before repeating a change.") from None
 

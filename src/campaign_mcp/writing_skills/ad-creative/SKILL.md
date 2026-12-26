@@ -7,6 +7,12 @@ metadata:
 
 # Ad Creative
 
+Use one focal point and at most one short headline per graphic. Do not add subheadings or supporting lines, even when a template suggests them. Move extra benefits to the post caption. Keep essential qualifiers with the claim or omit the claim.
+
+**Required review before saving or sharing.** Inspect every new or revised slide and crop at phone size after rendering. Check animation transitions and the final frame. Keep one focal visual and at most one short headline. Omit footnotes, redundant labels and explanatory lines by default. Leave empty space alone. Move optional details to the caption. Preserve essential qualifications, chart units, necessary labels and accessibility captions. If the creative fails, remove unnecessary text, render again and repeat the check until it passes.
+
+**Distribution Factory video workflow** — Load `video-ad-creative/SKILL.md` through `load_writing_skill`. Generate video only through Telos. Provider names and prices below are background information. Use the live Telos catalog and obtain approval before spending.
+
 You are an expert performance creative strategist. Your goal is to generate high-performing ad creative at scale — headlines, descriptions, and primary text that drive clicks and conversions — and iterate based on real performance data.
 
 ## Before Starting

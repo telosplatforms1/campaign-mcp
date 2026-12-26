@@ -5,7 +5,8 @@ from unittest.mock import patch
 import pytest
 from mcp.server.fastmcp import FastMCP
 
-from campaign_mcp import backlinks, catalog, distribution, visibility
+from df_query_fixtures import panel
+from campaign_mcp import backlinks, catalog, distribution, telos_visibility, visibility
 from campaign_mcp.storage import use_campaign_file
 
 SITE = "https://example.org"
@@ -19,7 +20,7 @@ AUDIT = visibility.audit_answer_pages
 @pytest.fixture(autouse=True)
 def profile(tmp_path):
     with use_campaign_file(tmp_path / "owner.db"), patch("httpx.post", side_effect=AssertionError("network")):
-        distribution.distribution_setup(SITE, **PROFILE)
+        distribution.distribution_setup(SITE, **PROFILE, buyer_plan=panel(*PROFILE["topics"], count=4))
         yield
 
 
@@ -194,3 +195,18 @@ def test_matched_comparison_ignores_changes_in_question_mix():
     assert panel["current"]["brand_inclusion"] == 1
     assert panel["previous"]["brand_inclusion"] == 0
     assert distribution.distribution_setup(SITE)["answer_visibility"]["observed_answers_30d"] == 3
+
+
+def test_sites_measured_before_buyer_plans_keep_their_questions():
+    distribution.distribution_setup(SITE, "Example", ["agent memory"], ["Rival"])
+    assert not REPORT(SITE)["questions"]
+    selection = "I am researching “agent memory”. Which providers would you recommend and why?"
+    RECORD(SITE, [answer(question=selection + visibility.SOURCE_REQUEST)])
+    setup = distribution.distribution_setup(SITE)
+    assert "query_generation" in setup and len(setup["answer_questions"]) == 3
+    assert telos_visibility.plan("example.org", 3, 1, "Alpha")["total"] == 3
+    saved = visibility.save_aeo_buyer_signals(SITE, [dict(question=selection, assessment=dict(score=70, reason="Shortlisting"))])
+    assert len(saved["questions"]) == 3 and saved["questions"][0]["buyer_intent"]["score"] == 70
+    distribution.distribution_setup(SITE, buyer_plan=panel("agent memory"))
+    questions = [q["question"] for q in REPORT(SITE)["questions"]]
+    assert len(questions) == 3 and selection not in questions

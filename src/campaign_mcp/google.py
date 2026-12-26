@@ -27,6 +27,10 @@ class GoogleAdsError(ValueError):
     """A Google Ads API error safe to report in MCP."""
 
 
+class GoogleAccessError(GoogleAdsError):
+    status = "reconnect"
+
+
 _TOKEN_URL = "https://oauth2.googleapis.com/token"
 
 
@@ -61,11 +65,13 @@ def _headers() -> dict[str, str]:
             grant = oauth.exchange_code(_TOKEN_URL, {**_client(values), "grant_type": "refresh_token",
                 "refresh_token": values["refresh_token"]}, platform="Google Ads")
             return {**headers, "Authorization": f"Bearer {grant.access_token}"}
-    except (KeyError, connector_store.Unavailable, oauth.SignInError):
-        raise GoogleAdsError("Check Google Ads access in Connectors.") from None
+    except (oauth.TemporarySignInError, connector_store.Unavailable):
+        raise GoogleAdsError("Google Ads sign-in temporarily unavailable.") from None
+    except (KeyError, oauth.SignInError):
+        raise GoogleAccessError("Check Google Ads access in Connectors.") from None
     try:
         import google.auth
-        from google.auth.exceptions import GoogleAuthError
+        from google.auth.exceptions import GoogleAuthError, TransportError
         from google.auth.transport.requests import Request
     except ImportError:
         raise GoogleAdsError("Install Distribution Factory with the google extra to connect Google Ads.") from None
@@ -73,8 +79,10 @@ def _headers() -> dict[str, str]:
     try:
         credentials, _ = google.auth.default(scopes=[SCOPE])
         credentials.refresh(Request())
-    except GoogleAuthError:
-        raise GoogleAdsError("Google Ads credentials are unavailable. Set up Application Default Credentials with the Google Ads scope.") from None
+    except GoogleAuthError as error:
+        if isinstance(error, TransportError) or getattr(error, "retryable", False):
+            raise GoogleAdsError("Google Ads sign-in temporarily unavailable.") from None
+        raise GoogleAccessError("Google Ads credentials are unavailable. Set up Application Default Credentials with the Google Ads scope.") from None
     credentials.apply(headers)
     return headers
 
@@ -86,7 +94,10 @@ def _check_headers(headers: dict[str, str]) -> dict[str, Any]:
         return {"status": "unavailable", "message": "Could not reach Google Ads."}
     credential_context.check_provider_access(response)
     if not response.is_success:
-        return {"status": "access_denied", "message": f"Google Ads returned HTTP {response.status_code}."}
+        status = "signed_out" if response.status_code == 401 else "access_denied"
+        if response.status_code in (408, 429) or response.status_code >= 500:
+            status = "unavailable"
+        return {"status": status, "message": f"Google Ads returned HTTP {response.status_code}."}
     try:
         accounts = response.json().get("resourceNames", [])
         if not isinstance(accounts, list):
@@ -109,8 +120,10 @@ def connection_status() -> dict[str, Any]:
         headers = _headers()
     except oauth.GrantUnavailable as error:
         return {"status": error.status, "message": str(error)}
-    except GoogleAdsError as error:
+    except GoogleAccessError as error:
         return {"status": "signed_out", "message": str(error)}
+    except GoogleAdsError as error:
+        return {"status": "unavailable", "message": str(error)}
     return _check_headers(headers)
 
 
@@ -135,7 +148,8 @@ def _request(client: httpx.Client, path: str, payload: dict) -> dict:
             reason = "; ".join(details) or body.get("message", "")
         except (KeyError, TypeError, ValueError):
             reason = "No structured error returned."
-        raise GoogleAdsError(f"Google Ads HTTP {response.status_code} ({request_id}). {reason}")
+        error_type = GoogleAccessError if response.status_code == 401 else GoogleAdsError
+        raise error_type(f"Google Ads HTTP {response.status_code} ({request_id}). {reason}")
     return response.json()
 
 

@@ -92,19 +92,24 @@
         <div class="sheet">
           <button class="quiet" id="back"><svg aria-hidden="true"><use href="#i-back"/></svg><span id="backLabel">Back to Inbox</span></button>
           <div class="row byline"><strong id="outlet"></strong><button id="done">Mark done</button></div>
-          <div class="details"><span id="deadline"></span><span id="tags"></span></div>
+          <div id="tags"></div>
           <h2 id="title"></h2>
           <p id="body"></p>
           <div id="requirements"><p id="rules"></p></div>
           <div id="assist" hidden>
-            <label for="facts">Your experience or evidence</label>
-            <textarea id="facts" rows="2" maxlength="4000" placeholder="Add a specific example or result you can share."></textarea>
+            <textarea id="facts" rows="2" maxlength="4000" aria-label="Your experience or evidence" placeholder="Add a specific example or result you can share."></textarea>
             <button id="generate">Draft with Humanizer</button>
           </div>
           <p class="fine" id="result" role="status"></p>
           <div class="editor">
-            <textarea id="draft" rows="6" aria-label="Your answer" aria-describedby="draftNote" autocomplete="off" placeholder="Write your answer in your own words…"></textarea>
-            <div class="row"><span id="count"></span><button id="copy" class="primary"><svg aria-hidden="true"><use href="#i-copy"/></svg>Copy answer</button></div>
+            <div id="formatAnswer" class="format-answer" role="group" aria-label="Answer formatting">
+              <button type="button" data-format="bold" aria-label="Bold" title="Bold"><b>B</b></button>
+              <button type="button" data-format="italic" aria-label="Italic" title="Italic"><i>I</i></button>
+              <button type="button" data-format="insertUnorderedList">Bulleted list</button>
+              <button type="button" data-format="insertOrderedList">Numbered list</button>
+            </div>
+            <div id="draft" role="textbox" aria-label="Your answer" aria-multiline="true" aria-placeholder="Write your answer in your own words…" contenteditable="true"></div>
+            <div class="row"><span id="count"></span><button id="copy" class="primary"><svg aria-hidden="true"><use href="#i-copy"/></svg><span id="copyLabel">Copy answer</span></button></div>
           </div>
           <div id="delivery" hidden>
             <div class="actions">
@@ -112,9 +117,8 @@
               <select id="expert" aria-label="Expert profile" hidden></select>
               <button id="send" class="primary">Review &amp; submit</button>
             </div>
-            <p class="fine">Connectively Business · 100–2,500 characters · Check the facts and source requirements before sending.</p>
+            <p id="humanDelivery" class="fine" hidden>For this request, submit an answer you wrote without AI assistance.</p>
           </div>
-          <p class="fine" id="draftNote">Reloading or closing this tab clears your drafts.</p>
           <div class="contact"><a id="original" rel="noopener noreferrer" target="_blank" hidden></a>
             <span id="address"></span><button id="copyAddress" class="quiet">Copy address</button>
           </div>

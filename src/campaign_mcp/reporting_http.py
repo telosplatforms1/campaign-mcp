@@ -19,10 +19,10 @@ from mcp.server.transport_security import TransportSecuritySettings
 from starlette.datastructures import Headers
 from starlette.responses import Response
 
-from . import managed, shared_auth
+from . import campaign_research, managed, shared_auth
 from .ads_mcp import AdsMCPError
 from . import connector_guides
-from .catalog import APPROVE_TOOL, ONBOARDING, ROAS_POLICY, CONNECTION_META, DRAFT_META, WRITE_META, register_tools
+from .catalog import APPROVE_TOOL, ONBOARDING, ROAS_POLICY, VIDEO_DIRECTION, CONNECTION_META, DRAFT_META, WRITE_META, register_tools
 from .credential_context import ReportingAccessDenied, use_grants
 from .designs import BUILD_DESIGN_TOOL, BuildDesign, DesignSkillError, get_campaign_build_design
 from .drafts import DraftError, Platform, approve_ad, change_hosted_draft
@@ -51,10 +51,20 @@ class ReportingServer(FastMCP):
                 )
             break
         try:
-            return await super().call_tool(name, arguments)
+            if managed_file():
+                campaign_research.before_tool(name, arguments or {})
+            started = campaign_research.check_start(name, arguments or {}) if managed_file() else None
+            result = await super().call_tool(name, arguments)
+            if started:
+                campaign_research.checked(name, arguments, result, started)
+            return result
+        except campaign_research.ResearchRequired as error:
+            return types.CallToolResult(content=[types.TextContent(type="text", text=str(error))], isError=True)
         except ToolError as error:
             cause = error.__cause__
-            if isinstance(cause, GrantUnavailable):
+            if name in campaign_research.REVIEW_TOOLS and isinstance(cause, ValueError):
+                payload = {"error_code": "research_incomplete", "error": str(cause)}
+            elif isinstance(cause, GrantUnavailable):
                 payload = {"error_code": cause.status, "error": "Reconnect this ad platform to continue."}
             elif isinstance(cause, ReportingAccessDenied):
                 payload = {"error_code": cause.status, "error": str(cause)}
@@ -113,7 +123,8 @@ def create_app(key: str, *, enable_research: bool = False, enable_demo: bool = F
         raise ValueError("CAMPAIGN_REPORTING_SERVICE_KEY must contain at least 32 characters.")
     server = ReportingServer(
         "Campaign Reporting",
-        instructions=ONBOARDING + ROAS_POLICY + " " + connector_guides.INSTRUCTIONS,
+        instructions=campaign_research.ROUTING + ONBOARDING + ROAS_POLICY + " " + connector_guides.INSTRUCTIONS
+        + (" " + VIDEO_DIRECTION if state_root is not None else ""),
         stateless_http=True,
         json_response=True,
         # The HTTP interface is server-to-server and requires a service credential.

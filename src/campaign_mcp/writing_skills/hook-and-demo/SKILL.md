@@ -24,6 +24,8 @@ Show a timed shot list with exact copy, source assets, product action, result an
 
 Adapt the timing to the task. For a shorter version cut setup before cutting the result. Keep the hook, demo and end card as separate sources so a hook test can reuse an identical demo.
 
+Use `load_writing_skill` for `motion-design/SKILL.md` when adding graphics and `video-editing/SKILL.md` for assembly. Run `video-qa/SKILL.md` on the export. For generated inserts use `video-prompt-engineering/SKILL.md` and Telos only. Keep every demonstrated product interaction real.
+
 ## Capture and assemble
 
 Prefer a public page in a fresh browser context or an authorized demo workspace. Use the real product with safe example data. Keep credentials, notifications, account details and customer records out of the capture. Stop before payment, publishing, sending, or changing live data. Never fabricate UI, interactions, or a successful result.

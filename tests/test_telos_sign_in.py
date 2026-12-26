@@ -14,6 +14,7 @@ from starlette.applications import Starlette
 from starlette.responses import JSONResponse, RedirectResponse
 from starlette.routing import Mount, Route
 
+from df_query_fixtures import panel
 from campaign_mcp import cli, connections, drafts, oauth, telos_sign_in
 
 SCOPES = "campaign:preview campaign:read campaign:research campaign:ads"
@@ -41,7 +42,10 @@ def hosted(tmp_path, monkeypatch):
 
     @tools.tool()
     def ad_connections() -> dict:
-        return {"connections": [{"platform": "reddit", "status": "connected", "access": "read"}]}
+        if "providers" in state:
+            return {"connections": [{"platform": p, "status": "not_connected"} for p in state["providers"]]}
+        return {"connections": [{"platform": "reddit", "status": "connected", "access": "read",
+                                  "connection_id": "00000000-0000-0000-0000-000000000000", "label": "Default"}]}
 
     @tools.tool()
     def complete_ad_sign_in() -> dict:
@@ -51,6 +55,12 @@ def hosted(tmp_path, monkeypatch):
     @tools.tool(meta={"campaignConnection": "begin"})
     def connect_ad_accounts(read_only: bool = False, platforms: list[str] | None = None) -> dict:
         """Hosted sign-in includes TikTok Ads."""
+        if "providers" in state:
+            state["calls"].append((platforms, read_only))
+            provider, = platforms
+            url = (f"{base}/distribution-factory/connect?connect_key=openai" if provider == "openai"
+                   else f"{base}/api/campaign-mcp/browser/{provider}?state=fixture")
+            return {"connections": {provider: {"status": "awaiting_consent", "sign_in_url": url}}}
         return {"through": "telos"}
 
     @tools.tool()
@@ -126,6 +136,8 @@ def hosted(tmp_path, monkeypatch):
         await inner(scope, receive, send)
 
     app = Starlette(routes=[
+        Route("/api/campaign-mcp/browser/{provider}", checkout),
+        Route("/distribution-factory/connect", checkout),
         Route("/distribution-factory/credits", checkout),
         Route("/resource", resource), Route("/.well-known/oauth-authorization-server/mcp", server),
         Route("/register", register, methods=["POST"]), Route("/authorize", authorize),
@@ -216,6 +228,16 @@ async def test_read_only_sign_in_leaves_out_ad_changes_until_asked(hosted):
     assert payload(await cli.server.call_tool("connect_ad_accounts", {"read_only": True})) == {"through": "telos"}
     assert payload(await cli.server.call_tool("connect_ad_accounts", {})) == {"through": "telos"}
     assert "telos_option" in payload(await cli.server.call_tool("connect_ad_accounts", {"read_only": False}))
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("tool", ["prepare_meta_ads_action", "prepare_ad", "list_ad_drafts", "create_approved_ad"])
+async def test_reporting_grant_explains_missing_ads_access_before_upload(tool, monkeypatch):
+    grant = oauth.Grant("reporting", time.time() + 900, ("campaign:preview", "campaign:read"))
+    monkeypatch.setattr(telos_sign_in, "grant", lambda: grant)
+    monkeypatch.setattr(telos_sign_in, "call_tool", lambda *args: pytest.fail("Must not forward a restricted request"))
+    with pytest.raises(telos_sign_in.TelosError, match="campaign:ads.*read_only=false"):
+        await cli.server._dispatch(tool, {})
 
 
 def test_declined_or_unknown_approvals_save_nothing(hosted):
@@ -373,6 +395,10 @@ def test_connectors_in_chrome(hosted, monkeypatch):
             popup.value.close()
             assert not page.get_by_text("Refresh", exact=True).count()
             browser_api.expect(row).to_contain_text("Connected")
+            row.get_by_role("button", name="Add account").click()
+            page.get_by_label("Account label").fill("Personal")
+            browser_api.expect(page.get_by_label("Access", exact=True)).to_have_value("read")
+            page.get_by_role("button", name="Cancel", exact=True).click()
             browser_api.expect(page.get_by_text("Manage in Telos", exact=True)).to_have_count(0)
             assert hosted["registered"] == 1 and "campaign:ads" not in hosted["scope"]
             browser.close()
@@ -393,7 +419,7 @@ def test_signup_to_deposit(hosted):
 def test_wallet_and_local_schedule(hosted):
     from campaign_mcp import distribution, monitoring, telos_visibility as tv, collectors
     site = "telosplatforms.com"
-    distribution.distribution_setup(site, "Telos", ["AI agent memory", "sandbox", "MCP", "AI gateway"], ["Mem0"])
+    distribution.distribution_setup(site, "Telos", ["AI agent memory", "sandbox", "MCP", "AI gateway"], ["Mem0"], buyer_plan=panel("AI agent memory", "sandbox", "MCP", "AI gateway", count=6))
     assert approve(telos_sign_in.link(wallet=True, read_only=True)).status_code == 200
     assert hosted["scope"] == "campaign:wallet"
     assert not tv.available()
@@ -467,7 +493,7 @@ def test_wallet_browser(hosted, monkeypatch):
                     page.screenshot(path=f"{out}/wallet-{width}.png", full_page=True)
             from campaign_mcp import distribution, monitoring, telos_visibility as tv
             site = "telosplatforms.com"
-            distribution.distribution_setup(site, "Telos", ["AI agent memory"], ["Mem0"])
+            distribution.distribution_setup(site, "Telos", ["AI agent memory"], ["Mem0"], buyer_plan=panel("AI agent memory"))
             page.set_viewport_size({"width": 1280, "height": 820})
             page.get_by_role("link", name="Monitoring", exact=True).last.click()
             page.get_by_role("button", name="Set up monitoring").click()
@@ -523,7 +549,12 @@ def test_wallet_browser(hosted, monkeypatch):
 
 
 @pytest.mark.skipif(not os.getenv("DF_TEST_CHROMIUM"), reason="Set DF_TEST_CHROMIUM for welcome tests")
-def test_web_onboarding(hosted, monkeypatch):
+@pytest.mark.parametrize("isolated", [False, True])
+def test_web_onboarding(hosted, monkeypatch, isolated, tmp_path):
+    if isolated:
+        hosted["providers"] = ["google", "reddit", "linkedin", "x", "meta", "tiktok", "microsoft", "openai"]
+        monkeypatch.setenv("CAMPAIGN_MCP_TELOS_URL", hosted["base"])
+        monkeypatch.setenv("CAMPAIGN_MCP_TEST_PROFILE", str(tmp_path))
     import asyncio
     from campaign_mcp import board_server, welcome
     pw = pytest.importorskip("playwright.sync_api")
@@ -562,13 +593,38 @@ def test_web_onboarding(hosted, monkeypatch):
             page.set_viewport_size({"width": 1280, "height": 800})
             page.goto(remote["url"])
             assert page.evaluate("fetch(location.pathname+'?choice=telos',{method:'POST'}).then(r=>r.status)") == 400
-            pw.expect(page.locator("#access")).to_have_value("ads")
-            page.locator("#access").select_option("read")
+            if not isolated:
+                pw.expect(page.locator("#access")).to_have_value("ads")
+                page.locator("#access").select_option("read")
             with page.expect_popup() as popup:
                 page.get_by_role("button", name="Sign in with Telos").click()
-            pw.expect(popup.value.locator("body")).to_contain_text("You are signed in to Telos")
+            text = "Test sign-in complete" if isolated else "You are signed in to Telos"
+            pw.expect(popup.value.locator("body")).to_contain_text(text)
             page.wait_for_url("**/connectors#telos")
             assert board.welcome.choice(remote["session"]) == "telos"
+            if isolated:
+                pw.expect(page.get_by_text("Test profile.", exact=False)).to_be_visible()
+                table = page.get_by_role("table", name="Signed in to Telos")
+                pw.expect(table.get_by_role("button", name="Connect", exact=True)).to_have_count(8)
+                pw.expect(table.get_by_role("button", name="Setup", exact=True)).to_have_count(0)
+                assert hosted["scope"] == "campaign:read"
+                for index, provider in enumerate(hosted["providers"]):
+                    table.get_by_role("button", name="Connect", exact=True).nth(index).click()
+                    dialog = page.get_by_role("dialog")
+                    pw.expect(dialog).to_contain_text("Telos")
+                    pw.expect(dialog.locator("input")).to_have_count(0)
+                    with page.expect_popup() as consent:
+                        dialog.get_by_role("button", name="Continue").click()
+                    target = ("/distribution-factory/connect?connect_key=openai" if provider == "openai"
+                              else f"/api/campaign-mcp/browser/{provider}?state=fixture")
+                    consent.value.wait_for_url(hosted["base"] + target)
+                    consent.value.close()
+                assert hosted["calls"] == [([p], True) for p in hosted["providers"]]
+                tabs.nth(1).click()
+                pw.expect(page.get_by_text("Telos is active.", exact=False)).to_have_count(0)
+                assert telos_sign_in.grant() is None
+                browser.close()
+                return
             pw.expect(page.get_by_role("table", name="Signed in to Telos")).to_be_visible()
             pw.expect(page.get_by_role("button", name="Enable ad management")).to_be_visible()
             pw.expect(page.get_by_role("button", name="Allow ads")).to_have_count(0)
@@ -595,7 +651,7 @@ def test_multi_wallet_limits_choices_and_records_separate_answers(hosted):
     from campaign_mcp import distribution, monitoring, telos_visibility as tv, visibility
     hosted["multi"] = True
     site = "telosplatforms.com"
-    distribution.distribution_setup(site, "Telos", ["AI agent memory"], ["Mem0"])
+    distribution.distribution_setup(site, "Telos", ["AI agent memory"], ["Mem0"], buyer_plan=panel("AI agent memory"))
     assert approve(telos_sign_in.link(wallet=True)).status_code == 200
     engines = tv.available_engines()
     assert [tv.ENGINES[e] for e in engines] == ["chatgpt", "gemini", "claude"]
@@ -605,6 +661,32 @@ def test_multi_wallet_limits_choices_and_records_separate_answers(hosted):
     report = visibility.answer_visibility_report(site)
     assert set(report["by_engine"]) == {e.casefold() for e in engines[1:]}
     assert len(hosted["queries"]) == 6
+
+
+@pytest.mark.anyio
+async def test_reset_sign_in_is_connector_only(hosted, tmp_path, monkeypatch):
+    from campaign_mcp import board_connectors, catalog
+    monkeypatch.setenv("CAMPAIGN_MCP_TEST_PROFILE", str(tmp_path))
+    assert not telos_sign_in.signed_in()
+    done = approve(telos_sign_in.link(read_only=True))
+    assert done.status_code == 200 and telos_sign_in.signed_in()
+    assert not oauth.credential_path("telos").exists()
+    assert oauth.credential_path("telos-connectors").stat().st_mode & 0o077 == 0
+    saved = telos_sign_in.connector_grant()
+    assert saved and saved.scopes == ("campaign:read",)
+    for name in ("get_campaign_wallet", "discovery_report", "get_creative_board", "disconnect_ad_account"):
+        with pytest.raises(telos_sign_in.TelosError):
+            await telos_sign_in.call_tool(saved, name, {})
+    with pytest.raises(telos_sign_in.TelosError):
+        await telos_sign_in.call_tool(saved, "connect_ad_accounts", {"read_only": False})
+    assert payload(await cli.server.call_tool("connect_ad_accounts", {"platforms": ["reddit"]})) == {"through": "telos"}
+    assert telos_sign_in.wallet_grant() is None
+    assert telos_sign_in.grant() is None
+    assert board_connectors._snapshot()["telos"]["isolated"]
+    assert "Ask only" in catalog.get_started(approach="telos")
+    assert approve(telos_sign_in.link(wallet=True)).status_code == 403
+    assert approve(telos_sign_in.link()).status_code == 403
+    assert telos_sign_in.sign_out() and not telos_sign_in.signed_in()
 
 
 def test_management_requires_granted_scope(hosted):

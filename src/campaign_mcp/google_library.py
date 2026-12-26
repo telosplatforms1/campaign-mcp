@@ -105,11 +105,11 @@ async def _preview(page, url, advertiser):
     return ad, png
 
 
-async def _read(page, url, ads, images):
+async def _read(page, url, ads, images, *, limit=MAX_PREVIEWS):
     selector = 'creative-preview a[href*="/creative/"]'
     await _visit(page, url, selector)
     cards = await page.locator(selector).evaluate_all("""(links, limit) => links.slice(0, limit).map(a =>
-        [a.href, a.closest('creative-preview').innerText.split('\\n')[0].trim()])""", MAX_PREVIEWS * 2)
+        [a.href, a.closest('creative-preview').innerText.split('\\n')[0].trim()])""", limit * 2)
     if not cards:
         if await page.get_by_text("No ads found", exact=True).first.is_visible():
             return
@@ -117,7 +117,7 @@ async def _read(page, url, ads, images):
     seen = set()
     missing = 0
     for link, advertiser in cards:
-        if len(ads) >= MAX_PREVIEWS:
+        if len(ads) >= limit:
             break
         if not _creative_url(link) or not advertiser:
             missing += 1
@@ -156,16 +156,49 @@ async def _launch(driver, *, headless=True):
                       "with python -m playwright install chromium.")
 
 
-async def search(site: str) -> tuple[dict, list[bytes]]:
+async def _history(page, site, ads):
+    """Only positive creative ID matches in a dated listing establish prior appearances."""
+    today = datetime.now(UTC).date()
+    start, end = str(today - timedelta(days=180)), str(today - timedelta(days=90))
+    url = ORIGIN + "/?" + urlencode({"region": "anywhere", "domain": site,
+                                    "start-date": start, "end-date": end})
+    selector = 'creative-preview a[href*="/creative/"]'
+    await _visit(page, url, selector)
+    links = await page.locator(selector).evaluate_all("(links) => links.map(a => a.href)")
+    matched = set()
+    for link in links:
+        parts = urlsplit(link)
+        query = parse_qs(parts.query)
+        if (_creative_url(link) and query.get("start-date") == [start]
+                and query.get("end-date") == [end] and query.get("region") == ["anywhere"]):
+            matched.add(parts.path)
+    for ad in ads:
+        if urlsplit(ad["source_url"]).path in matched:
+            ad.update(prior_window=f"{start} to {end}", prior_url=url)
+
+
+async def search(site: str, *, limit: int = MAX_PREVIEWS, history=False, expanded=False) -> tuple[dict, list[bytes]]:
     url = library_url(site)
     ads, images = [], []
     result = {"google_library_url": url}
     try:
-        async with asyncio.timeout(36), async_playwright() as driver:
+        async with asyncio.timeout(165 if expanded else 36), async_playwright() as driver:
             browser = await _launch(driver)
             try:
-                page = await browser.new_page(locale="en-US", accept_downloads=False, service_workers="block")
-                await _read(page, url, ads, images)
+                page = await browser.new_page(device_scale_factor=2 if expanded else 1, locale="en-US", accept_downloads=False, service_workers="block")
+                if expanded:
+                    from .ad_windows import collect
+                    await collect(page, site, ads, images, result, min(limit, MAX_PREVIEWS))
+                    result["google_ads"] = ads
+                    return result, images
+                try:
+                    await _read(page, url, ads, images, limit=min(limit, MAX_PREVIEWS))
+                except Unavailable as exc:
+                    if not ads or isinstance(exc, Blocked):
+                        raise
+                    result["google_error"] = str(exc)
+                if history and ads:
+                    await _history(page, site, ads)
             finally:
                 await browser.close()
     except BrowserUnavailable as exc:

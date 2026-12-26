@@ -484,4 +484,8 @@ def report(db, board_id, board):
                 "needs_review": basis != _basis(item, signal["history"], signal["creative"])
                 or (day_now - date.fromisoformat(day)).days >= 14,
             }
+        # Clear a superseded gap on the card. Keep the failed attempt in run
+        # history and out of peer comparisons for any older reporting scopes.
+        if signal["note"] and signal["history"] and signal["checked"] < signal["history"][0]["date"]:
+            signal["note"] = ""
     return result

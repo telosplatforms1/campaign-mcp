@@ -21,6 +21,8 @@ let cfg, selected, timer, toastTimer, mode, busy = false, generation = 0;
 let tab = "Inbox", sample = false;
 let lastFeed=null, feedState="off", checking=false, feedTimer, authTimer, feedVersion=0;
 const rows = new Map();
+const draft = $("draft");
+const formatButtons = [...$("formatAnswer").querySelectorAll("button")];
 const node = (tag, text, cls="") => {
   const el = document.createElement(tag);
   el.textContent = text;
@@ -153,7 +155,7 @@ function render() {
   $("blank").hidden=!!selected;
   $("reader").hidden=!selected;
   answerControls();
-  if(!selected) { $("draft").value=""; $("facts").value=""; $("result").textContent=""; return }
+  if(!selected) { draft.replaceChildren(); $("facts").value=""; $("result").textContent=""; return }
   const q=selected;
   $("outlet").textContent=q.outlet||"Unknown outlet";
   // A feed may supply only one long passage. Never repeat its first line as a heading.
@@ -168,8 +170,8 @@ function render() {
     $("original").href=q.url;
     $("original").replaceChildren("Open on "+q.feed,icon("link"));
   }
-  $("instruction").textContent=expired(q)?"Closed for replies.":sample?"This is a fictional request.":q.url
-    ?"Check the original request on "+q.feed+".":"Verify the original request before replying by email.";
+  $("instruction").textContent=q.withdrawn?"No longer listed.":expired(q)?"Closed for replies."
+    :sample?"This is a fictional request.":q.url?"":"Verify the original request before replying by email.";
   $("rules").textContent=q.rules;
   $("requirements").hidden=!q.rules;
   $("tags").replaceChildren();
@@ -178,20 +180,21 @@ function render() {
     restriction.prepend(icon("shield"));
     $("tags").append(restriction);
   }
-  const absolute=q.due?new Date(q.due).toLocaleString(undefined,{month:"short",day:"numeric",
-      year:new Date(q.due).getFullYear()!==new Date().getFullYear()?"numeric":undefined,
-      hour:"numeric",minute:"2-digit",timeZoneName:"short"}):"";
-  $("deadline").textContent=q.withdrawn?"No longer listed":absolute
-    ?(expired(q)?"Closed ":"Due ")+absolute:q.when||"Verify deadline";
-  $("deadline").title=q.when||"Check the original request";
 
   $("address").hidden=!!q.url||sample;
   $("address").textContent=q.address || (sample?"Example · no recipient":"Check the reply address in the original digest");
   $("copyAddress").hidden=!q.address || expired(q);
   if(q.human || expired(q)) { q.suggestion=""; if(!q.edited) q.draft=""; }
   if(!q.edited && q.suggestion) q.draft=q.suggestion;
-  if($("draft").value!==q.draft) $("draft").value=q.draft;
-  $("draft").readOnly=expired(q)||!!q.sending||!!q.delivery;
+  if(q.draftHtml) {
+    if(draft.innerHTML!==q.draftHtml) draft.innerHTML=q.draftHtml;
+  } else if(draft.children.length || draft.textContent!==q.draft) {
+    draft.textContent=q.draft;
+  }
+  const readOnly=expired(q)||!!q.sending||!!q.delivery;
+  draft.contentEditable=String(!readOnly);
+  draft.setAttribute("aria-readonly",String(readOnly));
+  for(const button of formatButtons) button.disabled=readOnly;
   updateCount();
 }
 function updateCount(){
@@ -201,33 +204,68 @@ function updateCount(){
   $("count").textContent=n+(q.words!=null?" / "+(q.minimum?q.minimum+"–":"")+q.words:"")+" words";
   $("count").classList.toggle("over",!!n && over);
   $("copy").disabled=!n || over || expired(q);
+  $("copyLabel").textContent=q.feed==="Connectively" && q.url?"Copy answer & open Connectively":"Copy answer";
   const size=Array.from(q.draft.trim()).length;
-  if(eligible(q))$("count").textContent+=" · "+size+" chars";
-  $("send").disabled=!eligible(q)||!$("expert").value||over||size<100||size>2500||drafting;
+  if(canSubmit(q))$("count").textContent+=" · "+size+" chars";
+  $("send").disabled=!canSubmit(q)||(q.human && q.aiDraft)||!$("expert").value||over||size<100||size>2500||drafting;
 }
-$("draft").oninput=()=>{
+draft.oninput=()=>{
   if (!selected) return;
   const old=tab;
-  selected.version++;selected.edited=true; selected.draft=$("draft").value;
+  selected.version++;selected.edited=true;selected.draft=draft.innerText;
+  selected.draftHtml=selected.draft.trim()?draft.innerHTML:"";
+  if(!selected.draft.trim())selected.aiDraft=false;
   tab=state(selected);
   if(tab!==old) render(); else updateCount();
 };
+// Pasted and dropped HTML must never enter the stored draft.
+draft.onpaste=event=>{
+  event.preventDefault();
+  if(draft.isContentEditable && event.clipboardData) {
+    document.execCommand("insertText",false,event.clipboardData.getData("text/plain"));
+  }
+};
+draft.ondrop=event=>event.preventDefault();
+for(const button of formatButtons) {
+  button.onmousedown=event=>event.preventDefault();
+  button.onclick=()=>{
+    if(!draft.isContentEditable)return;
+    draft.focus();
+    document.execCommand(button.dataset.format);
+  };
+}
 $("done").onclick=()=>{selected.done=!selected.done;selected=null;render()};
 $("back").onclick=()=>{
   $("workspace").classList.remove("reading");
   $("list").querySelector(".active")?.focus();
 };
 $("search").oninput=$("match").onchange=$("sort").onchange=render;
-async function copy(value) {
+async function copy(value, html="") {
   if(expired(selected)) {render();return}
-  try{await navigator.clipboard.writeText(value);notify("Copied to clipboard")}
+  try{
+    if(html && typeof ClipboardItem==="function" && navigator.clipboard.write) {
+      await navigator.clipboard.write([new ClipboardItem({
+        "text/plain":new Blob([value],{type:"text/plain"}),
+        "text/html":new Blob([html],{type:"text/html"})
+      })]);
+    } else {
+      await navigator.clipboard.writeText(value);
+    }
+    notify("Copied to clipboard");
+  }
   catch{notify("Select the text and copy it manually.")}
 }
-$("copy").onclick=()=>copy(selected.draft.trim());
+$("copy").onclick=()=>{
+  const q=selected;
+  if(!q || expired(q)) {render();return}
+  copy(q.draft.trim(),q.draftHtml);
+  if(q.feed==="Connectively" && q.url) $("original").click();
+};
 $("copyAddress").onclick=()=>copy(selected.address);
 let drafting=false;
-const eligible=q=>q.feed && q.questionId && q.due && !q.human && !expired(q) &&
-  !q.done && !q.delivery && !q.sending && feedState==="connected";
+const canSubmit=q=>q.feed && q.questionId && q.due && !expired(q) &&
+  !q.done && !q.delivery && !q.sending && feedState==="connected" && (!q.human || cfg.humanAnswerSubmission);
+const eligible=q=>canSubmit(q) && !q.human;
 const candidates=()=>[...rows.values()].filter(q=>eligible(q) && !q.edited && matches(q).length)
   .sort((a,b)=>matches(b).length-matches(a).length || expiry(a)-expiry(b)).slice(0,5);
 const postAnswer=(action,data)=>request("answers/"+action,JSON.stringify(data));
@@ -239,7 +277,12 @@ function answerControls(){
   $("client").disabled=drafting;
   const q=selected;
   if(!q)return;
-  $("assist").hidden=$("delivery").hidden=!eligible(q);
+  $("assist").hidden=!eligible(q);
+  $("delivery").hidden=!canSubmit(q);
+  $("humanDelivery").hidden=!q.human;
+  $("humanDelivery").textContent=q.aiDraft?
+    "Clear the Humanizer draft and write your own answer before submitting.":
+    "For this request, submit an answer you wrote without AI assistance.";
   $("facts").value=q.notes||"";
   $("generate").disabled=drafting;
   $("generate").textContent=(q.draft?"Redraft":"Draft")+" with Humanizer";
@@ -270,7 +313,7 @@ async function prepare(list){
         if(version!==feedVersion || !eligible(q)||q.version!==edit||q.revision!==revision || site!==(cfg.site||"")){
           q.message="Question or notes changed. Draft discarded.";continue;
         }
-        q.draft=r.answer;q.edited=true;q.version++;ready++;
+        q.draft=r.answer;q.draftHtml="";q.aiDraft=true;q.edited=true;q.version++;ready++;
         q.message="Humanizer draft"+(site?" for "+site:"")+" · Verify claims before submitting.";
         if(jobs.length===1 && selected===q)tab="Drafts";
       }catch(e){q.message=e.message}
@@ -299,12 +342,13 @@ $("profiles").onclick=async()=>{
 $("expert").onchange=updateCount;
 $("send").onclick=async()=>{
   const q=selected, answer=q.draft.trim(), profile=Number($("expert").value);
-  if(!eligible(q)||!profile||$("send").disabled)return;
-  if(!confirm("Submit to "+q.outlet+" as "+$("expert").selectedOptions[0].text+" on Connectively?\n\n"+q.body+"\n\nYour answer\n\n"+answer))return;
-  if(!eligible(q))return;
+  if(!canSubmit(q)||!profile||$("send").disabled)return;
+  const authorship=q.human?"\n\nBy confirming, you attest that you wrote this answer without AI assistance.":"";
+  if(!confirm("Submit to "+q.outlet+" as "+$("expert").selectedOptions[0].text+" on Connectively?"+authorship+"\n\n"+q.body+"\n\nYour answer\n\n"+answer))return;
+  if(!canSubmit(q))return;
   q.sending=true;q.message="Submitting…";render();
   try{
-    const result=await postAnswer("submit",{approved:true,id:q.id,revision:q.revision,profile,answer});
+    const result=await postAnswer("submit",{approved:true,humanWritten:!!q.human,id:q.id,revision:q.revision,profile,answer});
     q.delivery=result.delivery;
   }catch(e){
     if(e.server)q.message=e.message;
@@ -430,7 +474,7 @@ $("clear").onclick=()=>{
   $("status").textContent="Session cleared.";
   $("workspace").classList.remove("reading");
   $("original").removeAttribute("href");
-  for(const id of ["title","outlet","body","rules","address","deadline","tags"]) $(id).replaceChildren();
+  for(const id of ["title","outlet","body","rules","address","tags"]) $(id).replaceChildren();
   render();
 };
 window.addEventListener("beforeunload",e=>{if(unsaved()){e.preventDefault();e.returnValue=true}});

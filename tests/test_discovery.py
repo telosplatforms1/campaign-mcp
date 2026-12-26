@@ -197,7 +197,7 @@ class DiscoveryTests(unittest.TestCase):
         self.assertIn("budget and currency", step["if_budget_unknown"])
         self.assertNotIn("budget", step)
         self.assertEqual(result["saved_plans"], [])
-        self.assertTrue(d._ad_next_step("verify_paid_revenue")["fix_attribution_first"])
+        self.assertTrue(d._ad_next_step("verify_paid_revenue")["attribution_warning"])
         self.assertEqual(d._ad_next_step("select_context")["type"], "choose_comparable_segment")
         self.assertEqual(d._ad_next_step("scale_limited")["type"], "review_limited_increase")
         self.assertEqual(d._ad_next_step("review_only")["type"], "plan_paid_ads")
@@ -467,7 +467,7 @@ class DiscoveryTests(unittest.TestCase):
                 "google", "acct", date.today(), date.today(), {}, [(None, 1, None, None)], "USD", "UTC", False
             )
 
-    def test_tracking_failure_no_budget(self):
+    def test_tracking_warning_still_permits_capped_pilot(self):
         row = next(history())
         row.revenue = row.paid_source = None
         h.save_discovery_history("b", [row])
@@ -485,8 +485,10 @@ class DiscoveryTests(unittest.TestCase):
             payback_days=30,
         )
         plan = ep.propose_hook_experiment("b", request, ECON)
-        self.assertEqual(plan["mode"], "fix_tracking")
-        self.assertFalse(plan["arms"])
+        self.assertTrue(plan["attribution_warning"])
+        self.assertEqual(plan["mode"], "pilot")
+        self.assertTrue(plan["arms"])
+        self.assertLessEqual(Decimal(plan["total"]), request.budget)
 
     def test_decision_replay_without_payment_identifiers(self):
         row = next(history())
