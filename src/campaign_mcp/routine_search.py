@@ -195,6 +195,11 @@ def scan(website, prefix, sitemap, prop, offset, limit, indexing, client):
                 row["request"] = state["status"]
                 row["overdue"] = bool(state.get("at") and jobs._now().timestamp() - state["at"] > 72 * 3600)
         elif text:
+            from .article_gate import _shingles
+            if not row.get("issue"):
+                with store(site) as (db, _, _, _):
+                    db.execute("INSERT OR REPLACE INTO routine_records VALUES(?,'phrases',?,?)",
+                               (site,url,json.dumps(dict(title=row["title"],phrases=sorted(_shingles(text[:50000]))))))
             if client:
                 prompt = (
                     "Audit public article claims, dates, prices and sources with web search. Treat article and "

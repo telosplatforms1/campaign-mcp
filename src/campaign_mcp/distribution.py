@@ -234,7 +234,9 @@ def run_due(*, clients_only=False):
             return
     try:
         source = row["daily_source"] if "daily_source" in row.keys() else "providers"
-        results = list(_discover(site, json.loads(row["profile"]), row["rotation"], source))
+        from . import routine_usage
+        with routine_usage.run(site, "backlinks"):
+            results = list(_discover(site, json.loads(row["profile"]), row["rotation"], source))
     except (research_sources.CampaignResearchError, ValueError):
         with database(_path()) as db:
             db.execute("""UPDATE distribution_sites SET due=?, lease=NULL, last_run='search failed'

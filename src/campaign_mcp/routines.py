@@ -23,6 +23,7 @@ from . import (
     routine_clicks,
     routine_content,
     routine_search,
+    routine_usage,
     sweep_checks,
 )
 from .routine_store import jobs, local, store
@@ -60,6 +61,7 @@ SEARCH = {"indexing", "sitemap_updates", "search_performance", "audit_articles"}
 class Options(BaseModel):
     model_config = ConfigDict(extra="forbid")
     client: routine_content.Client | None = None
+    model_policy: routine_usage.Policy = "auto"
     prefix: str = ""
     sitemap: str = ""
     property_id: str = ""
@@ -72,6 +74,7 @@ class Schedule(BaseModel):
     model_config = ConfigDict(extra="forbid")
     task: Task
     times: list[str] = Field(min_length=1, max_length=4)
+    notify: Literal["off", "attention", "all"] = "off"
     weekday: int | None = Field(default=None, ge=0, le=6)
     options: Options = Field(default_factory=Options)
     starts_on: date | None = None
@@ -152,7 +155,7 @@ def distribution_automations(website: str, client: routine_content.Client | None
         instructions="Select tasks explicitly. Avoid duplicate monitoring. Use configure_distribution_automations "
         "with an IANA timezone. Monday=0. Keep the local app running or call run_due_automations.",
         requirements={
-            "draft_articles": "Select codex or claude. Drafting never approves publication.",
+            "draft_articles": "Select codex or claude. Each draft gets a fresh independent reviewer. Run review_article against the rendered preview before approval.",
             "publish_articles": "Site-bound WordPress credentials and exact approved queue entries only.",
             "ad_clicks": "Connectors → Open source → PostHog ad clicks. Preview before approving.",
             "sitemap_updates": "Requires write permission and explicit approval for this sitemap. First run records a baseline.",
@@ -221,6 +224,16 @@ def configure_distribution_automations(
         site=site,
         status="scheduled" if confirm else "preview",
         next_utc=proposed,
+        routes={
+            s.task: dict(
+                client=s.options.client,
+                model=routine_usage.policy_model(s.options.client, s.task, s.options.model_policy)
+                or "client default",
+            )
+            for s in schedules
+            if s.options.client
+        },
+        notifications={s.task: s.notify for s in schedules},
         external_actions=sorted(EXTERNAL.intersection(proposed)),
     )
 
@@ -332,7 +345,13 @@ def _execute(site, task, opts, offset=0, cutoff=""):
             origin: automation.visibility.answer_visibility_report(site, origin=origin)["current"]
             for origin in ("local", "observed")
         }
-    cfg = dict(monitoring._config(), source=opts.client or "public", automatic=True, connected_reports=True, platforms=opts.platforms)
+    cfg = dict(
+        monitoring._config(),
+        source=opts.client or "public",
+        automatic=True,
+        connected_reports=True,
+        platforms=opts.platforms,
+    )
     checks = sweep_checks.Checks(site, profile, cfg, jobs._now().timestamp(), {task})
     if task == "advertising":
         from .routine_reports import advertising
@@ -359,7 +378,8 @@ def _execute(site, task, opts, offset=0, cutoff=""):
             db.execute("BEGIN IMMEDIATE")
             for row in rows:
                 if not db.execute(
-                    "SELECT 1 FROM backlink_pages WHERE site=? AND source=?", (site, backlinks._url(row.source))
+                    "SELECT 1 FROM backlink_pages WHERE site=? AND source=?",
+                    (site, backlinks._url(row.source)),
                 ).fetchone():
                     backlinks._record(db, site, row, jobs._now().isoformat())
     result = getattr(checks, task)()
@@ -380,7 +400,12 @@ def run_distribution_automation(website: str, task: Task, options: Options | Non
     opts = options or Options()
     if task == "draft_articles" and not opts.client:
         raise ValueError("Select codex or claude.")
-    return _execute(automation.visibility._site(website), task, opts)
+    site = automation.visibility._site(website)
+    with routine_usage.run(site, task, opts.model_policy) as receipt:
+        result = _execute(site, task, opts)
+        if receipt["calls"]:
+            result["run_id"] = receipt["run_id"]
+        return result
 
 
 def _claim(site, task):
@@ -411,18 +436,20 @@ def _run(site, task):
         elif task == "ad_clicks":
             result = routine_clicks.export(site, 1, True, cfg["destination"])
         else:
-            result = _execute(
-                site,
-                task,
-                schedule.options,
-                offset=cfg.get("offset", 0),
-                cutoff=jobs._iso(scheduled - scheduled % 3600),
-            )
+            with routine_usage.run(site, task, schedule.options.model_policy, token):
+                result = _execute(
+                    site,
+                    task,
+                    schedule.options,
+                    offset=cfg.get("offset", 0),
+                    cutoff=jobs._iso(scheduled - scheduled % 3600),
+                )
     except Exception as exc:
         logging.getLogger(__name__).warning("Routine %s failed (%s)", task, type(exc).__name__)
         result = dict(
             status="failed", action="Check profile, source access and configuration. Run once to diagnose."
         )
+    result["run_id"] = token
     if task in ("haro", "journalist_inbox"):
         result.pop("requests", None)
         if "matches" in result:
@@ -444,6 +471,11 @@ def _run(site, task):
         cfg.pop("offset", None)
     if result.get("status") in ("held", "uncertain"):
         due = None
+    status = result.get("status", result.get("state", "completed"))
+    attention = status in {"failed", "partial", "uncertain", "held", "blocked", "error"} or bool(
+        result.get("drafts")
+    )
+    alert = schedule.notify == "all" or (schedule.notify == "attention" and attention)
     with store(site) as (db, _, _, _):
         if not db.execute(
             """UPDATE routines SET due=CASE WHEN due IS NULL THEN NULL ELSE ? END,
@@ -459,7 +491,17 @@ def _run(site, task):
             (SELECT rowid FROM routine_runs WHERE site=? AND task=? ORDER BY rowid DESC LIMIT 90)""",
             (site, task, site, task),
         )
-    return dict(task=task, status=result.get("status", result.get("state", "completed")))
+        if alert:
+            item = dict(task=task, run_id=token, at=now.isoformat(), attention=attention)
+            db.execute("INSERT INTO routine_records VALUES(?,'alert',?,?)", (site, token, json.dumps(item)))
+            db.execute(
+                """DELETE FROM routine_records WHERE site=? AND kind='alert' AND rowid NOT IN
+                (SELECT rowid FROM routine_records WHERE site=? AND kind='alert' ORDER BY rowid DESC LIMIT 500)""",
+                (site, site),
+            )
+    if alert:
+        routine_usage.notify(task, status)
+    return dict(task=task, status=status)
 
 
 def poll(site=None):
@@ -510,6 +552,7 @@ def automation_digest(website: str) -> dict:
             tasks.append(
                 dict(
                     task=task,
+                    run_id=result.get("run_id"),
                     last_run=jobs._iso(stamp) if stamp else None,
                     next_run=jobs._iso(due) if due else None,
                     running=bool(lease),
@@ -541,3 +584,24 @@ def start():
 
 
 _worker = None
+
+
+def automation_notifications(website: str, acknowledge: list[str] | None = None) -> dict:
+    """Read pending alerts in this site's local inbox. Acknowledge exact run IDs only after delivery.
+    A host schedule can call this in chat. No private findings or provider messages are returned."""
+    if acknowledge and len(acknowledge) > 100:
+        raise ValueError("Acknowledge up to 100 alerts.")
+    with store(website) as (db, site, _, _):
+        db.execute("BEGIN IMMEDIATE")
+        db.executemany(
+            "DELETE FROM routine_records WHERE site=? AND kind='alert' AND ref=?",
+            [(site, key) for key in (acknowledge or [])],
+        )
+        alerts = [
+            json.loads(x[0])
+            for x in db.execute(
+                "SELECT value FROM routine_records WHERE site=? AND kind='alert' ORDER BY rowid LIMIT 100",
+                (site,),
+            )
+        ]
+        return dict(site=site, alerts=alerts)

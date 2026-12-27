@@ -5,6 +5,8 @@ from types import SimpleNamespace
 
 import pytest
 from df_query_fixtures import panel
+from df_release_fixtures import prose
+from df_release_fixtures import verify, answer
 from mcp.server.fastmcp import FastMCP
 
 from campaign_mcp import catalog, distribution, publishing, subscription
@@ -94,7 +96,7 @@ def test_atomic_opt_in():
 
 def test_drafts(clock, monkeypatch):
     monkeypatch.setattr(
-        subscription, "structured", lambda *a: {"title": "Choose software", "body": "Original text. " * 30}
+        subscription, "structured", lambda *a: answer() if "findings" in a[2]["properties"] else {"title": "Choose software", "body": prose("original")}
     )
     monkeypatch.setattr(publishing, "credentials", lambda site: ("user", "secret"))
     draft = content.draft_seo_articles(SITE, "codex", 1)["drafts"][0]
@@ -103,6 +105,9 @@ def test_drafts(clock, monkeypatch):
     args = (SITE, draft["id"], clock[0].isoformat(), 1)
     with pytest.raises(ValueError):
         content.schedule_article_publication(*args)
+    with pytest.raises(ValueError, match="Hold"):
+        content.schedule_article_publication(*args, True)
+    verify(SITE, draft["id"], monkeypatch)
     content.schedule_article_publication(*args, True)
     content.cancel_article_publication(SITE, draft["id"])
     content.schedule_article_publication(*args, True)
@@ -316,8 +321,9 @@ def test_rolling_ads(clock, monkeypatch):
 def test_page_queue(clock, monkeypatch):
     monkeypatch.setattr(publishing, "credentials", lambda s: ("test", "test"))
     item = content.save_article_draft(
-        SITE, publishing.Article(title="About software", body="Plain body. " * 20), kind="page"
+        SITE, publishing.Article(title="About software", body=prose("body")), kind="page"
     )
+    verify(SITE, item["id"], monkeypatch)
     with pytest.raises(ValueError):
         content.schedule_article_publication(SITE, item["id"], clock[0].isoformat(), 1, True)
     content.schedule_article_publication(SITE, item["id"], clock[0].isoformat(), confirm=True)

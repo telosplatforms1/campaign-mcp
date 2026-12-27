@@ -1315,7 +1315,9 @@ def run_site(site, trigger="local", host=None):
             return "idle"
     failed = False
     try:
-        _cycle(site, token)
+        from . import routine_usage
+        with routine_usage.run(site, "autopilot"):
+            _cycle(site, token)
     except Exception as exc:  # noqa: BLE001 - isolate failures by site
         failed = True
         LOG.warning("Autopilot review failed (%s)", type(exc).__name__)

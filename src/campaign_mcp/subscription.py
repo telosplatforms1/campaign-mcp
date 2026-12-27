@@ -62,6 +62,11 @@ def structured(client, prompt, schema_spec, *, web=False):
     allowed = ("HOME", "PATH", "USER", "LANG", "TMPDIR", "SystemRoot", "USERPROFILE", "APPDATA",
                "LOCALAPPDATA", "CODEX_HOME", "CLAUDE_CONFIG_DIR")
     env = {k: os.environ[k] for k in allowed if k in os.environ}
+    from . import routine_usage
+    model = routine_usage.route(client)
+    flags = ["--model", model] if model else []
+    response = "" if client == "codex" else {}
+    success = False
     with tempfile.TemporaryDirectory(prefix="df-search-") as folder:
         try:
             if client == "codex":
@@ -77,7 +82,7 @@ def structured(client, prompt, schema_spec, *, web=False):
                         "--output-schema", str(schema), "--output-last-message", str(output), "--json"]
                 for feature in ("apps", "plugins", "shell_tool", "multi_agent", "computer_use"):
                     args.extend(["--disable", feature])
-                trace = _call(args + ["-"], folder, env, prompt, 180)
+                trace = response = _call(args + flags + ["-"], folder, env, prompt, 180)
                 if web and not any(json.loads(line).get("item", {}).get("type") == "web_search"
                            for line in trace.splitlines() if line.startswith("{")):
                     raise CampaignResearchError("No web search was recorded by Codex.")
@@ -89,13 +94,16 @@ def structured(client, prompt, schema_spec, *, web=False):
                 args = [path, "-p", "--no-session-persistence", "--strict-mcp-config", "--disable-slash-commands",
                         "--setting-sources", "", "--tools", "WebSearch" if web else "", "--allowedTools", "WebSearch" if web else "",
                         "--permission-mode", "dontAsk", "--output-format", "json", "--json-schema", json.dumps(schema_spec)]
-                answer = json.loads(_call(args, folder, env, prompt, 180))
+                answer = response = json.loads(_call(args + flags, folder, env, prompt, 180))
                 if web and not answer.get("usage", {}).get("server_tool_use", {}).get("web_search_requests"):
                     raise CampaignResearchError("No web search was recorded by Claude Code.")
                 result = answer["structured_output"]
+            success = True
             return result
         except (OSError, KeyError, ValueError, TypeError, AttributeError):
             raise CampaignResearchError("The client did not return a usable web report.") from None
+        finally:
+            routine_usage.record(client, model, response, success)
 
 
 def search(client, public):

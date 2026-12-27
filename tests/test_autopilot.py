@@ -9,6 +9,7 @@ import httpx
 import pytest
 
 from df_query_fixtures import panel
+from df_release_fixtures import prose
 from campaign_mcp import autopilot as ap
 from campaign_mcp import campaign_tracking as tracking, conversion_tracking
 from campaign_mcp import google_search as google
@@ -1485,6 +1486,17 @@ def test_standing_search_blocks_unsafe_launch(monkeypatch, fault):
     assert not calls and status()["budget"]["committed"] == "0"
 
 
+def finish_rendered_review(monkeypatch):
+    from campaign_mcp import routine_content
+    from df_release_fixtures import verify
+    pending = routine_content.article_queue(SITE)["articles"][0]
+    assert pending["status"] == "draft"
+    with monkeypatch.context() as patch:
+        verify(SITE,pending["id"],patch)
+    act("run")
+    ap.run_due()
+
+
 def wordpress(monkeypatch):
     monkeypatch.setenv("DF_WP_SITE", SITE)
     monkeypatch.setenv("DF_WP_USER", "test")
@@ -1492,9 +1504,12 @@ def wordpress(monkeypatch):
     act("configure", settings=dict(SETTINGS, mode="autonomous", client="claude"),
         standing=dict(posts_daily=1, category=23, topic="Testing"))
     def generate(client, prompt, schema):
+        if "findings" in schema["properties"]:
+            from df_release_fixtures import answer
+            return answer()
         if "body" in schema["properties"]:
             assert "# Humanizer" in prompt and "WordPress title" in prompt
-            return dict(title="A guide to testing", body="A practical example. " * 12)
+            return dict(title="A guide to testing", body=prose("practical"))
         return DRAFT
     monkeypatch.setattr(subscription, "structured", generate)
 
@@ -1519,8 +1534,8 @@ def test_wordpress_authority(monkeypatch, fault):
     if fault in ("disabled", "scope", "markup"):
         assert not calls
         return
-    act("run")
-    ap.run_due()
+    assert not calls
+    finish_rendered_review(monkeypatch)
     assert len(calls) == 1, status()["history"]
     assert calls[0][0] == "https://example.org/wp-json/wp/v2/posts"
     assert calls[0][1]["json"]["categories"] == [23]
@@ -1541,13 +1556,16 @@ def test_daily_publication_limit_persists_across_reconfiguration(profile, monkey
         return "https://example.org/article"
     monkeypatch.setattr(publishing, "_post", submit)
     ap.run_due()
+    assert sent == []
+    finish_rendered_review(monkeypatch)
     wordpress(monkeypatch)
     monkeypatch.setattr(subscription, "structured", lambda *_:
-                        dict(title="A second guide", body="An independent example. " * 10))
+                        dict(title="A second guide", body=prose("independent")))
     ap.run_due()
     assert sent == ["A guide to testing"]
     profile[0] += timedelta(days=1)
     ap.run_due()
+    finish_rendered_review(monkeypatch)
     assert sent == ["A guide to testing", "A second guide"]
 
 

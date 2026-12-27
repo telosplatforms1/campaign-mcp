@@ -355,7 +355,9 @@ def run_due():
             continue
         token, config, due, request, prior = claim
         try:
-            report = _build(site, config, prior, stamp, request is not None)
+            from . import routine_usage
+            with routine_usage.run(site, "monitoring"):
+                report = _build(site, config, prior, stamp, request is not None)
             failure = None
         except Exception as error:
             LOG.warning("Monitoring report failed (%s)", type(error).__name__)

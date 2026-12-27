@@ -32,5 +32,7 @@ def store(website):
             status TEXT, due REAL, category INTEGER, link TEXT, PRIMARY KEY(site,id), UNIQUE(site,title))""")
         db.execute("""CREATE TABLE IF NOT EXISTS routine_records(
             site TEXT, kind TEXT, ref TEXT, value TEXT, PRIMARY KEY(site,kind,ref))""")
+        db.execute("""CREATE TABLE IF NOT EXISTS agent_runs(
+            site TEXT, id TEXT, task TEXT, stamp REAL, calls TEXT, PRIMARY KEY(site,id))""")
         db.commit()
         yield db, site, profile, version

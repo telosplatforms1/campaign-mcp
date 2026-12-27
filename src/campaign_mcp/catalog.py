@@ -18,7 +18,7 @@ from . import campaign_pages, campaign_research, telos_sign_in, welcome, autopil
 
 from . import backlinks, distribution, sales_sources, onboarding, discovery, discovery_history, hook_text, history_sources, experiment_planning
 from . import ad_library_history, meta_advertisers, strong_ads, website_audit
-from . import market_research, routine_ads, routines, routine_content, routine_clicks, routine_search
+from . import article_gate, market_research, routine_ads, routines, routine_content, routine_clicks, routine_search
 from . import meta_launch
 from . import automation, article_analysis, search_console, google_tracking
 from . import ad_creation, ad_results, ads_mcp, board_server, boards, competitor_ads, competitor_sampling, competitor_signals, competitor_tracking, connections, conversion_tracking, designs, drafts, google, linkedin, linkedin_ads, logos, managed, media, openai_ads, reddit, research, sample_ads, summary, telos_visibility
@@ -618,6 +618,8 @@ ROUTINE_TOOLS = (
     Tool(routines.pause_distribution_automations, SAVE_STATE),
     Tool(routines.automation_history, READ_LOCAL),
     Tool(routines.automation_digest, READ_LOCAL),
+    Tool(routines.automation_notifications, SAVE_STATE),
+    Tool(routines.routine_usage.automation_usage, READ_LOCAL),
     Tool(routines.run_distribution_automation, ToolAnnotations(destructiveHint=True, openWorldHint=True)),
     Tool(routines.run_due_automations, ToolAnnotations(destructiveHint=True, openWorldHint=True)),
     Tool(routines.journalist_requests, READ_PROVIDER),
@@ -627,6 +629,10 @@ ROUTINE_TOOLS = (
     Tool(routine_content.draft_seo_articles, CONNECT),
     Tool(routine_content.save_article_draft, SAVE_STATE),
     Tool(routine_content.article_queue, READ_LOCAL),
+    Tool(routine_content.revise_article_draft, ToolAnnotations(destructiveHint=True, openWorldHint=True)),
+    Tool(article_gate.review_article, CONNECT),
+    Tool(article_gate.article_checks, READ_LOCAL),
+    Tool(article_gate.check_telos_release, READ_LOCAL),
     Tool(routine_content.schedule_article_publication, ToolAnnotations(destructiveHint=True, openWorldHint=True)),
     Tool(routine_content.cancel_article_publication, SAVE_STATE),
     Tool(routine_content.publish_due_articles, ToolAnnotations(destructiveHint=True, openWorldHint=True)),
