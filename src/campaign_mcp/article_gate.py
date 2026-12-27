@@ -298,6 +298,14 @@ def _render(site, article, proof, today):
     return page, dict(
         text=_text(main),
         links=sorted(links),
+        anchors=[
+            {"label": _text(a), "destination": urljoin(url, a["href"])}
+            for a in main.select("a[href]") if _text(a)
+        ],
+        canonical=url,
+        checked=day,
+        conversion_test=proof.conversion_test,
+        calculator_test=proof.calculator_test,
         tables=[[[_text(cell) for cell in r.select("th,td")] for r in t.select("tr")] for t in tables],
         title=_text(doc.title),
         description=(doc.select_one("meta[name=description]") or {}).get("content"),

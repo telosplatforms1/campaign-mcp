@@ -210,3 +210,18 @@ def test_revision_drops_release(draft, monkeypatch):
     assert revision["id"] != draft and revision["release"] == "hold"
     assert not gate.article_checks(SITE, revision["id"])["eligible"]
     assert not content.article_queue(SITE, draft)["articles"]
+
+
+def test_reviewer_receives_exact_rendered_anchor_mapping(draft, monkeypatch):
+    proof = preview(SITE, draft)
+    proof.html = proof.html.replace("</main>", '<a href="/signup">Start the trial</a></main>')
+    proof.link_status["https://example.org/signup"] = 200
+
+    def inspect(client, prompt, schema):
+        rendered = json.loads(prompt.split("Never authorize publication.\n")[-1].split("\n")[-1])["rendered"]
+        assert {"label": "Start the trial", "destination": "https://example.org/signup"} in rendered["anchors"]
+        assert rendered["conversion_test"] == proof.conversion_test
+        return answer()
+
+    monkeypatch.setattr(subscription, "structured", inspect)
+    assert gate.review_article(SITE, draft, "codex", proof)["status"] == "pass"
