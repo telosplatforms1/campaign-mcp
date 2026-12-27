@@ -221,6 +221,35 @@ async def meta_hourly_report(call, starts_at, ends_at):
             "by_currency": summary._rollup(totals)[1], "accounts": reported, "issues": issues}
 
 
+async def _campaign_clicks(call, query, ids, spend, impressions, periods):
+    """Only supplement missing X clicks when each day's delivery reconciles."""
+    if not ids or len(set(ids)) != len(ids):
+        raise Unavailable()
+    totals = [[0, 0, 0] for _ in range(periods)]
+    for offset in range(0, len(ids), 20):
+        batch = ids[offset:offset + 20]
+        response = await call("get_account_stats", dict(query, entity="CAMPAIGN", entity_ids=",".join(batch)))
+        rows = response["data"]
+        if len(rows) != len(batch) or {r["id"] for r in rows} != set(batch):
+            raise Unavailable()
+        for row in rows:
+            segments = row["id_data"]
+            if len(segments) != 1 or segments[0]["segment"] is not None:
+                raise Unavailable()
+            metrics = segments[0]["metrics"]
+            series = [metrics.get(k) for k in ("billed_charge_local_micro", "impressions", "clicks")]
+            if all(values is None for values in series):
+                continue
+            if any(not isinstance(values, list) or len(values) != periods for values in series):
+                raise Unavailable()
+            for day, values in zip(totals, zip(*series)):
+                for index, value in enumerate(values):
+                    day[index] += count(value)
+    if any(day[:2] != [count(spend[i]), count(impressions[i])] for i, day in enumerate(totals)):
+        raise Unavailable()
+    return [day[2] for day in totals]
+
+
 def x_reader(call, day=None, end_day=None, *, daily=None, window=None):
     async def accounts():
         return await pages(call, "list_ads_accounts", {}, "data")
@@ -245,14 +274,16 @@ def x_reader(call, day=None, end_day=None, *, daily=None, window=None):
         totals = []
         buckets = defaultdict(list)
         ids = list(by_id)
+        campaigns = None
         for placement in ("ALL_ON_TWITTER", "PUBLISHER_NETWORK"):
             for offset in range(0, len(ids), 20):
                 batch = ids[offset:offset + 20]
-                response = await call("get_account_stats", dict(
+                query = dict(
                     account_id=account_id, entity="FUNDING_INSTRUMENT", entity_ids=",".join(batch),
                     start_time=start.astimezone(timezone.utc).isoformat(),
                     end_time=end.astimezone(timezone.utc).isoformat(), granularity=granularity,
-                    metric_groups="ENGAGEMENT,BILLING", placement=placement))
+                    metric_groups="ENGAGEMENT,BILLING", placement=placement)
+                response = await call("get_account_stats", query)
                 if window:
                     params = response["request"]["params"]
                     if (response["time_series_length"] != periods or params["granularity"] != granularity
@@ -273,6 +304,13 @@ def x_reader(call, day=None, end_day=None, *, daily=None, window=None):
                         if missing_placements is not None:
                             missing_placements.add(placement)
                         continue
+                    if (daily is not None and clicks is None and isinstance(spend, list)
+                            and isinstance(impressions, list) and len(spend) == len(impressions) == periods):
+                        if campaigns is None:
+                            campaigns = await pages(call, "list_campaigns",
+                                                    dict(account_id=account_id, with_deleted=True), "data")
+                        matching = [c["id"] for c in campaigns if c["funding_instrument_id"] == instrument]
+                        clicks = await _campaign_clicks(call, query, matching, spend, impressions, periods)
                     if any(not isinstance(value, list) or len(value) != periods
                            for value in (spend, impressions, clicks)):
                         raise Unavailable()

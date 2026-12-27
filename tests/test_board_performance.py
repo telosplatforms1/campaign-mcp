@@ -246,3 +246,35 @@ def test_connected_reads_every_sign_in_and_deduplicates_shared_advertisers():
     assert [a["id"] for a in result["accounts"]] == ["shared", "Work", "Personal"]
     assert result["accounts"][-1]["connection_label"] == "Personal"
     assert "Expired" in result["status"]
+
+
+def test_x_missing_instrument_clicks_require_matching_daily_campaign_delivery():
+    async def check(discrepancy):
+        async def call(name, args):
+            if name == "list_funding_instruments":
+                return {"data": [dict(id="fund", currency="CAD")]}
+            if name == "list_campaigns":
+                assert args["with_deleted"]
+                return {"data": [dict(id="one", funding_instrument_id="fund"),
+                                 dict(id="other", funding_instrument_id="different")]}
+            assert name == "get_account_stats"
+            metrics = {}
+            if args["placement"] == "ALL_ON_TWITTER":
+                metrics = dict(billed_charge_local_micro=[1000000, 2000000], impressions=[10, 20])
+                if args["entity"] == "CAMPAIGN":
+                    assert args["entity_ids"] == "one"
+                    metrics.update(clicks=[1, 3], impressions=[10 + discrepancy, 20 - discrepancy])
+            return {"data": [dict(id=args["entity_ids"], id_data=[dict(segment=None, metrics=metrics)])]}
+
+        row = dict(id="account")
+        await board._delivery("x", None, call, "2026-12-25", "2026-12-26",
+                              dict(id="account", timezone="America/Toronto"), row)
+        assert row["metrics"][0]["clicks"] == 4
+        assert [v["clicks"] for v in row["daily"]] == [1, 3]
+
+    anyio.run(check, 0)
+    try:
+        anyio.run(check, 1)
+    except board.provider.Unavailable:
+        return
+    raise AssertionError("Mismatched daily impressions must not be combined")
