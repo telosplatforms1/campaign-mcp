@@ -222,6 +222,8 @@ register_interface(server)
 def main() -> None:
     parser = argparse.ArgumentParser(prog="campaign-mcp")
     commands = parser.add_subparsers(dest="command", required=True)
+    updates = commands.add_parser("updates", help="Manage verified releases of the local MCP worker")
+    updates.add_argument("action", choices=["status", "enable", "check", "disable", "rollback"])
     console = commands.add_parser("search-console", help="Local Google Search Console connector")
     console.add_argument("action", choices=["connect", "status", "performance", "inspect", "sitemap", "submit", "keywords", "opportunities"])
     console.add_argument("--site", required=True)
@@ -300,6 +302,10 @@ def main() -> None:
     approve.add_argument("revision")
     approve.add_argument("platforms", nargs="+", choices=get_args(drafts.Platform))
     args = parser.parse_args()
+    if args.command == "updates":
+        from .updates import command
+        command(args.action)
+        return
     if args.command == "search-console":
         from . import search_console as sc
         if args.production:

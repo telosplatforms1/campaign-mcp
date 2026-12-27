@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "campaign-mcp"
-version = "0.1.0"
+version = "0.2.0"
 description = "Local MCP server for checking LinkedIn Ads and Reddit Ads connections"
 readme = "README.md"
 license = "MIT"

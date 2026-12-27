@@ -6,7 +6,7 @@ Use the local MCP server with Codex or Claude Code. Read [model routing, usage r
 
 ## Get started
 
-1. Install Distribution Factory locally with Python 3.11 or newer. For a downloaded wheel, run `uv tool install --reinstall ./campaign_mcp-0.1.0-py3-none-any.whl`. Set your MCP client’s command to `campaign-mcp` with argument `serve`. If you use the source checkout, the existing editable installation works. Reconnect the MCP server after updating.
+1. Install Distribution Factory locally with Python 3.11 or newer. For a downloaded wheel, run `uv tool install --reinstall ./campaign_mcp-0.2.0-py3-none-any.whl`. Set your MCP client’s command to `campaign-mcp` with argument `serve`. If you use the source checkout, the existing editable installation works. [Enable automatic worker updates](worker-updates.md) and reconnect once.
 2. Complete website setup with `distribution_setup`. Save the brand, topics and competitors. Include competitor domains or save them on the competitor boards.
 3. Call `distribution_automations` with the website and optional `client` of `codex` or `claude`. It returns a starter plan, existing schedules, monitoring coverage and setup requirements. Choose only the tasks you want. Existing Monitoring, discovery, scheduled chat jobs and weekly saved-ad tracking continue independently.
 4. Preview with `configure_distribution_automations`. After approval, repeat the same arguments with `confirm` set to true. Updates replace only the selected tasks for this website. Check the next run times with `distribution_automations`.

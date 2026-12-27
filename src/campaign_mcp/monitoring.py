@@ -380,20 +380,22 @@ def start():
 
     def poll():
         while True:
-            try:
-                jobs.run_search(due_only=True, monitoring_only=True)
-                from . import article_analysis
-                if jobs._path().exists():
-                    with jobs._db() as db:
-                        sites = [r[0] for r in db.execute("SELECT site FROM sweep_settings WHERE due IS NOT NULL")] if _exists(db) else []
-                    for site in sites:
-                        article_analysis.resume_reviews(site)
-            except Exception as error:
-                LOG.warning("Monitoring poll unavailable (%s)", type(error).__name__)
-            try:
-                jobs.run_local_clients()
-            except Exception as error:
-                LOG.warning("Local search poll unavailable (%s)", type(error).__name__)
+            from .worker_lifecycle import job
+            with job():
+                try:
+                    jobs.run_search(due_only=True, monitoring_only=True)
+                    from . import article_analysis
+                    if jobs._path().exists():
+                        with jobs._db() as db:
+                            sites = [r[0] for r in db.execute("SELECT site FROM sweep_settings WHERE due IS NOT NULL")] if _exists(db) else []
+                        for site in sites:
+                            article_analysis.resume_reviews(site)
+                except Exception as error:
+                    LOG.warning("Monitoring poll unavailable (%s)", type(error).__name__)
+                try:
+                    jobs.run_local_clients()
+                except Exception as error:
+                    LOG.warning("Local search poll unavailable (%s)", type(error).__name__)
             time.sleep(30)
 
     global _worker

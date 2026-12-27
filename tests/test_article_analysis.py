@@ -83,7 +83,8 @@ def test_automatic_reviews(scan, monkeypatch):
         def start(self):
             starts.append(self.run)
 
-    monkeypatch.setattr(ai.threading, "Thread", Thread)
+    from campaign_mcp import worker_lifecycle
+    monkeypatch.setattr(worker_lifecycle.threading, "Thread", Thread)
     assert not ai.resume_reviews(SITE)["pending"]
     assert ai.configure_comparison_reviews(SITE, "codex")["pending"] == [URL]
     assert ai.resume_reviews(SITE)["pending"] == [URL]

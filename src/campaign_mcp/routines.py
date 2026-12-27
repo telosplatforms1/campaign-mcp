@@ -571,10 +571,12 @@ def start():
 
     def loop():
         while True:
-            try:
-                poll()
-            except Exception as exc:
-                logging.getLogger(__name__).warning("Automation poll failed (%s)", type(exc).__name__)
+            from .worker_lifecycle import job
+            with job():
+                try:
+                    poll()
+                except Exception as exc:
+                    logging.getLogger(__name__).warning("Automation poll failed (%s)", type(exc).__name__)
             time.sleep(30)
 
     global _worker

@@ -294,6 +294,8 @@ def running_board() -> BoardServer:
     global _running
     with _starting:
         if _running is None:
+            from .worker_lifecycle import pin
+            pin()
             _running = BoardServer()
             threading.Thread(target=_running.run, name="creative-board", daemon=True).start()
     return _running

@@ -347,6 +347,8 @@ class _SignInPage:
                 else:
                     self._redirect(connections_page())
 
+        from .worker_lifecycle import pin
+        pin()
         server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         server.daemon_threads = True
         self.origin = f"http://127.0.0.1:{server.server_port}"

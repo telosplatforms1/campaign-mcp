@@ -326,10 +326,12 @@ async def due(*, force: bool = False):
 
 def worker():
     while True:
-        try:
-            asyncio.run(due())
-        except (OSError, sqlite3.Error, ValueError, RuntimeError, BrowserError):
-            print("Could not run competitor tracking. Will check again in one hour.", file=sys.stderr)
+        from .worker_lifecycle import job
+        with job():
+            try:
+                asyncio.run(due())
+            except (OSError, sqlite3.Error, ValueError, RuntimeError, BrowserError):
+                print("Could not run competitor tracking. Will check again in one hour.", file=sys.stderr)
         # Wake on the hour even when the process started mid-hour.
         time.sleep(3600 - time.time() % 3600)
 

@@ -2,7 +2,6 @@
 import hashlib
 import json
 import re
-import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -339,7 +338,8 @@ def resume_reviews(site, *, new_scan=False):
         start = pending and db.execute("""UPDATE comparison_automation SET lease=?
             WHERE site=? AND client=? AND lease<?""", (lease, site, client, time.time())).rowcount
     if start:
-        threading.Thread(target=_review_queue, args=(site, client, lease), daemon=True).start()
+        from .worker_lifecycle import track_thread
+        track_thread(_review_queue, (site, client, lease))
     return {"pending": pending, "failed": [p["url"] for p in missing if p["url"] not in pending]}
 
 

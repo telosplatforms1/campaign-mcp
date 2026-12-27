@@ -16,6 +16,8 @@ Distribution Factory is an open-source MCP server that runs on your computer. Yo
 
 ## Quick start
 
+Already installed? [Enable automatic worker updates for Claude Code and Codex](docs/worker-updates.md).
+
 Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and Git, then run these commands in a terminal. uv can install Python 3.11 or later for you.
 
 ```sh

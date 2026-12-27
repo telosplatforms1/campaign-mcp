@@ -37,6 +37,8 @@ Neither review changes ads, spends money or schedules recurring checks.
 
 ## Install locally
 
+Already installed? [Enable automatic worker updates for Claude Code and Codex](worker-updates.md).
+
 You'll need Git, [uv](https://docs.astral.sh/uv/getting-started/installation/) and either Codex or Claude Code. If you don't have Python 3.11 or later, uv can download it for you.
 
 ```sh
