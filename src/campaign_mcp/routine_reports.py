@@ -51,7 +51,7 @@ async def telos_actions(platforms, connected_only=False):
             return {"telos": "reconnect"}
         try:
             with anyio.fail_after(15):
-                response = await telos_sign_in.call_tool(
+                response = await telos_sign_in.report_read(
                     grant,
                     "ad_connections",
                     {"platforms": platforms} if platforms is not None else {},
@@ -86,7 +86,7 @@ async def telos_summary(platforms):
             return None
         try:
             with anyio.fail_after(15):
-                response = await telos_sign_in.call_tool(
+                response = await telos_sign_in.report_read(
                     grant, "ads_summary", {"days": 1, "platforms": platforms}
                 )
             data = history_sources.payload(response)

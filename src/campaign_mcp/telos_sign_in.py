@@ -31,6 +31,34 @@ class TelosError(ValueError):
     """A Telos sign-in or connection error safe to show in a client."""
 
 
+class RateLimited(TelosError):
+    """Server backoff for read-only callers. Never replay a write automatically."""
+    def __init__(self, seconds):
+        super().__init__("Telos rate limit reached. Retry later.")
+        self.seconds = seconds
+
+
+def _retry_after(error):
+    if isinstance(error, BaseExceptionGroup):
+        return max((_retry_after(child) for child in error.exceptions), default=0)
+    if isinstance(error, httpx.HTTPStatusError) and error.response.status_code == 429:
+        value = error.response.headers.get("retry-after", "5").strip()
+        return max(1, int(value)) if value.isdecimal() and len(value) <= 8 else 60
+    return 0
+
+
+async def report_read(saved, name, arguments):
+    """Retry a throttled scheduled report read once, respecting Retry-After."""
+    try:
+        return await call_tool(saved, name, arguments)
+    except RateLimited as error:
+        if error.seconds > 30:
+            raise
+        import anyio
+        await anyio.sleep(error.seconds + 1)
+    return await call_tool(saved, name, arguments)
+
+
 def mcp_url() -> str:
     return os.getenv("CAMPAIGN_MCP_TELOS_MCP_URL", MCP_URL)
 
@@ -401,6 +429,8 @@ async def call_tool(saved: oauth.Grant, name: str, arguments: dict):
             else:
                 oauth.credential_path("telos").unlink(missing_ok=True)
             raise TelosError("The Telos sign-in has ended. Use connect_ad_accounts for a new link.") from None
+        if seconds := _retry_after(error):
+            raise RateLimited(seconds) from None
         raise TelosError("Could not reach Telos. Check the result before repeating a change.") from None
 
 
