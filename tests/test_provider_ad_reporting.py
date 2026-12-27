@@ -104,3 +104,40 @@ def test_x_hourly_checks_the_echoed_window_and_keeps_missing_placement_visible()
     assert result["status"] == "unavailable"
     assert result["by_currency"] == {}
     assert "requested hourly window" in result["issues"][0]["message"]
+
+
+@pytest.mark.parametrize("fault", [None, "window", "shift", "missing"])
+def test_hourly_campaign_clicks_must_reconcile_per_hour(fault):
+    start, end = "2026-12-25T16:00:00Z", "2026-12-26T16:00:00Z"
+
+    async def call(name, args):
+        if name == "list_ads_accounts":
+            return {"data": [{"id": "account"}]}
+        if name == "list_funding_instruments":
+            return {"data": [{"id": "fund", "currency": "CAD"}]}
+        if name == "list_campaigns":
+            return {"data": [{"id": "one", "funding_instrument_id": "fund"},
+                             {"id": "other", "funding_instrument_id": "another"}]}
+        params = dict(args)
+        metrics = dict(billed_charge_local_micro=[100000] * 24, impressions=[10] * 24)
+        if args["entity"] == "CAMPAIGN":
+            assert args["entity_ids"] == "one"
+            metrics["clicks"] = [1] * 24
+            if fault == "shift":
+                metrics["impressions"][:2] = [9, 11]
+            if fault == "window":
+                params["start_time"] = end
+            if fault == "missing":
+                metrics["clicks"].pop()
+        elif args["placement"] == "PUBLISHER_NETWORK":
+            metrics = {}
+        return dict(request=dict(params=params), time_series_length=24, data=[
+            dict(id=args["entity_ids"], id_data=[dict(segment=None, metrics=metrics)])])
+
+    result = anyio.run(reporting.x_hourly_report, call, start, end)
+    if fault:
+        assert result["by_currency"] == {}
+    else:
+        assert result["status"] == "partial"
+        assert result["by_currency"]["CAD"]["clicks"] == 24
+        assert result["by_currency"]["CAD"]["spend"] == 2.4

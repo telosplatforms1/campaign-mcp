@@ -7,7 +7,7 @@ import anyio
 
 from .storage import managed_file
 from .sweep_checks import result
-from . import ad_results, history_sources, oauth, telos_sign_in
+from . import ad_results, history_sources, telos_sign_in
 
 AUTH = {
     "reconnect",
@@ -59,9 +59,10 @@ async def telos_actions(platforms, connected_only=False):
             rows = history_sources.payload(response).get("connections")
             if response.isError or not isinstance(rows, list):
                 continue
-            states = {
-                r.get("platform"): r.get("status") for r in rows if isinstance(r, dict)
-            }
+            states = {}
+            for row in rows:
+                if isinstance(row, dict) and states.get(row.get("platform")) not in ("connected", "expiring"):
+                    states[row.get("platform")] = row.get("status")
             actions = {
                 p: recovery(states.get(p, "unavailable"))
                 for p in (states if platforms is None else platforms)
@@ -102,34 +103,8 @@ async def telos_summary(platforms):
 
 
 async def provider_summary(platform, connector, day):
-    from . import ads_mcp, provider_ad_reporting as reporting
-
-    async def call(name, arguments):
-        if connector == "open_source":
-            try:
-                response = await anyio.to_thread.run_sync(
-                    ads_mcp.PLATFORMS[platform].call_tool, name, arguments
-                )
-            except (ads_mcp.AdsMCPError, oauth.GrantUnavailable):
-                raise reporting.Unavailable() from None
-        else:
-            grant = telos_sign_in.grant()
-            if not grant:
-                raise reporting.Unavailable()
-            try:
-                result = await telos_sign_in.call_tool(
-                    grant,
-                    platform + "_ads_call_tool",
-                    {"name": name, "arguments": arguments},
-                )
-            except telos_sign_in.TelosError:
-                raise reporting.Unavailable() from None
-            if result.isError:
-                raise reporting.Unavailable()
-            response = history_sources.payload(result)
-        return reporting.payload(response)
-
-    return await reporting.read(platform, call, day)
+    from . import scheduled_reviews
+    return await scheduled_reviews.provider_summary(platform, connector, day)
 
 
 def access_message(actions):

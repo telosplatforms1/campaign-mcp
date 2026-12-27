@@ -99,7 +99,7 @@ def review_server(home: Path):
         Telos Meta reporting sign-ins. Returns observed spend, impressions and clicks by currency,
         campaign totals, account coverage and gaps. Empty or unverifiable rows remain unavailable.
         """
-        return await _provider_hourly_report("meta", "Meta Ads", provider_ad_reporting.meta_hourly_report,
+        return await provider_report("meta", "Meta Ads", provider_ad_reporting.meta_hourly_report,
                                              starts_at, ends_at)
 
     @server.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=True))
@@ -109,13 +109,14 @@ def review_server(home: Path):
         Pass ISO 8601 timestamps with offsets and an exclusive end. Verified metrics are
         grouped by currency and account. Missing series stay unavailable.
         """
-        return await _provider_hourly_report("x", "X Ads", provider_ad_reporting.x_hourly_report,
+        return await provider_report("x", "X Ads", provider_ad_reporting.x_hourly_report,
                                              starts_at, ends_at)
 
     return server
 
 
-async def _provider_hourly_report(platform, label, read, starts_at, ends_at):
+async def provider_report(platform, label, read, *window):
+    """Read each saved sign-in and deduplicate advertisers across grants."""
     grant = telos_sign_in.grant()
     empty = {"accounts": [], "by_currency": {}}
     if not grant:
@@ -133,7 +134,7 @@ async def _provider_hourly_report(platform, label, read, starts_at, ends_at):
         if row.get("platform") != platform:
             continue
         if row.get("status") in ("connected", "expiring"):
-            report = await _hourly_connection(grant, platform, label, read, starts_at, ends_at, row.get("connection_id"))
+            report = await _report_connection(grant, platform, label, read, row.get("connection_id"), *window)
         else:
             report = dict(empty, status=recovery(row.get("status")))
         name = row.get("label")
@@ -148,7 +149,7 @@ async def _provider_hourly_report(platform, label, read, starts_at, ends_at):
     return provider_ad_reporting.combine_hourly(reports)
 
 
-async def _hourly_connection(grant, platform, label, read, starts_at, ends_at, cid):
+async def _report_connection(grant, platform, label, read, cid, *window):
     empty = {"accounts": [], "by_currency": {}}
 
     async def call(name, arguments):
@@ -156,7 +157,7 @@ async def _hourly_connection(grant, platform, label, read, starts_at, ends_at, c
             "name": name, "arguments": arguments, **({"ad_connection_id": cid} if cid else {}),
         })
         data = history_sources.payload(response)
-        if response.isError or data.get("error_code"):
+        if response.isError or data.get("error_code") or data.get("partial") or data.get("truncated"):
             code = data.get("error_code") or data.get("status")
             if code in AUTH:
                 raise provider_ad_reporting.Unavailable(f"Reconnect {label} for reporting.", "reconnect")
@@ -166,7 +167,7 @@ async def _hourly_connection(grant, platform, label, read, starts_at, ends_at, c
         return provider_ad_reporting.payload(data)
 
     try:
-        return await read(call, starts_at, ends_at)
+        return await read(call, *window)
     except (telos_sign_in.TelosError, TimeoutError):
         return dict(empty, status="retry" if telos_sign_in.grant() else "telos_reconnect")
     except provider_ad_reporting.Unavailable as error:
@@ -224,8 +225,16 @@ async def telos_summary(platforms):
     return None
 
 
+async def x_day_summary(day):
+    """Read the completed date in each X account's own reporting timezone."""
+    return await provider_report("x", "X Ads", provider_ad_reporting.x_day_report, day)
+
+
 async def provider_summary(platform, connector, day):
     from . import ads_mcp, provider_ad_reporting as reporting
+
+    if platform == "x" and connector == "telos":
+        return await x_day_summary(day)
 
     async def call(name, arguments):
         if connector == "open_source":

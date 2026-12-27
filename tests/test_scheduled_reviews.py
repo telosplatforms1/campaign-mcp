@@ -182,3 +182,29 @@ def test_hourly_uses_multiple_sign_ins_without_counting_shared_advertisers_twice
     assert len(report["accounts"]) == 3
     assert report["by_currency"]["CAD"]["impressions"] == 30
     assert float(report["by_currency"]["CAD"]["spend"]) == 6
+
+
+def test_daily_monitoring_deduplicates_x_signins(production, monkeypatch):
+    from campaign_mcp import routine_reports, provider_ad_reporting
+
+    async def remote(grant, tool, args):
+        if tool == "ad_connections":
+            data = {"connections": [dict(platform="x", status="connected", connection_id=k, label=k)
+                                    for k in ("default", "personal")]}
+        else:
+            data = {"id": args["ad_connection_id"]}
+        return CallToolResult(content=[], structuredContent=data)
+
+    async def report(call, day):
+        assert day == "2026-12-26"
+        cid = (await call("list_ads_accounts", {}))["id"]
+        ids = ["1"] if cid == "default" else ["1", "2"]
+        return dict(status="ok", accounts=[dict(account_id=k, by_currency={"CAD": dict(
+            clicks=1, impressions=20, spend=2)}) for k in ids], issues=[])
+
+    monkeypatch.setattr(telos_sign_in, "call_tool", remote)
+    monkeypatch.setattr(provider_ad_reporting, "x_day_report", report)
+    for reader in (reviews.provider_summary, routine_reports.provider_summary):
+        data = anyio.run(reader, "x", "telos", "2026-12-26")
+        assert data["by_currency"]["CAD"]["clicks"] == 2
+        assert [r["connection_label"] for r in data["accounts"]] == ["default", "personal"]

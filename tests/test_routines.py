@@ -425,3 +425,31 @@ def test_connected_advertising(monkeypatch):
     result = r.run_distribution_automation(SITE, "advertising")
     assert "CAD 20" in result["summary"]
     assert result["metrics"]["coverage"] == {"google": "ok"}
+
+
+def test_sync_x_routes_only_selected_accounts_once(monkeypatch):
+    from datetime import date
+    import asyncio
+    seen = []
+
+    async def call(session, tool, **params):
+        if tool == "ad_connections":
+            return dict(connections=[dict(platform="x", connection_id=k, status="connected") for k in ("a", "b")])
+        cid, name, args = params["ad_connection_id"], params["name"], params["arguments"]
+        if name == "list_ads_accounts":
+            return dict(data=[dict(id=i, timezone="UTC") for i in (["1", "3"] if cid == "a" else ["1", "2"])])
+        if name == "list_campaigns":
+            seen.append((cid, args["account_id"]))
+            return dict(data=[dict(id=cid)])
+        metrics = dict(clicks=[2]) if args["placement"] == "ALL_ON_TWITTER" else {}
+        return dict(request=dict(params=args), data=[dict(id=cid, id_data=[dict(segment=None, metrics=metrics)])])
+
+    monkeypatch.setattr(clicks, "call", call)
+    day = date(2026, 12, 20)
+    configs = [clicks.Account(platform="x", account_id=i) for i in ("1", "2")]
+
+    async def run():
+        return [row async for row in clicks.x_campaign_clicks(None, day, day, configs)]
+
+    assert asyncio.run(run()) == [(str(day), "a", 2), (str(day), "b", 2)]
+    assert seen == [("a", "1"), ("b", "2")]

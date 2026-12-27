@@ -125,9 +125,6 @@ async def _report(site, platforms, end):
             raise metrics.Unavailable()
         return metrics.payload(data)
 
-    async def meta(name, args):
-        return await call("meta_ads_call_tool", name=name, arguments=args)
-
     platforms_data = {}
     actions = await call("ad_connections", **({"platforms": platforms} if platforms else {}))
     totals = defaultdict(list)
@@ -135,15 +132,28 @@ async def _report(site, platforms, end):
         key = entry["platform"]
         if platforms and key not in platforms:
             continue
+        if grant and key in ("x", "meta"):
+            if key in platforms_data:
+                continue
+            if not any(r["platform"] == key and r["status"] in ("connected", "expiring")
+                       for r in actions["connections"]):
+                platforms_data[key] = {"status": entry["status"]}
+                continue
+            from . import scheduled_reviews
+            reader = metrics.x_hourly_report if key == "x" else metrics.meta_hourly_report
+            report = await scheduled_reviews.provider_report(
+                key, "X Ads" if key == "x" else "Meta Ads", reader, start.isoformat(), end.isoformat())
+            platforms_data[key] = report
+            for code, point in report["by_currency"].items():
+                totals[code].append((metrics.amount(point["spend"]), point["impressions"], point["clicks"]))
+            continue
         if entry["status"] not in ("connected", "expiring"):
             platforms_data[key] = {"status": entry["status"]}
             continue
         report = {"status": "hourly_unavailable", "accounts": [], "issues": []}
         platforms_data[key] = report
         try:
-            if key == "meta" and grant:
-                report.update(await metrics.meta_hourly_report(meta, start.isoformat(), end.isoformat()))
-            elif key in ("google", "reddit"):
+            if key in ("google", "reddit"):
                 if key == "google":
                     accounts = [
                         {"id": s.removeprefix("customers/")}
@@ -193,7 +203,7 @@ async def _report(site, platforms, end):
 def ad_performance_last_day(
     website: str, platforms: list[monitoring.Platform] | None = None, ends_at: str = ""
 ) -> dict:
-    """Read 24 elapsed hours of Google, Reddit and Telos Meta campaign delivery. Other providers show coverage only.
+    """Read 24 elapsed hours of Google, Reddit, Meta and X delivery. Other providers show coverage only.
     Defaults to the last full UTC hour. No calendar-day substitutes. Accounts belong to the connected profile."""
     with store(website) as (_, site, _, _):
         pass
