@@ -66,7 +66,9 @@ def review_server(home: Path):
             grant = telos_sign_in.grant()
             if not grant:
                 raise ValueError("Reconnect Telos through review_preflight before reading ad accounts.")
-            return await telos_sign_in.call_tool(grant, name, arguments or {})
+            if name in ("connect_ad_accounts", "complete_ad_sign_in"):
+                return await telos_sign_in.call_tool(grant, name, arguments or {})
+            return await telos_sign_in.report_read(grant, name, arguments or {})
 
     server = Reviews("Distribution Factory scheduled reviews", instructions=(
         "Only for production scheduled reviews and their recovery. Start with review_preflight. "
@@ -123,7 +125,7 @@ async def provider_report(platform, label, read, *window):
         return dict(empty, status="telos_reconnect")
 
     try:
-        response = await telos_sign_in.call_tool(grant, "ad_connections", {"platforms": [platform]})
+        response = await telos_sign_in.report_read(grant, "ad_connections", {"platforms": [platform]})
         rows = history_sources.payload(response).get("connections")
         if response.isError or not isinstance(rows, list):
             return dict(empty, status="retry")
@@ -153,9 +155,12 @@ async def _report_connection(grant, platform, label, read, cid, *window):
     empty = {"accounts": [], "by_currency": {}}
 
     async def call(name, arguments):
-        response = await telos_sign_in.call_tool(grant, platform + "_ads_call_tool", {
-            "name": name, "arguments": arguments, **({"ad_connection_id": cid} if cid else {}),
-        })
+        try:
+            response = await telos_sign_in.report_read(grant, platform + "_ads_call_tool", {
+                "name": name, "arguments": arguments, **({"ad_connection_id": cid} if cid else {}),
+            })
+        except telos_sign_in.TelosError:
+            raise provider_ad_reporting.Unavailable(f"Could not read {label}.", "retry") from None
         data = history_sources.payload(response)
         if response.isError or data.get("error_code") or data.get("partial") or data.get("truncated"):
             code = data.get("error_code") or data.get("status")
@@ -185,7 +190,7 @@ async def telos_actions(platforms, connected_only=False):
             return {"telos": "reconnect"}
         try:
             with anyio.fail_after(15):
-                response = await telos_sign_in.call_tool(
+                response = await telos_sign_in.report_read(
                     grant, "ad_connections", {"platforms": platforms} if platforms is not None else {})
             rows = history_sources.payload(response).get("connections")
             if response.isError or not isinstance(rows, list):
@@ -214,7 +219,7 @@ async def telos_summary(platforms):
             return None
         try:
             with anyio.fail_after(15):
-                response = await telos_sign_in.call_tool(
+                response = await telos_sign_in.report_read(
                     grant, "ads_summary", {"days": 1, "platforms": platforms})
             data = history_sources.payload(response)
             if (not response.isError and isinstance(data.get("by_currency"), dict)
@@ -247,7 +252,7 @@ async def provider_summary(platform, connector, day):
             if not grant:
                 raise reporting.Unavailable()
             try:
-                result = await telos_sign_in.call_tool(grant, platform + "_ads_call_tool",
+                result = await telos_sign_in.report_read(grant, platform + "_ads_call_tool",
                                                         {"name": name, "arguments": arguments})
             except telos_sign_in.TelosError:
                 raise reporting.Unavailable() from None

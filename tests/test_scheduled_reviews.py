@@ -208,3 +208,18 @@ def test_daily_monitoring_deduplicates_x_signins(production, monkeypatch):
         data = anyio.run(reader, "x", "telos", "2026-12-26")
         assert data["by_currency"]["CAD"]["clicks"] == 2
         assert [r["connection_label"] for r in data["accounts"]] == ["default", "personal"]
+
+
+def test_throttled_report_read_retries_once(monkeypatch):
+    import httpx
+    response = httpx.Response(429, headers={"Retry-After": "3"})
+    error = httpx.HTTPStatusError("busy", request=httpx.Request("GET", "https://example.com"), response=response)
+    delay = telos_sign_in._retry_after(ExceptionGroup("MCP", [error]))
+    assert delay == 3
+    remote = AsyncMock(side_effect=[telos_sign_in.RateLimited(delay), "ok"])
+    sleep = AsyncMock()
+    monkeypatch.setattr(telos_sign_in, "call_tool", remote)
+    monkeypatch.setattr(anyio, "sleep", sleep)
+    assert anyio.run(telos_sign_in.report_read, object(), "ad_connections", {}) == "ok"
+    sleep.assert_awaited_once_with(4)
+    assert remote.await_count == 2

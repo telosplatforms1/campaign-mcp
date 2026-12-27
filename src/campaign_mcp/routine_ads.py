@@ -119,7 +119,7 @@ async def _report(site, platforms, end):
     async def call(tool, **args):
         if not grant:
             return await asyncio.to_thread(readers[tool], **args)
-        response = await telos_sign_in.call_tool(grant, tool, args)
+        response = await telos_sign_in.report_read(grant, tool, args)
         data = history_sources.payload(response)
         if response.isError or data.get("error_code") or data.get("partial") or data.get("truncated"):
             raise metrics.Unavailable()
