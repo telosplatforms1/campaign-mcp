@@ -125,15 +125,46 @@ def midnight(day, config):
 
 
 async def x(s, a, b, config):
+    async for row in x_campaign_clicks(s, a, b, [config]):
+        yield row
+
+
+async def x_campaign_clicks(s, a, b, accounts):
+    """Resolve the configured advertisers to sign-ins without exporting other accounts."""
+    from .provider_ad_reporting import pages
+
+    pending = {config.account_id: config for config in accounts}
+    connections = await call(s, "ad_connections", platforms=["x"])
+    for entry in connections["connections"]:
+        if entry["platform"] != "x" or entry["status"] not in ("connected", "expiring"):
+            continue
+        selection = {"ad_connection_id": entry["connection_id"]} if entry.get("connection_id") else {}
+
+        async def read(name, arguments):
+            return await call(s, "x_ads_call_tool", name=name, arguments=arguments, **selection)
+
+        for account in await pages(read, "list_ads_accounts", {}, "data"):
+            config = pending.get(account["id"])
+            if not config:
+                continue
+            if account["timezone"] != config.timezone:
+                raise ValueError("X reporting timezone differs from the configured day")
+            async for row in _x_rows(read, a, b, config):
+                yield row
+            del pending[account["id"]]
+        if not pending:
+            return
+    raise ValueError("An expected X advertiser was unavailable")
+
+
+async def _x_rows(read, a, b, config):
+    from .provider_ad_reporting import pages, count as click_count
+
     account = config.account_id
     args = dict(account_id=account, with_deleted=True)
-    ids = []
-    while True:
-        r = await call(s, "x_ads_call_tool", name="list_campaigns", arguments=args)
-        ids.extend(v["id"] for v in r["data"])
-        if not r.get("next_cursor"):
-            break
-        args["cursor"] = r["next_cursor"]
+    ids = [item["id"] for item in await pages(read, "list_campaigns", args, "data")]
+    if len(set(ids)) != len(ids):
+        raise ValueError("Duplicate X campaign")
     for pos in range(0, len(ids), 20):
         totals = {}
         for placement in ["ALL_ON_TWITTER", "PUBLISHER_NETWORK"]:
@@ -147,18 +178,28 @@ async def x(s, a, b, config):
                 metric_groups="ENGAGEMENT",
                 placement=placement,
             )
-            r = await call(s, "x_ads_call_tool", name="get_account_stats", arguments=stats)
+            r = await read("get_account_stats", stats)
+            params = r["request"]["params"]
+            if (any(params[k] != stats[k] for k in ("granularity", "placement", "entity"))
+                    or any(datetime.fromisoformat(params[k]) != datetime.fromisoformat(stats[k])
+                           for k in ("start_time", "end_time"))
+                    or sorted(item["id"] for item in r["data"]) != sorted(ids[pos:pos + 20])):
+                raise ValueError("Unexpected X reporting scope")
             for v in r["data"]:
-                for segment in v["id_data"]:
-                    clicks = segment["metrics"]["clicks"]
-                    if clicks is None:
-                        continue
-                    if len(clicks) != (b - a).days + 1:
-                        raise ValueError("incomplete")
-                    for i, count in enumerate(clicks):
-                        if count is not None:
-                            key = (str(a + i * DAY), v["id"])
-                            totals[key] = totals.get(key, 0) + int(count)
+                if len(v["id_data"]) != 1 or v["id_data"][0]["segment"] is not None:
+                    raise ValueError("Unexpected X breakdown")
+                metrics = v["id_data"][0]["metrics"]
+                clicks = metrics.get("clicks")
+                if clicks is None:
+                    if any(metrics.get("impressions") or []):
+                        raise ValueError("Missing X clicks")
+                    continue
+                if len(clicks) != (b - a).days + 1:
+                    raise ValueError("incomplete")
+                for i, count in enumerate(clicks):
+                    if count is not None:
+                        key = (str(a + i * DAY), v["id"])
+                        totals[key] = totals.get(key, 0) + click_count(count)
         for key, n in totals.items():
             yield *key, n
 

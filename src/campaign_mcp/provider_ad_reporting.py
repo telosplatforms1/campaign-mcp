@@ -221,14 +221,25 @@ async def meta_hourly_report(call, starts_at, ends_at):
             "by_currency": summary._rollup(totals)[1], "accounts": reported, "issues": issues}
 
 
+def _verify_x_hours(response, query, periods):
+    params = response["request"]["params"]
+    if (response["time_series_length"] != periods or params["granularity"] != "HOUR"
+            or params["placement"] != query["placement"]
+            or any(datetime.fromisoformat(params[k]) != datetime.fromisoformat(query[k])
+                   for k in ("start_time", "end_time"))):
+        raise Unavailable("X did not confirm the requested hourly window.")
+
+
 async def _campaign_clicks(call, query, ids, spend, impressions, periods):
-    """Only supplement missing X clicks when each day's delivery reconciles."""
+    """Only supplement missing X clicks when each interval's delivery reconciles."""
     if not ids or len(set(ids)) != len(ids):
         raise Unavailable()
     totals = [[0, 0, 0] for _ in range(periods)]
     for offset in range(0, len(ids), 20):
         batch = ids[offset:offset + 20]
         response = await call("get_account_stats", dict(query, entity="CAMPAIGN", entity_ids=",".join(batch)))
+        if query["granularity"] == "HOUR":
+            _verify_x_hours(response, query, periods)
         rows = response["data"]
         if len(rows) != len(batch) or {r["id"] for r in rows} != set(batch):
             raise Unavailable()
@@ -285,12 +296,7 @@ def x_reader(call, day=None, end_day=None, *, daily=None, window=None):
                     metric_groups="ENGAGEMENT,BILLING", placement=placement)
                 response = await call("get_account_stats", query)
                 if window:
-                    params = response["request"]["params"]
-                    if (response["time_series_length"] != periods or params["granularity"] != granularity
-                            or params["placement"] != placement
-                            or datetime.fromisoformat(params["start_time"]) != start
-                            or datetime.fromisoformat(params["end_time"]) != end):
-                        raise Unavailable("X did not confirm the requested hourly window.")
+                    _verify_x_hours(response, query, periods)
                 rows = {row["id"]: row["id_data"] for row in response["data"]}
                 if len(rows) != len(response["data"]) or set(rows) != set(batch):
                     raise Unavailable()
@@ -304,7 +310,7 @@ def x_reader(call, day=None, end_day=None, *, daily=None, window=None):
                         if missing_placements is not None:
                             missing_placements.add(placement)
                         continue
-                    if (daily is not None and clicks is None and isinstance(spend, list)
+                    if (clicks is None and isinstance(spend, list)
                             and isinstance(impressions, list) and len(spend) == len(impressions) == periods):
                         if campaigns is None:
                             campaigns = await pages(call, "list_campaigns",
@@ -332,7 +338,17 @@ def x_reader(call, day=None, end_day=None, *, daily=None, window=None):
 
 async def x_hourly_report(call, starts_at, ends_at):
     window = _hour_window(starts_at, ends_at)
-    accounts, report = x_reader(call, window=window)
+    result = await _x_accounts(call, window=window)
+    return dict(result, report="X Ads Funding Instrument by Hour",
+                starts_at=window[0].isoformat(), ends_at=window[1].isoformat())
+
+
+async def x_day_report(call, day):
+    return await _x_accounts(call, day=day)
+
+
+async def _x_accounts(call, *, day=None, window=None):
+    accounts, report = x_reader(call, day=day, window=window, daily=[] if day else None)
     totals = defaultdict(list)
     reported, issues = [], []
     seen = set()
@@ -346,7 +362,7 @@ async def x_hourly_report(call, starts_at, ends_at):
             try:
                 rows = await report(account, missing_placements)
             except (KeyError, TypeError, AttributeError, IndexError, DecimalException, ValueError) as error:
-                message = str(error) if isinstance(error, Unavailable) and str(error) else "X returned no verifiable hourly metrics."
+                message = str(error) if isinstance(error, Unavailable) and str(error) else "X returned no verifiable delivery metrics."
                 issues.append({"account_id": ident, "name": account.get("name"),
                                "status": getattr(error, "status", "unavailable"), "message": message})
                 continue
@@ -358,17 +374,20 @@ async def x_hourly_report(call, starts_at, ends_at):
                              "by_currency": summary._rollup(account_totals)[1]})
             if missing_placements:
                 issues.append({"account_id": ident, "name": account.get("name"), "status": "partial",
-                               "message": "X omitted hourly metrics for some funding sources or placements.",
+                               "message": "X omitted metrics for some funding sources or placements.",
                                "placements_with_missing_metrics": sorted(missing_placements)})
-    start, end = window
-    return {"report": "X Ads Funding Instrument by Hour",
-            "starts_at": start.isoformat(), "ends_at": end.isoformat(),
+    return {
             "status": ("partial" if issues else "ok") if reported else ("unavailable" if issues else "no_accounts"),
             "by_currency": summary._rollup(totals)[1], "accounts": reported, "issues": issues}
 
 
 async def read(platform, call, day):
-    accounts, report = (meta_reader if platform == "meta" else x_reader)(call, day)
+    if platform == "x":
+        try:
+            return await x_day_report(call, day)
+        except (ValueError, KeyError, TypeError, IndexError, DecimalException, TimeoutError):
+            return {"status": "unavailable", "by_currency": {}}
+    accounts, report = meta_reader(call, day)
     totals, reported, missing = defaultdict(list), 0, 0
     try:
         with anyio.fail_after(45):
