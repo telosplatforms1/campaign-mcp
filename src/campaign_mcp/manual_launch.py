@@ -31,6 +31,8 @@ def review(board_id, command):
         raise drafts.DraftError("Manual launches are unavailable in reporting-only mode.")
     with boards._database() as db:
         board = boards._current(db, board_id, command.expected_revision)
+        if issue := campaign_research.board_issue(db, board_id):
+            raise drafts.DraftError(issue)
         item = boards._item(board, command.item_id)
         if board.get("competitor_of") or item["status"] != "approved" or item.get("result"):
             raise drafts.DraftError("Approve the current creative before reviewing delivery.")
@@ -49,7 +51,6 @@ def review(board_id, command):
         if not approved and not item["media_ids"]:
             raise drafts.DraftError("This placement has no approved copy or media.")
     try:
-        campaign_research.before_tool("create_approved_ad", {"website": page["public_url"]})
         check = campaign_pages.check_board_attribution(board_id, command.expected_revision, item["id"], "")
     except drafts.DraftError:
         raise

@@ -464,13 +464,13 @@ def _workflow(website: str, *, paid: bool = False, include_ads: bool = False) ->
     )
 
 
-def campaign(topic: str = "", website: str = "") -> str:
+def campaign(topic: str = "", website: str = "", board_id: str | None = None) -> str:
     """Call first for each paid campaign start or resume, even after an audit. Opens a new research
-    run. Use campaign_research_status to continue the same run. Do not call again to draft its ads."""
+    run. Supply board_id to refresh only that campaign. Use campaign_research_status to continue the same run. Do not call again to draft its ads."""
     website = website.strip() or onboarding.website_in(topic)
     managed.setup_campaign()
     start = onboarding.current(website)
-    research_step = campaign_research.begin(start.brand, topic)
+    research_step = campaign_research.begin(start.brand, topic, board_id)
     if not start.brand or "." not in start.brand:
         return start.instructions() + "\n" + research_step
     if telos_sign_in.isolated():

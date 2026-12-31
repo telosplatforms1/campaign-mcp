@@ -19,7 +19,7 @@ from uuid import uuid4
 import httpx
 from pydantic import BaseModel, Field, field_validator
 
-from . import audience_rules, competitor_signals, creative_history, drafts, landing_pages
+from . import campaign_research, audience_rules, competitor_signals, creative_history, drafts, landing_pages
 from .drafts import DraftError
 
 MAX_VIDEO_BYTES = 200 * 1024 * 1024
@@ -294,6 +294,8 @@ def _read(connection: sqlite3.Connection, board_id: str) -> dict[str, Any]:
     issues = {item["id"]: message for item in board["items"]
               if not board.get("competitor_of") and item["status"] != "ran"
               and (message := audience_rules.issue(item))}
+    if not board.get("competitor_of") and (issue := campaign_research.board_issue(connection, board_id)):
+        extra["research_issue"] = issue
     if issues:
         extra["targeting_issues"] = issues
     from .campaign_pages import describe, results
@@ -324,9 +326,12 @@ def _current(connection: sqlite3.Connection, board_id: str, expected_revision: s
     return current["board"]
 
 
-def save_creative_board(board: Board, board_id: str | None = None, expected_revision: str | None = None) -> dict[str, Any]:
+def save_creative_board(board: Board, board_id: str | None = None, expected_revision: str | None = None,
+                        research_run_id: str | None = None) -> dict[str, Any]:
     """Save a campaign: its name, graphics and copy, with each graphic shown in its placement.
 
+    For a new board outside the original session, supply its research_run_id and website
+    as landing_page.site. Edits retain the existing research automatically.
     Create the campaign as soon as its topic is known, with a name and no items, so it appears
     in the user's list of campaigns. That needs no creative references. Keep one board ID for
     the whole campaign and add to it. Save the first picture here too, and give the link from
@@ -358,10 +363,15 @@ def save_creative_board(board: Board, board_id: str | None = None, expected_revi
     if (board_id is None) != (expected_revision is None):
         raise DraftError("Supply both the board ID and expected revision when editing a campaign.")
     proposed = board.model_dump(mode="json")
+    bound = None
+    if research_run_id and (board_id or proposed["competitor_of"]):
+        raise DraftError("Only specify research_run_id when creating a new campaign.")
     if not proposed["competitor_of"]:
-        from .campaign_research import _bound
-        bound = _bound()
-        if bound and bound[0] and not (proposed["landing_page"] or {}).get("site"):
+        bound = campaign_research._bound()
+        if research_run_id:
+            site = (proposed["landing_page"] or {}).get("site") or proposed["brand"]
+            bound = (campaign_research._domain(site), research_run_id)
+        if not board_id and bound and bound[0] and not (proposed["landing_page"] or {}).get("site"):
             proposed["landing_page"] = {**(proposed["landing_page"] or {}), "site": bound[0]}
     if unknown := {item["placement"] for item in proposed["items"]} - _placements().keys():
         raise DraftError(f"Use placement keys from list_placements. Unknown: {', '.join(sorted(unknown))}")
@@ -422,7 +432,11 @@ def save_creative_board(board: Board, board_id: str | None = None, expected_revi
             else:
                 item.update(status="ran" if item["result"] or proposed["competitor_of"] else "proposed", note="", user_edited=[])
         proposed["items"] += [item for item in previous.values() if refreshing or item["status"] == "skipped"]
-        return _write(connection, board_id or uuid4().hex, proposed)
+        key = board_id or uuid4().hex
+        if not board_id and not proposed["competitor_of"] and bound and bound[0]:
+            connection.execute("BEGIN IMMEDIATE")
+            campaign_research.attach(connection, key, proposed, campaign_research._load(connection, *bound))
+        return _write(connection, key, proposed)
 
 
 def get_creative_board(board_id: str | None = None) -> dict[str, Any]:
@@ -596,6 +610,8 @@ def decide(board_id: str, expected_revision: str, item_ids: list[str], status: D
         board = _current(connection, board_id, expected_revision)
         items = [_item(board, item_id) for item_id in item_ids]
         if status == "approved" and not board.get("competitor_of"):
+            if issue := campaign_research.board_issue(connection, board_id):
+                raise DraftError(issue)
             for item in items:
                 if message := audience_rules.issue(item):
                     raise DraftError(f"Check targeting for {_placements()[item['placement']]['name']}. {message}")

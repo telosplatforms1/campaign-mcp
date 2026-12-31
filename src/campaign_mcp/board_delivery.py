@@ -68,6 +68,8 @@ class Command(BaseModel):
 
 def snapshot(board_id, cmd):
     data = boards.get_creative_board(board_id)
+    if issue := data.get("research_issue"):
+        raise DraftError(issue)
     if data["revision"] != cmd.expected_revision:
         raise boards.BoardChanged("The campaign changed. Review the latest placement.")
     board = data["board"]
@@ -727,7 +729,7 @@ def verify_plan(board_id, cmd, row, provider, ref):
 
 
 async def transfer(board_id, cmd):
-    from . import campaign_pages, campaign_research
+    from . import campaign_pages
 
     grant = telos_sign_in.grant()
     if (
@@ -767,10 +769,6 @@ async def transfer(board_id, cmd):
         cmd = cmd.model_copy(update={"start": window["start"], "end": window.get("end") or ""})
         if cmd.action == "prepare" or window["start"] == "now":
             schedule(cmd, spend["period"] == "total")
-    try:
-        campaign_research.before_tool("create_approved_ad", {"website": row["url"]})
-    except campaign_research.ResearchRequired as error:
-        raise DraftError(str(error)) from error
     hosted_x = provider == "x" and bool(grant)
     if hosted_x:
         selected = row.get("x_account")

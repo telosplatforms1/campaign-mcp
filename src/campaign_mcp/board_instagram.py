@@ -31,6 +31,8 @@ class Command(BaseModel):
 
 def _plan(board_id, cmd):
     data = boards.get_creative_board(board_id)
+    if issue := data.get("research_issue"):
+        raise DraftError(issue)
     if data["revision"] != cmd.expected_revision:
         raise boards.BoardChanged("Campaign changed. Reload and review the current version.")
     item = next((i for i in data["board"]["items"] if i["id"] == cmd.item_id), None)
