@@ -353,3 +353,35 @@ def test_estimate_preserves_legacy_targeting(isolated):
     finally:
         server.server.should_exit = True
         thread.join(3)
+
+
+@pytest.mark.skipif(not os.getenv("DF_TEST_CHROMIUM"), reason="Requires local Chrome")
+def test_account_currency_mismatch(isolated):
+    pw = pytest.importorskip("playwright.sync_api")
+    data = example("linkedin_post")
+    ident = data["board_id"]
+    item = data["board"]["items"][0]["id"]
+    saved = boards.edit_item(ident, item, data["revision"],
+        targeting=boards.AudiencePlan(countries=["CA"]),
+        spend=boards.SpendPlan(currency="USD", amount_minor=7000, period="daily"))
+    approved = boards.decide(ident, saved["revision"], [item], "approved")
+    server = board_server.BoardServer()
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    try:
+        with pw.sync_playwright() as driver:
+            browser = driver.chromium.launch(executable_path=os.environ["DF_TEST_CHROMIUM"])
+            page = browser.new_page(viewport={"width":1440,"height":920})
+            page.route("**/provider-draft", lambda r:r.fulfill(json={
+                "accounts":[dict(id="1",name="Example",currency="CAD")],"paid_launch":True}))
+            page.goto(server.link(ident))
+            panel = page.locator(".panel")
+            pw.expect(panel.get_by_text("account bills in USD", exact=False)).to_be_visible()
+            pw.expect(panel.get_by_role("button", name="Edit budget currency")).to_be_visible()
+            panel.get_by_role("button", name="Edit budget currency").click()
+            pw.expect(panel.get_by_label("Currency",exact=True)).to_be_focused()
+            assert boards.get_creative_board(ident)["revision"] == approved["revision"]
+            browser.close()
+    finally:
+        server.server.should_exit = True
+        thread.join(3)

@@ -145,6 +145,22 @@ function providerReview(board, item, current) {
         if (!single) button.textContent=data.staged?'Review paid launch':'Resume setup';
         return;
       }
+      if (!data.accounts.length) throw new Error('No connected ad accounts found.');
+      const eligible = data.accounts.filter(row=>!row.currency || row.currency===item.spend.currency);
+      if (!eligible.length) {
+        const currencies = [...new Set(data.accounts.map(row=>row.currency))].join(', ');
+        const edit = h('button',{type:'button',class:'plain',onclick:()=>{
+          const section=board.panel.querySelector('[data-section="Budget & schedule"]');
+          section.open=true;
+          const currency=section.querySelector('[aria-label="Currency"]');
+          currency.scrollIntoView({block:'center'});
+          currency.focus();
+        }},'Edit budget currency');
+        feedback.textContent='No connected '+platform+' account bills in '+item.spend.currency+
+          '. Available currencies include '+currencies+'. Changing currency keeps the amount and requires a new approval.';
+        controls.replaceChildren(edit,h('a',{href:'/connectors'},'Check connections'));
+        return;
+      }
       const select=choose('account',data.accounts);
       if (inputs.group) choose('group',[]);
       fields.hidden=false;
@@ -171,7 +187,6 @@ function providerReview(board, item, current) {
         button.disabled=false;
       };
       select.onchange=()=>change().catch(failed);
-      if (!data.accounts.length) throw new Error('No connected ad accounts found.');
       await change();
     } catch(error) { failed(error); }
   }
