@@ -222,6 +222,7 @@ function targetField(view, item) {
 }
 
 export function manualReason(view,item) {
+  if (view.data?.targeting_issues?.[item.id]) return view.data.targeting_issues[item.id];
   const capability = view.providerDrafts;
   const placement = item.placement;
   if (placement === 'instagram_carousel') return '';
@@ -309,7 +310,7 @@ export function xAccountField(view, item) {
   return field;
 }
 
-function setupMode(view,item) {
+export function setupMode(view,item) {
   const manual = manualReason(view,item);
   if (!manual && item.placement === 'linkedin_post' && item.spend?.period === 'total' && !item.spend.schedule?.end)
     return 'Choose a start and end for this total budget';

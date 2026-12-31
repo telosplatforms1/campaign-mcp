@@ -338,6 +338,8 @@ def test_estimate_preserves_legacy_targeting(isolated):
             page.goto(server.link(ident))
             panel = page.locator(".panel")
             panel.locator(".audience-editor summary").click()
+            pw.expect(panel.get_by_role("button", name="Fix targeting")).to_be_visible()
+            assert not panel.get_by_role("button", name="Approve", exact=True).count()
             pw.expect(panel.get_by_text("Preview only.", exact=False)).to_be_visible()
             with page.expect_request("**/api/targeting", timeout=4000) as req:
                 panel.get_by_role("button", name="Estimate LinkedIn audience").click()
@@ -345,6 +347,8 @@ def test_estimate_preserves_legacy_targeting(isolated):
             pw.expect(panel.get_by_text("550,000 estimated members")).to_be_visible()
             assert not writes
             assert boards.get_creative_board(ident)["revision"] == saved["revision"]
+            panel.get_by_role("button", name="Change draft to English and any age").click()
+            pw.expect(panel.get_by_role("button", name="Approve", exact=True)).to_be_visible()
             browser.close()
     finally:
         server.server.should_exit = True

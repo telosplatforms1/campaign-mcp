@@ -1,5 +1,5 @@
 import { livePanel } from './live.js';
-import { editorSection, deliveryFields, spendSummary } from './delivery.js';
+import { editorSection, deliveryFields, spendSummary, setupMode } from './delivery.js';
 import { wording } from './translation.js';
 import { manualReview } from './manual.js';
 import { instagramReview } from './instagram.js';
@@ -368,6 +368,14 @@ class BoardView {
         this.pending.delete(id);
         try {
           this.adopt(await this.send(`/items/${id}`, 'PATCH', waiting));
+          if (waiting.targeting && !this.pending.get(id)?.targeting) {
+            this.renderBar();
+            if (this.selected === id && this.verdict?.isConnected) {
+              const mode = this.panel.querySelector('.setup-note');
+              if (mode) mode.textContent = setupMode(this, this.current);
+              this.verdict.replaceWith(this.verdict = this.renderDecision(this.current));
+            }
+          }
         } catch (error) {
           if (this.offline) {
             const newer = this.pending.get(id) || {};
@@ -406,8 +414,23 @@ class BoardView {
     this.say(message);
   }
 
+  reviewTargeting(item) {
+    this.select(item.id);
+    const panel = this.panel.querySelector('.audience-editor');
+    if (panel) {
+      panel.open = true;
+      panel.querySelector('summary').focus();
+      panel.scrollIntoView({block:'start'});
+    }
+    this.say(this.data.targeting_issues?.[item.id] || 'Check targeting before approving.');
+  }
+
   async decide(items, status, note = '') {
     if (!await this.save()) return;
+    if (status === 'approved') {
+      const blocked = items.find(item => this.data.targeting_issues?.[item.id]);
+      if (blocked) return this.reviewTargeting(blocked);
+    }
     try {
       this.adopt(await this.send('/decision', 'POST', { item_ids: items.map((item) => item.id), status, note }));
       this.render();
@@ -568,7 +591,11 @@ class BoardView {
     this.heading.textContent = this.aggregate ? board.name + ' (' + this.visible().length + ')' : board.name;
     if (this.page.isConnected) document.title = board.name;
     this.named?.show(board.name);
-    this.approveAll.replaceChildren(ready.length > 1 ? h('button', { type: 'button', class: 'plain', onclick: () => this.decide(ready, 'approved') }, `Approve all ${ready.length}`) : '');
+    const blocked = ready.filter(item => this.data.targeting_issues?.[item.id]);
+    this.approveAll.replaceChildren(ready.length > 1 ? h('button', {
+      type: 'button', class: 'plain', onclick: () => blocked.length
+        ? this.reviewTargeting(blocked[0]) : this.decide(ready, 'approved')
+    }, blocked.length ? `Fix targeting (${blocked.length})` : `Approve all ${ready.length}`) : '');
     this.bar.hidden = !this.items.length;
     this.toolbarOptions.replaceChildren(...this.items.length ? [
       this.data.auction_context?.length > 0 && h('details', { class: 'auction' },
@@ -886,6 +913,9 @@ class BoardView {
   }
 
   renderDecision(item) {
+    const issue = this.data.targeting_issues?.[item.id];
+    const manualOnly = this.manual(item) && this.providerDrafts?.placements &&
+      !this.providerDrafts.placements.includes(item.placement);
     const asking = h('form', { class: 'asking', hidden: true, onsubmit: (event) => {
       event.preventDefault();
       this.decide([item], 'changes_requested', note.value.trim());
@@ -893,12 +923,16 @@ class BoardView {
     const note = h('textarea', { rows: 3, maxLength: 2000, 'aria-label': 'What should change?', placeholder: 'What should change?' });
     asking.append(note, h('button', { type: 'submit', class: 'solid' }, 'Send request'));
     return h('section', { class: 'decision' },
+      issue ? h('div',{class:'provider-warning',role:'alert'},issue)
+        : manualOnly && item.status !== 'approved' ? h('small',{},'Creative review only. Set targeting manually in Ads Manager.') : null,
       item.status === 'changes_requested' ? h('p', { class: 'asked' }, h('strong', {}, 'You asked for changes'), item.note ? `: ${item.note}` : '') : null,
       h('div', { class: 'buttons' },
-        item.placement === 'instagram_carousel' ? null : item.status === 'approved' ? h('p', { class: 'good' }, icon('check'), 'Approved')
+        item.placement === 'instagram_carousel' ? null : issue
+          ? h('button', {type:'button',class:'plain',onclick:()=>this.reviewTargeting(item)},'Fix targeting')
+          : item.status === 'approved' ? h('p', { class: 'good' }, icon('check'), 'Approved')
           : h('button', { type: 'button', class: 'solid', onclick: () => this.decide([item], 'approved') }, icon('check'), 'Approve'),
         h('button', { type: 'button', class: 'plain', onclick: () => { asking.hidden = !asking.hidden; if (!asking.hidden) note.focus(); } }, 'Request changes')),
-      asking, item.spend && !(item.status==='approved' && this.providerDrafts?.inline_launch && this.manual(item)) && h('small', {class:'planned-summary'}, spendSummary(item.spend)), item.status === 'approved' && this.manual(item) ? manualReview(this, item) : null);
+      asking, item.spend && !(item.status==='approved' && this.providerDrafts?.inline_launch && this.manual(item)) && h('small', {class:'planned-summary'}, spendSummary(item.spend)), !issue && item.status === 'approved' && this.manual(item) ? manualReview(this, item) : null);
   }
 
   /** Why someone would care about this ad. The assistant chose it, so it is shown but not edited. */

@@ -19,7 +19,7 @@ from uuid import uuid4
 import httpx
 from pydantic import BaseModel, Field, field_validator
 
-from . import competitor_signals, creative_history, drafts, landing_pages
+from . import audience_rules, competitor_signals, creative_history, drafts, landing_pages
 from .drafts import DraftError
 
 MAX_VIDEO_BYTES = 200 * 1024 * 1024
@@ -291,6 +291,11 @@ def _read(connection: sqlite3.Connection, board_id: str) -> dict[str, Any]:
             extra["assessment_needed"] = pending
     elif names := _provider_campaign_names(connection, board_id, board):
         extra["provider_campaign_names"] = names
+    issues = {item["id"]: message for item in board["items"]
+              if not board.get("competitor_of") and item["status"] != "ran"
+              and (message := audience_rules.issue(item))}
+    if issues:
+        extra["targeting_issues"] = issues
     from .campaign_pages import describe, results
     if landing := describe(board_id, board):
         extra["landing"] = dict(landing, tracking=results(connection, board_id, row[0]))
@@ -589,8 +594,13 @@ def decide(board_id: str, expected_revision: str, item_ids: list[str], status: D
     """Record the user's decision on the exact items they saw."""
     with _database() as connection:
         board = _current(connection, board_id, expected_revision)
-        for item_id in item_ids:
-            _item(board, item_id).update(status=status, note=note)
+        items = [_item(board, item_id) for item_id in item_ids]
+        if status == "approved" and not board.get("competitor_of"):
+            for item in items:
+                if message := audience_rules.issue(item):
+                    raise DraftError(f"Check targeting for {_placements()[item['placement']]['name']}. {message}")
+        for item in items:
+            item.update(status=status, note=note)
         return _write(connection, board_id, board)
 
 

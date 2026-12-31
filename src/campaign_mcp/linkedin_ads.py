@@ -391,6 +391,15 @@ def estimate_audience(countries: list[str], terms: str = "") -> dict:
         return {"count": row.get("total")}
 
 
+def staff_range(label):
+    # Numeric bounds are stable across localized range labels.
+    bounds = label.lower().removesuffix(" employees").replace("–","-").split("-")
+    pair = tuple(v.strip() for v in bounds)
+    if pair not in STAFF_RANGES:
+        raise LinkedInAdsError(f"Unsupported LinkedIn employee range {label}.")
+    return pair
+
+
 def _resolve(client, sections):
     clauses = []
     aliases = {"ceo": "chief executive officer", "coo": "chief operating officer"}
@@ -403,11 +412,7 @@ def _resolve(client, sections):
         ids = []
         for label in labels:
             if facet == "staffCountRanges":
-                # Numeric bounds are stable across localized range labels.
-                bounds = label.lower().removesuffix(" employees").replace("–","-").split("-")
-                pair = tuple(v.strip() for v in bounds)
-                if pair not in STAFF_RANGES:
-                    raise LinkedInAdsError(f"Unsupported LinkedIn employee range {label}.")
+                pair = staff_range(label)
                 ids.append(f"urn:li:staffCountRange:({pair[0]},{pair[1]})")
                 continue
             term = aliases.get(label.lower(), label) if facet == "titles" else label

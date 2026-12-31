@@ -20,6 +20,7 @@ from starlette.concurrency import run_in_threadpool
 
 from . import (
     ad_creation,
+    audience_rules,
     ads_mcp,
     boards,
     drafts,
@@ -32,14 +33,7 @@ from . import (
 from . import board_instagram as ig, board_launch, delivery_launch
 from .drafts import DraftError
 
-SUPPORTED = {
-    "x_post",
-    "facebook_post",
-    "instagram_post",
-    "google_display",
-    "linkedin_post",
-    "chatgpt_card",
-}
+SUPPORTED = audience_rules.DIRECT
 LOCK = asyncio.Lock()
 
 
@@ -120,10 +114,7 @@ def settings(row):
     return spend, target, row["text"]
 
 
-def terms(text):
-    return list(
-        dict.fromkeys(x.strip() for x in re.split(r"[,\n]", text or "") if x.strip())
-    )
+terms = audience_rules.values
 
 
 def typed_request(provider, row, cmd):
@@ -332,7 +323,7 @@ async def x_setup(row, cmd, read):
         filters.append(("LOCATION", ids[0]))
     age = target.get("age_min")
     if age:
-        if age not in (18, 21, 25, 35, 50):
+        if age not in audience_rules.X_AGES:
             raise DraftError(
                 "X minimum ages are 18, 21, 25, 35 and 50. Choose an exact match."
             )
