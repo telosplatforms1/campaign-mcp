@@ -61,7 +61,7 @@ class Plan(BaseModel, extra="forbid"):
             media_ids=[self.image],
             text=dict(headline=self.headline, primary_text=self.post),
             url=self.destination_url,
-            spend=self.spend.model_dump(),
+            spend=self.spend.model_dump(mode="json"),
             targeting=self.targeting.model_dump(),
             hook=self.hook,
         )
@@ -92,7 +92,7 @@ def plan(board_id, cmd, row):
                 "daily_cap_minor",
             }
         ),
-    ).model_dump()
+    ).model_dump(mode="json")
 
 
 def receipt(key, *, save=None, claim=False):
@@ -320,6 +320,10 @@ async def execute(adapter, ref, action):
         state = await b.x_setup(row, cmd, read)
         state["line"].update(bid_strategy="AUTO", standard_delivery=True)
         if launch:
+            if cmd.start == "now":
+                # The paused line already has a concrete timestamp. Verify it against
+                # the saved build receipt instead of recomputing it at launch.
+                state["line"]["start_time"] = args["line"]["start_time"]
             if args != receipt(args["build_id"]) or args["line"] != state["line"]:
                 raise DraftError("Review the exact X draft before launching.")
             state.update(args["resources"])

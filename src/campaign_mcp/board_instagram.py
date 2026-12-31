@@ -59,6 +59,12 @@ def _plan(board_id, cmd):
             or sorted(audience.get("geo_locations", {}).get("countries", [])) != sorted(ad["countries"])
             or not ad["countries"] or audience.get("age_min", 0) < 18):
         raise DraftError("Review countries, minimum age and Instagram Feed placement.")
+    plan = item.get("targeting") or {}
+    if ((plan.get("countries") and sorted(plan["countries"]) != sorted(ad["countries"]))
+            or (plan.get("age_min") and plan["age_min"] != audience["age_min"])):
+        raise DraftError("Match the paused Meta draft to the selected countries and minimum age before continuing.")
+    if item.get("spend") and item["spend"]["amount_minor"] != extra["campaign_lifetime_budget"]:
+        raise DraftError("The planned spend differs from the paused Meta budget. Review both before continuing.")
     if (item["media_ids"] != ad["image_ids"] or item["text"].get("primary_text") != ad["description"]
             or item["text"].get("call_to_action") != "Learn More"
             or data["board"]["destination_url"] != ad["destination_url"] or not 2 <= len(item["media_ids"]) <= 10):
@@ -66,6 +72,15 @@ def _plan(board_id, cmd):
     key = [ident, revision, data["revision"]]
     if state and state["key"] != key:
         raise DraftError("The board or draft changed after setup. Reconcile the saved Meta steps before continuing.")
+    if window := (item.get("spend") or {}).get("schedule"):
+        dates = drafts.Schedule.model_validate(window)
+        if dates.start == "now":
+            raise DraftError("Linked carousels require a fixed start time. Choose a date before setup.")
+        if not dates.end or dates.end - dates.start != timedelta(days=extra["flight_days"]):
+            raise DraftError("Match the start and end times to the approved carousel duration.")
+        if not state.get("campaign_id") and dates.start <= datetime.now(timezone.utc):
+            raise DraftError("Choose a future start time before creating the carousel.")
+        state.update(start=window["start"], end=window["end"])
     state["key"] = key
     return item, ad, state
 
@@ -113,9 +128,15 @@ async def _call(grant, name, args):
     response = await telos_sign_in.call_tool(grant, name, args)
     data = history_sources.payload(response)
     if response.isError or data.get("isError") or data.get("error_code"):
-        if data.get("error_code") == "campaign_draft_error" and isinstance(data.get("error"), str):
+        if data.get("error_code") in ("campaign_draft_error","ad_creation_failed") and isinstance(data.get("error"), str):
             raise DraftError(data["error"])
-        raise DraftError("DF could not confirm this step. Check the Telos account, approval and Meta activity before retrying.")
+        if name.startswith(("x_ads_", "prepare_x_")) or args.get("provider") == "x":
+            if data.get("error_code") == "ad_write_connection_required":
+                raise DraftError("Authorize X ad management in Connectors.")
+            if name == "prepare_x_ads_action":
+                raise DraftError("Telos could not prepare the X workflow. Check the hosted version and X connection. No ad was submitted.")
+            raise DraftError("Telos could not confirm this X operation. Check X before retrying.")
+        raise DraftError("DF could not confirm this step. Check the connection and approval before retrying.")
     return data
 
 

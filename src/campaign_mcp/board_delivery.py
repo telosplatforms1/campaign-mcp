@@ -1,7 +1,7 @@
 """Build provider requests only from the current approved board revision.
 
 Creation is separate from creative review. Every step is a new private proposal
-and requires its own confirmation. Only an explicit X launch can activate delivery.
+and requires its own confirmation. Only a separately confirmed launch may activate delivery.
 """
 
 import asyncio
@@ -29,7 +29,7 @@ from . import (
     openai_ads,
     telos_sign_in,
 )
-from . import board_instagram as ig
+from . import board_instagram as ig, board_launch, delivery_launch
 from .drafts import DraftError
 
 SUPPORTED = {
@@ -45,7 +45,7 @@ LOCK = asyncio.Lock()
 
 def capabilities():
     hosted = bool(telos_sign_in.grant())
-    return {"placements": sorted(SUPPORTED), "hosted": hosted}
+    return {"placements": sorted(SUPPORTED), "hosted": hosted, "launch_review": True, "inline_launch": True}
 
 
 class Command(BaseModel):
@@ -53,7 +53,7 @@ class Command(BaseModel):
     item_id: str
     expected_revision: str
     action: Literal[
-        "prepare", "submit", "launch", "inspect", "accounts", "select_account"
+        "prepare", "submit", "launch", "authorization", "options", "inspect", "accounts", "select_account"
     ]
     ad_connection_id: str = ""
     account: str = Field(
@@ -68,6 +68,8 @@ class Command(BaseModel):
     end: str = ""
     daily_cap_minor: int | None = Field(default=None, strict=True, gt=0)
     token: str = ""
+    review_launch: bool = False
+    paid_launch: bool = False
 
 
 def snapshot(board_id, cmd):
@@ -126,25 +128,35 @@ def terms(text):
 
 def typed_request(provider, row, cmd):
     spend, target, text = settings(row)
-    if spend["period"] != "daily":
+    window = spend.get("schedule")
+    if window and window == {"start":"now", "end":None} and provider != "linkedin":
+        window = None
+    if window and provider != "linkedin":
+        raise DraftError("Use manual setup to keep the approved schedule.")
+    if spend["period"] == "total" and provider == "linkedin" and not (window and window.get("end")):
+        raise DraftError("Choose start and end times for the total budget.")
+    if spend["period"] != "daily" and provider != "linkedin":
         raise DraftError(
             "This connector requires a daily amount. A total cannot be used as a daily budget."
         )
     if (
         target.get("age_min")
-        or target.get("language")
-        or (target.get("terms") and provider != "openai")
+        or (target.get("language") and not (provider == "linkedin" and target["language"].lower() in ("en", "english", "en_us")))
+        or (target.get("terms") and provider not in ("openai", "linkedin"))
     ):
         raise DraftError(
-            "This connector cannot send these age, language or audience filters. Use manual setup to keep them."
+            "This connector cannot send these age, language or audience filters. Review targeting before approving a new version."
         )
     images = row["media_ids"]
-    budget = f"{spend['currency']} {Decimal(spend['amount_minor']) / 100:.2f}/day"
+    cadence = "/day" if spend["period"] == "daily" else " total"
+    budget = f"{spend['currency']} {Decimal(spend['amount_minor']) / 100:.2f}{cadence}"
     placement = drafts.AdPlacement(
         action="new_campaign",
         campaign_name=row["name"],
         group_name=row["name"],
         budget=budget,
+        schedule=window,
+        review_launch=True,
         group_id=cmd.group if provider == "linkedin" else None,
     )
     extra = {}
@@ -156,7 +168,9 @@ def typed_request(provider, row, cmd):
         }
         fmt = "chat_card"
     elif provider == "linkedin":
-        audience = linkedin_ads.AUDIENCE
+        audience = linkedin_ads.AUDIENCE.copy()
+        if target.get("terms"):
+            audience["filters"] = target["terms"]
         fmt = linkedin_ads.FORMAT
         labels = {
             "Learn More": "LEARN_MORE",
@@ -164,6 +178,7 @@ def typed_request(provider, row, cmd):
             "Download": "DOWNLOAD",
             "Register": "REGISTER",
             "Request Demo": "REQUEST_DEMO",
+            "Get Quote": "VIEW_QUOTE",
         }
         if cta not in labels:
             raise DraftError("Select a supported LinkedIn button before submitting.")
@@ -233,11 +248,13 @@ def typed_request(provider, row, cmd):
 
 def schedule(cmd, total):
     try:
-        start = datetime.fromisoformat(cmd.start)
+        now = datetime.now(UTC)
+        immediate = cmd.start == "now"
+        start = now if immediate else datetime.fromisoformat(cmd.start)
         end = datetime.fromisoformat(cmd.end) if cmd.end else None
         if (
             not start.tzinfo
-            or start <= datetime.now(UTC)
+            or (not immediate and start <= now)
             or (total and not end)
             or (end and end <= start)
         ):
@@ -246,7 +263,10 @@ def schedule(cmd, total):
         raise DraftError(
             "Choose a future start and a later end for total budgets."
         ) from None
-    return dict(start_time=cmd.start, **({"end_time": cmd.end} if end else {}))
+    return dict(
+        start_time=start.isoformat(timespec="seconds") if immediate else cmd.start,
+        **({"end_time": cmd.end} if end else {}),
+    )
 
 
 async def x_setup(row, cmd, read):
@@ -645,6 +665,22 @@ def exact_variant(provider, payload, result):
 
 def local_call(provider, name, args, card):
     ad_creation.require_local_account()
+    if name == "linkedin_ads_check_launch_settings":
+        return linkedin_ads.check_launch_settings(**args)
+    if name == "prepare_paid_campaign":
+        return delivery_launch.prepare_paid_campaign(
+            drafts.AdBrief(**args["brief"]),
+            {provider:drafts.AdVariant(**args["platforms"][provider])},
+        )
+    if name == "launch_paid_campaign":
+        drafts.approve_ad(args["draft_id"],args["revision"],[provider],approve_paid_launch=True)
+        return delivery_launch.launch_paid_campaign(**args)
+    if name == "prepare_feed_launch":
+        from . import meta_launch
+        return meta_launch.prepare_feed_launch(**args)
+    if name == "launch_approved_delivery":
+        drafts.approve_ad(args["draft_id"],args["revision"],[provider],require_pending=True)
+        return delivery_launch.launch_approved_delivery(**args)
     if name == "prepare_ad":
         return drafts.prepare_ad(
             drafts.AdBrief(**args["brief"]),
@@ -716,13 +752,34 @@ async def transfer(board_id, cmd):
             raise DraftError("Connect Telos before selecting an X account.")
         return await x_board.select_account(grant, board_id, cmd)
     row = snapshot(board_id, cmd)
-    settings(row)
+    channel = row["placement"].split("_")[0]
+    provider = campaign_pages.CHANNELS.get(channel, channel)
+    key = json.dumps([board_id, cmd.item_id, cmd.expected_revision])
+    previous = store(key, None)
+    state = json.loads(previous) if previous else {}
+    if cmd.action == "options":
+        try:
+            return await board_launch.options(grant,provider,cmd,state)
+        except DraftError:
+            raise
+        except Exception as exc:
+            raise DraftError("Could not load connected accounts. Check the connection and retry.") from exc
+    if cmd.action=="authorization" and not (grant and state.get("pending") and state["inputs"].get("paid_launch")):
+        raise DraftError("Open a signed paid review first.")
+    if cmd.paid_launch and (provider not in ("linkedin","google","openai") or not cmd.review_launch or cmd.action == "submit"):
+        raise DraftError("Use the paid launch confirmation for a supported campaign.")
+    if cmd.review_launch and cmd.action == "prepare" and not previous and not await board_launch.available(grant,provider):
+        raise DraftError("This hosted service needs the launch update. Your placement remains approved.")
+    spend, _, _ = settings(row)
+    if window := spend.get("schedule"):
+        # Never allow a form submission to override the reviewed window.
+        cmd = cmd.model_copy(update={"start": window["start"], "end": window.get("end") or ""})
+        if cmd.action == "prepare" or window["start"] == "now":
+            schedule(cmd, spend["period"] == "total")
     try:
         campaign_research.before_tool("create_approved_ad", {"website": row["url"]})
     except campaign_research.ResearchRequired as error:
         raise DraftError(str(error)) from error
-    channel = row["placement"].split("_")[0]
-    provider = campaign_pages.CHANNELS.get(channel, channel)
     hosted_x = provider == "x" and bool(grant)
     if hosted_x:
         selected = row.get("x_account")
@@ -740,12 +797,9 @@ async def transfer(board_id, cmd):
     if (
         not cmd.account
         or cmd.action == "inspect"
-        or (cmd.action == "launch" and not hosted_x)
+        or (cmd.action == "launch" and not (provider == "x" or state.get("activation") or state.get("inputs",{}).get("paid_launch")))
     ):
         raise DraftError("Choose a valid account and operation.")
-    key = json.dumps([board_id, cmd.item_id, cmd.expected_revision])
-    previous = store(key, None)
-    state = json.loads(previous) if previous else {}
     if state.get("sending"):
         raise DraftError(
             "Submission already started. Check the provider before retrying."
@@ -756,7 +810,7 @@ async def transfer(board_id, cmd):
             "campaign": state["campaign_id"],
             "active": state.get("active", False),
         }
-    if cmd.action == "launch" and not state.get("launch_review"):
+    if cmd.action == "launch" and not (state.get("launch_review") or state.get("activation") or state.get("inputs",{}).get("paid_launch")):
         raise DraftError("Build and review the draft before launch.")
     if cmd.action == "submit" and state.get("launch_review"):
         raise DraftError("Confirm launch separately after reviewing the draft.")
@@ -775,9 +829,15 @@ async def transfer(board_id, cmd):
             )
         if cmd.action != "prepare" and cmd.model_dump(exclude={"action", "token"}) != {
             "ad_connection_id": "",
+            "review_launch": False,
+            "paid_launch": False,
             **state["inputs"],
         }:
             raise DraftError("The reviewed settings changed.")
+        if cmd.paid_launch and cmd.action=="prepare" and board_launch.can_upgrade(provider,state):
+            state["inputs"].update(paid_launch=True,review_launch=True)
+            state["replaced_preview"]=state.pop("pending")
+            state.pop("review",None)
         cmd = Command(**state["inputs"], action=cmd.action, token=cmd.token)
     else:
         state.update(
@@ -810,8 +870,16 @@ async def transfer(board_id, cmd):
             raise DraftError("Unable to verify provider settings.")
         return rows
 
+    if state.get("needs_launch"):
+        review = await call("prepare_feed_launch", dict(provider=provider, currency=spend["currency"], **state["source"]))
+        state.update(activation=review["launch_review"])
+        state.pop("needs_launch")
+        previous = store(key,previous,state)
+    if state.get("activation"):
+        return await board_launch.confirm(board_id,cmd,row,provider,key,previous,state,grant,call)
     native = provider in ("x", "meta")
-    if hosted_x:
+    website_draft = hosted_x or (provider == "x" and cmd.review_launch)
+    if website_draft:
         await x_board.eligible(read, cmd.account)
         await x_setup(row, cmd, read)
         plan = x_board.plan(board_id, cmd, row)
@@ -844,21 +912,28 @@ async def transfer(board_id, cmd):
             raise DraftError("Check the Meta account ID and currency.")
         tool, args = meta_step(row, cmd, state)
     else:
-        tool = "prepare_ad"
+        tool = "prepare_paid_campaign" if cmd.paid_launch else "prepare_ad"
     payload = (
         {"tool": tool, "arguments": args}
         if native
         else typed_request(provider, row, cmd)
     )
-    if grant and not native:
-        cta = payload["platforms"][provider]["extra_creative"].get("call_to_action")
-        if cta and not (provider == "linkedin" and cta == "LEARN_MORE"):
-            raise DraftError(
-                "This hosted connector cannot confirm custom buttons. Use manual launch."
-            )
     if not state.get("pending"):
+        if old := state.get("replaced_preview"):
+            prior = await call("ad_preview_status",{"draft_id":old["draft_id"]})
+            if prior["revision"] != old["revision"] or prior.get("approved_platforms"):
+                raise DraftError("Existing review changed. Check the previous approval before continuing.")
+            exact_variant(provider,payload,prior)
+        if grant and cmd.paid_launch and provider=="linkedin":
+            variant=payload["platforms"][provider]
+            plan=variant["placement"]
+            verified=await call("linkedin_ads_check_launch_settings",dict(
+                account_id=cmd.account,group_id=cmd.group,budget=plan["budget"],
+                terms=variant["audience"].get("filters",""),schedule=plan.get("schedule")))
+            if verified.get("verified") is not True:
+                raise DraftError(verified.get("reason") or "Check LinkedIn targeting before launch.")
         result = await call(
-            f"prepare_{provider}_ads_action" if native else "prepare_ad", payload
+            f"prepare_{provider}_ads_action" if native else tool, payload
         )
         exact_variant(provider, payload, result)
         state["pending"] = {k: result[k] for k in ("draft_id", "revision")}
@@ -882,6 +957,10 @@ async def transfer(board_id, cmd):
     if review["revision"] != ref["revision"]:
         raise DraftError("The provider proposal changed.")
     exact_variant(provider, payload, review)
+    if bool(review["preview"].get("paid_launch")) != cmd.paid_launch:
+        raise DraftError("The approval type changed. Review the current campaign.")
+    if cmd.action == "authorization":
+        return {"authorized":provider in review["approved_platforms"],"review":state["review"],"step":tool}
     if cmd.action == "prepare":
         preview = json.loads(json.dumps(payload))
         if tool == "upload_ad_image":
@@ -892,6 +971,7 @@ async def transfer(board_id, cmd):
         return {
             "tracking": card["tracking_check"].get("status"),
             "step": tool,
+            "authorized": provider in review.get("approved_platforms", []),
             "preview": preview,
             "token": state["token"],
             "review": state.get("review"),
@@ -905,9 +985,14 @@ async def transfer(board_id, cmd):
     state["sending"] = True
     previous = store(key, previous, state)
     result = ig._unpack(
-        await call("create_approved_ad", dict(provider=provider, **ref))
+        await call("launch_paid_campaign" if cmd.paid_launch else "create_approved_ad", dict(provider=provider, **ref))
     )
-    if hosted_x:
+    if cmd.paid_launch:
+        if result.get("active") is not True or not result.get("campaign") or not result.get("ad"):
+            raise DraftError("Launch unconfirmed. Check ad performance before trying again.")
+        state.update(active=True, finished=True, campaign_id=result["campaign"], ad=result["ad"],
+                     serving=result.get("serving"), status=result.get("review_status") or "Enabled")
+    elif website_draft:
         if tool == x_board.BUILD:
             review = result["launch_review"]
             if review["build_id"] != ref["draft_id"] or review["plan"] != plan:
@@ -934,7 +1019,10 @@ async def transfer(board_id, cmd):
         if level:
             state["verify"] = level
             await ig._verify(call, cmd.account, state)
-        state["finished"] = bool(state.get("ad_id"))
+        if state.get("ad_id") and not state.get("staged"):
+            state.update(source=ref, ad=state["ad_id"], needs_launch=True)
+        else:
+            state["finished"] = bool(state.get("ad_id"))
     else:
         campaign = result.get("campaign") or result.get("campaign_id")
         if (
@@ -944,10 +1032,16 @@ async def transfer(board_id, cmd):
         ):
             raise DraftError("Provider did not confirm paused status.")
         state.update(campaign_id=campaign, finished=True)
+        if result.get("launch_review"):
+            state.update(activation=result["launch_review"],source=ref,finished=False,
+                         ad=result.get("ad") or result.get("ad_id"))
     for k in ("token", "pending", "review", "sending"):
         state.pop(k, None)
     store(key, previous, state)
     return {
+        "status": state.get("status"),
+        "serving": state.get("serving"),
+        "staged": bool(state.get("activation") or state.get("needs_launch")),
         "done": bool(state.get("finished")),
         "campaign": state["campaign_id"],
         "active": state.get("active", False),

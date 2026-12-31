@@ -13,6 +13,8 @@ from . import credential_context, drafts, linkedin, oauth, reporting, shared_aut
 LOCATIONS = "urn:li:adTargetingFacet:locations"
 LOCALES = "urn:li:adTargetingFacet:interfaceLocales"
 GEO = {"CA": "urn:li:geo:101174742", "US": "urn:li:geo:103644278"}
+STAFF_RANGES = (("1","1"), ("2","10"), ("11","50"), ("51","200"), ("201","500"),
+                                ("501","1000"), ("1001","5000"), ("5001","10000"), ("10001","2147483647"))
 FORMAT = "Single Image Ad"
 AUDIENCE = {"locale": "en_US", "audience_expansion": False, "offsite_delivery": False}
 
@@ -310,7 +312,7 @@ def filters(text):
     for line in text.replace(". ", "\n").splitlines():
         label, sep, values = line.strip().rstrip(".").partition(":")
         facet = {"job titles": "titles", "company sizes": "staffCountRanges",
-                 "industries": "industries"}.get(label.lower()) if sep else "titles"
+                 "industries": "industries", "seniority": "seniorities"}.get(label.lower()) if sep else "titles"
         if not facet:
             raise LinkedInAdsError(f"Unrecognized LinkedIn filter: {label}. Edit the targeting before continuing.")
         raw = values if sep else label
@@ -324,7 +326,69 @@ def filters(text):
         if not parts:
             raise LinkedInAdsError("Enter a value for each targeting filter.")
         sections.setdefault(facet, []).extend(parts)
+    if "titles" in sections and "seniorities" in sections:
+        raise LinkedInAdsError("Choose either job titles or seniority for LinkedIn.")
     return sections
+
+
+def _entities(client, facet, query=""):
+    params = "facet=" + quote("urn:li:adTargetingFacet:" + facet, safe="")
+    if facet in ("staffCountRanges", "seniorities", "interfaceLocales"):
+        params = "q=adTargetingFacet&queryVersion=QUERY_USES_URNS&" + params
+    else:
+        params = "q=typeahead&" + params + "&query=" + quote(query, safe="")
+    return _find(client, "adTargetingEntities", params)
+
+
+def targeting_options(facet: str, query: str = "") -> dict:
+    """Read selectable LinkedIn audience values for the placement editor."""
+    import re
+    from itertools import islice
+
+    if facet not in {"titles", "industries", "seniorities", "staffCountRanges", "locations", "interfaceLocales"}:
+        raise LinkedInAdsError("Unknown LinkedIn filter.")
+    if len(query) > 100 or (facet in ("titles", "industries", "locations") and len(query.strip()) < 2):
+        raise LinkedInAdsError("Enter a search between 2 and 100 characters.")
+    grant = oauth.load_grant("linkedin", "connect_ad_accounts")
+    options = []
+    with httpx.Client(headers=_headers(grant), timeout=12) as client:
+        for row in islice(_entities(client, facet, query), 100):
+            label, urn = row.get("name"), row.get("urn", "")
+            if not label or not urn:
+                continue
+            value = label
+            if facet == "staffCountRanges":
+                match = re.fullmatch(r"urn:li:staffCountRange:\((\d+),(\d+)\)", urn)
+                if not match or match.groups() not in STAFF_RANGES:
+                    continue
+                value = "-".join(match.groups())
+            elif facet == "locations":
+                value = next((k for k, v in GEO.items() if v == urn), None)
+            elif facet == "interfaceLocales":
+                value = "English" if urn == "urn:li:locale:en_US" else None
+            if value:
+                options.append(dict(label=label, value=value))
+    return {"options": options}
+
+
+def estimate_audience(countries: list[str], terms: str = "") -> dict:
+    """Read LinkedIn's estimated audience for the same criteria as direct delivery."""
+    if not countries or set(countries) - GEO.keys() or len(countries) > 2 or len(terms) > 500:
+        raise LinkedInAdsError("Check countries and filters.")
+    sections = filters(terms)
+    if sum(map(len, sections.values())) > 24:
+        raise LinkedInAdsError("Too many filters for an estimate.")
+    grant = oauth.load_grant("linkedin", "connect_ad_accounts")
+    with httpx.Client(headers=_headers(grant), timeout=12) as client:
+        clauses = _resolve(client, sections)
+        clauses.extend([{"or": {LOCATIONS: [GEO[c] for c in countries]}},
+                        {"or": {LOCALES: ["urn:li:locale:en_US"]}}])
+        groups = ["(or:(" + quote(key, safe="") + ":List(" +
+                  ",".join(quote(v, safe="") for v in values) + ")))"
+                  for clause in clauses for key, values in clause["or"].items()]
+        params = "q=targetingCriteriaV2&targetingCriteria=(include:(and:List(" + ",".join(groups) + ")))"
+        row = next(_find(client, "audienceCounts", params), {})
+        return {"count": row.get("total")}
 
 
 def _resolve(client, sections):
@@ -335,21 +399,19 @@ def _resolve(client, sections):
         return aliases.get(value, value).replace("-", "").replace(" ", "")
     for facet, labels in sections.items():
         urn = "urn:li:adTargetingFacet:" + facet
-        query = "facet=" + quote(urn, safe="")
+        levels = list(_entities(client, facet)) if facet == "seniorities" else None
         ids = []
         for label in labels:
             if facet == "staffCountRanges":
                 # Numeric bounds are stable across localized range labels.
                 bounds = label.lower().removesuffix(" employees").replace("–","-").split("-")
                 pair = tuple(v.strip() for v in bounds)
-                if pair not in {("1","1"), ("2","10"), ("11","50"), ("51","200"), ("201","500"),
-                                ("501","1000"), ("1001","5000"), ("5001","10000"), ("10001","2147483647")}:
+                if pair not in STAFF_RANGES:
                     raise LinkedInAdsError(f"Unsupported LinkedIn employee range {label}.")
                 ids.append(f"urn:li:staffCountRange:({pair[0]},{pair[1]})")
                 continue
             term = aliases.get(label.lower(), label) if facet == "titles" else label
-            rows = list(_find(client, "adTargetingEntities",
-                              "q=typeahead&" + query + "&query=" + quote(term, safe="")))
+            rows = levels if levels is not None else list(_entities(client, facet, term))
             matches = {r["urn"] for r in rows if r.get("urn") and normalized(r.get("name", "")) == normalized(label)}
             if len(matches) != 1:
                 suggestions = ", ".join(r["name"] for r in rows[:5] if r.get("name"))

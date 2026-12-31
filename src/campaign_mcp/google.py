@@ -19,7 +19,7 @@ HOSTED_REPORT_RESOURCES = {
     "search_term_view", "asset", "asset_group", "asset_group_asset", "ad_group_ad_asset_view",
     "campaign_asset", "ad_group_asset", "detail_placement_view", "group_placement_view",
     "geographic_view", "user_location_view", "keyword_view", "conversion_action",
-    "shopping_performance_view", "campaign_budget",
+    "shopping_performance_view", "campaign_budget", "geo_target_constant", "language_constant",
 }
 
 

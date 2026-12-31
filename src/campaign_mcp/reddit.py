@@ -439,3 +439,20 @@ def create_paused_copy(
         with drafts._database() as connection:
             connection.execute("UPDATE reddit_ad_copies SET ad_id = ? WHERE key = ?", (record["id"], key))
         return _verified_copy(client, record["id"], preview)
+
+
+def targeting_communities(query: str) -> dict:
+    """Search targetable community names from the Reddit Ads taxonomy."""
+    from itertools import islice
+
+    if not 2 <= len(query.strip()) <= 100:
+        raise ValueError("Enter a community name.")
+    options = []
+    for page in islice(_pages("/targeting/communities"), 10):
+        for row in _rows(page["data"]):
+            name = row.get("name") or row.get("community_name")
+            if name and query.casefold() in name.casefold():
+                options.append(dict(label=name, value=name))
+                if len(options) == 30:
+                    return {"options": options}
+    return {"options": options}

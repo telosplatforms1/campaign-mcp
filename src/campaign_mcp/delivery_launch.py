@@ -157,7 +157,7 @@ def prepare_paid_campaign(brief: drafts.AdBrief, platforms: dict[PaidPlatform, d
 
 def launch_paid_campaign(draft_id: str, revision: str, provider: PaidPlatform) -> dict:
     """Create paused, verify the approved settings and enable delivery once.
-    
+
     Requires signed paid consent for this exact revision. Ordinary approvals cannot authorize spending.
     """
     adapter = {"linkedin":linkedin_ads, "google":google, "openai":openai_ads}[provider]
