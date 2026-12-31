@@ -103,8 +103,9 @@ export function providerControls(view,item,{language,terms,age,countries,country
   if(linkedin) {
     const settings=h('div',{class:'provider-defaults'},
       ...[['Objective','Website visits'],['Language','English'],['Audience expansion','Off']].map(([k,v])=>h('div',{},k,h('strong',{},v))));
-    const old=h('div',{class:'provider-warning'},'These saved settings block direct launch.',
-      h('button',{type:'button',class:'add',onclick:()=>{age.value=language.value='';commit();}},'Use English and any age'));
+    const savedWarning=h('span');
+    const old=h('div',{class:'provider-warning'},savedWarning,
+      h('button',{type:'button',class:'add',onclick:()=>{age.value=language.value='';commit();}},'Change draft to English and any age'));
     if(item.placement==="linkedin_post") controls.push(settings); controls.push(old);
     const legacy=field('Saved filters',terms);
     const groups=h('div',{class:'provider-groups'});
@@ -144,10 +145,11 @@ export function providerControls(view,item,{language,terms,age,countries,country
     const box=h('div',{class:'provider-defaults'},estimate,reach);
     groups.append(box);
     let version=0;
+    const scope=h('small');
+    box.append(scope);
     function blocker() {
       if(!countries.size) return 'Select the United States or Canada to estimate reach.';
       if([...countries].some(c=>!['CA','US'].includes(c))) return 'Remove unsupported countries first. Choose the US or Canada.';
-      if(!old.hidden) return 'Use English and any age to estimate reach.';
       return '';
     }
     function reveal(element) {
@@ -167,9 +169,8 @@ export function providerControls(view,item,{language,terms,age,countries,country
           });
           country.click();
         } else {
-          const target=old.hidden ? country : old.querySelector('button');
-          reveal(target);
-          target.focus();
+          reveal(country);
+          country.focus();
         }
         return;
       }
@@ -178,7 +179,8 @@ export function providerControls(view,item,{language,terms,age,countries,country
       reach.textContent='Checking LinkedIn…';
       reveal(box);
       try {
-        const {count}=await request('estimate','',{countries:[...countries],terms:terms.value,language:language.value});
+        // Forecast the connector's supported audience without editing the draft.
+        const {count}=await request('estimate','',{countries:[...countries],terms:terms.value,language:'English'});
         if(token===version) reach.textContent=Number.isFinite(count)?count.toLocaleString()+' estimated members':'LinkedIn returned no estimate.';
       } catch {
         if(token===version) reach.textContent='LinkedIn couldn’t estimate this audience. Check your filters and try again.';
@@ -189,6 +191,11 @@ export function providerControls(view,item,{language,terms,age,countries,country
     refreshers.push(()=>{
       version++;
       estimate.disabled=false;
+      const excluded=[age.value && 'minimum age '+age.value+'+',
+        !['','en','english','en_us'].includes(language.value.toLowerCase()) && language.value].filter(Boolean);
+      savedWarning.textContent='Direct launch requires changing the saved targeting ('+excluded.join(', ')+').';
+      scope.hidden=old.hidden;
+      scope.textContent=old.hidden ? '' : 'Preview only. LinkedIn uses English and any age for this estimate. Your saved settings stay unchanged.';
       reach.textContent=blocker();
       reach.hidden=!reach.textContent;
     });

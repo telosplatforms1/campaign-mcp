@@ -314,3 +314,38 @@ async def test_exact_creative_report(monkeypatch):
     rows.append(dict(pivotValues=[state["ad"]],costInLocalCurrency="2",impressions=20,clicks=2))
     stats = (await check())["metrics"]
     assert stats["ctr_pct"] == 10 and stats["cpc"] == 1 and stats["spend"] == 2
+
+
+@pytest.mark.skipif(not os.getenv("DF_TEST_CHROMIUM"), reason="Requires local Chrome")
+def test_estimate_preserves_legacy_targeting(isolated):
+    pw = pytest.importorskip("playwright.sync_api")
+    data = example("linkedin_post")
+    ident = data["board_id"]
+    item = data["board"]["items"][0]["id"]
+    plan = boards.AudiencePlan(countries=["US", "CA"], age_min=18,
+                               terms="Job titles: Chief Financial Officer\nCompany sizes: 51-200, 201-500")
+    saved = boards.edit_item(ident, item, data["revision"], targeting=plan)
+    server = board_server.BoardServer()
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    try:
+        with pw.sync_playwright() as driver:
+            browser = driver.chromium.launch(executable_path=os.environ["DF_TEST_CHROMIUM"])
+            page = browser.new_page(viewport={"width": 1440, "height": 920})
+            writes = []
+            page.on("request", lambda r: writes.append(r.url) if r.method == "PATCH" else None)
+            page.route("**/api/targeting", lambda route: route.fulfill(json={"count":550000}))
+            page.goto(server.link(ident))
+            panel = page.locator(".panel")
+            panel.locator(".audience-editor summary").click()
+            pw.expect(panel.get_by_text("Preview only.", exact=False)).to_be_visible()
+            with page.expect_request("**/api/targeting", timeout=4000) as req:
+                panel.get_by_role("button", name="Estimate LinkedIn audience").click()
+            assert req.value.post_data_json["plan"] == dict(countries=plan.countries, language="English", terms=plan.terms)
+            pw.expect(panel.get_by_text("550,000 estimated members")).to_be_visible()
+            assert not writes
+            assert boards.get_creative_board(ident)["revision"] == saved["revision"]
+            browser.close()
+    finally:
+        server.server.should_exit = True
+        thread.join(3)
