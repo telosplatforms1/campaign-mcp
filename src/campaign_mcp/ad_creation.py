@@ -32,7 +32,7 @@ def verified_campaign(card):
 _META_NONDELIVERY_FIELDS = {
     # Asset creation never activates delivery. Still require a one-time approved proposal.
     "ads_create_creative": {
-        "ad_account_id", "page_id", "instagram_user_id", "cards", "link_url", "message",
+        "ad_account_id", "page_id", "instagram_user_id", "image_hash", "cards", "link_url", "message",
         "call_to_action_type", "name", "url_tags", "headline", "description", "objective",
         "advantage_plus_creative_defaults", "advantage_plus_creative_opt_out_features",
     },
@@ -112,22 +112,38 @@ def create_approved_ad(draft_id: str, revision: str, provider: AdProvider) -> di
             variant = drafts.variant_at(draft, revision, provider)
             if variant.get("format") == meta_paused.FORMAT:
                 return meta_paused.advance(draft_id, revision)
+        if provider == "x":
+            from . import x_board
+            action = drafts.variant_at(drafts.get_preview(draft_id), revision, "x", approved=True)
+            if action.get("tool") in (x_board.BUILD, x_board.LAUNCH):
+                adapter = ads_mcp.PLATFORMS["x"]
+                ref = dict(draft_id=draft_id, revision=revision)
+                return adapter._run(x_board.execute(adapter, ref, action))
         if provider in ads_mcp.PLATFORMS:
             _delivery_guard(provider, draft_id, revision)
-            return ads_mcp.PLATFORMS[provider].run_approved_action(draft_id, revision)
+            result = ads_mcp.PLATFORMS[provider].run_approved_action(draft_id, revision)
+            if provider == "meta":
+                from . import meta_launch
+                meta_launch.remember(draft_id,revision,variant,result)
+            return result
         draft = drafts.get_preview(draft_id)
         variant = drafts.variant_at(draft, revision, provider, approved=True)
+        if draft["preview"].get("paid_launch"):
+            raise drafts.DraftError("Use this approval only for its reviewed campaign launch.")
+        def staged(result):
+            from .delivery_launch import stage
+            return stage(provider, draft_id, revision, variant, result)
         if provider == "openai":
-            return openai_ads.create_paused_ad(draft_id, revision)
+            return staged(openai_ads.create_paused_ad(draft_id, revision))
         if provider == "google":
             if variant.get("format") == "google_search":
                 raise drafts.DraftError("Use the campaign's budget and launch controls for live Search.")
-            return google.create_paused_ad(draft_id, revision, validate_only=False)
+            return staged(google.create_paused_ad(draft_id, revision, validate_only=False))
         if provider == "linkedin":
             submit = variant["extra_creative"].get("submit_for_review") is True
             if not submit:
                 raise drafts.DraftError("Review and approve a LinkedIn draft that explicitly authorizes submitting the creative for review.")
-            return linkedin_ads.create_paused_ad(draft_id, revision, submit_for_review=submit)
+            return staged(linkedin_ads.create_paused_ad(draft_id, revision, submit_for_review=submit))
         if provider != "reddit" or "create" not in variant:
             raise drafts.DraftError("Use the approved preview of a paused Reddit ad copy.")
         return reddit.create_paused_copy(

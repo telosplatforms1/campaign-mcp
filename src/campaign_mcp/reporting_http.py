@@ -139,10 +139,10 @@ def create_app(key: str, *, enable_research: bool = False, enable_demo: bool = F
         # Internal handoff. No public catalog metadata.
         server.add_tool(build_design, name=BUILD_DESIGN_TOOL, annotations=types.ToolAnnotations(readOnlyHint=True))
 
-        async def approve(draft_id: str, revision: str, platforms: list[Platform]) -> dict:
+        async def approve(draft_id: str, revision: str, platforms: list[Platform], approve_paid_launch: bool = False) -> dict:
             def commit():
                 with change_hosted_draft():
-                    return approve_ad(draft_id, revision, platforms)
+                    return approve_ad(draft_id, revision, platforms, approve_paid_launch=approve_paid_launch)
             return await to_thread.run_sync(commit)
 
         # Only the signed-in Telos browser review invokes this private tool.

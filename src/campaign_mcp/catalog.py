@@ -12,6 +12,7 @@ from mcp.server.fastmcp import Image
 from mcp.types import ToolAnnotations
 
 from .storage import managed_file
+from . import delivery_launch
 from .microsoft_reporting import microsoft_ads_report
 from .landing_pages import LANDING_PAGE_GUIDANCE, COPY_STYLE
 from . import campaign_pages, campaign_research, telos_sign_in, welcome, autopilot, execution, monitoring, buyer_intent, connector_guides, visibility, visibility_browser, collectors, editorial
@@ -689,6 +690,7 @@ TOOLS = (
     Tool(google.search, READ_PROVIDER, "google_ads_search", "report", "google"),
     Tool(google.google_ads_buyer_intent, READ_PROVIDER, access="report", provider="google",
          description=f"{getdoc(google.google_ads_buyer_intent)}\n\n{buyer_intent.GUIDANCE}"),
+    Tool(linkedin_ads.check_launch_settings, READ_PROVIDER, "linkedin_ads_check_launch_settings", "report", "linkedin"),
     Tool(linkedin_ads.list_inventory, READ_PROVIDER, "linkedin_ads_list_inventory", "report", "linkedin"),
     Tool(linkedin_ads.get_performance, READ_PROVIDER, "linkedin_ads_get_performance", "report", "linkedin"),
     Tool(reddit.list_businesses, READ_PROVIDER, "reddit_ads_list_businesses", "report", "reddit"),
@@ -767,6 +769,10 @@ TOOLS = (
     Tool(ad_creation.publish_staged_carousel_paused, CONNECT, access="write"),
     Tool(meta_launch.prepare_instagram_carousel_launch, CONNECT, access="write"),
     Tool(meta_launch.launch_approved_instagram_carousel, CONNECT, access="write"),
+    Tool(delivery_launch.prepare_paid_campaign, SAVE_STATE, access="draft"),
+    Tool(delivery_launch.launch_paid_campaign, CONNECT, access="write"),
+    Tool(meta_launch.prepare_feed_launch, CONNECT, access="write"),
+    Tool(delivery_launch.launch_approved_delivery, CONNECT, access="write"),
     Tool(ad_creation.create_approved_ad, CONNECT, access="write",
          description=f"{getdoc(ad_creation.create_approved_ad)}\n\n{SIGNUP_CHECK}"),
     Tool(reddit.create_paused_copy, SAVE_RESEARCH, "reddit_ads_create_paused_copy",

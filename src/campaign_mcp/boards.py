@@ -17,7 +17,7 @@ from typing import Any, Literal
 from uuid import uuid4
 
 import httpx
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from . import competitor_signals, creative_history, drafts, landing_pages
 from .drafts import DraftError
@@ -35,6 +35,49 @@ Decision = Literal["approved", "changes_requested", "skipped", "proposed"]
 
 class BoardChanged(DraftError):
     """The campaign has a newer revision than the one being edited."""
+
+
+COUNTRY_CODES = """
+AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ
+CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR
+GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP
+KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT
+MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW
+SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG
+UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW
+""".split()
+
+
+class AudiencePlan(BaseModel, extra="forbid", str_strip_whitespace=True):
+    """Proposed targeting for review, never a provider authorization."""
+    countries: list[str] = Field(default_factory=list, max_length=249)
+    age_min: int | None = Field(default=None, strict=True, ge=18, le=65)
+    language: str = Field(default="", max_length=60)
+    terms: str = Field(default="", max_length=500)
+
+    @field_validator("countries")
+    @classmethod
+    def validate_codes(cls, codes):
+        if set(codes) - set(COUNTRY_CODES):
+            raise ValueError("Choose valid country codes.")
+        return list(dict.fromkeys(codes))
+
+
+def _check_targeting(item):
+    plan = item.get("targeting")
+    if not plan or not any(plan.values()):
+        item.pop("targeting", None)
+    elif item.get("result") or item["placement"] == "apple_search":
+        raise DraftError("Targeting requires an editable placement.")
+    elif item["placement"] == "instagram_carousel" and (plan["terms"] or plan["language"]):
+        raise DraftError("Use countries and minimum age for the Instagram carousel.")
+
+
+class SpendPlan(BaseModel, extra="forbid"):
+    """Per-placement planning only. No permission to spend or change provider budgets."""
+    amount_minor: int = Field(strict=True, ge=1, le=99999999999)
+    currency: Literal["USD", "CAD", "GBP", "EUR", "AUD", "NZD", "INR", "SGD", "BRL", "MXN"]
+    period: Literal["daily", "total"]
 
 
 class BoardItem(BaseModel):

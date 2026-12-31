@@ -24,7 +24,7 @@ ROUTING = (
 )
 REVIEW_TOOLS = {"campaign_research_status", "record_campaign_research", "save_campaign_strategy"}
 GUARDED = {"campaign_landing_page", "load_writing_skill", "apply_brand_logo", "propose_hook_experiment", "find_wedge", "prepare_ad", "create_media", "save_creative_board",
-           "create_approved_ad", "save_autopilot_draft", "prepare_campaign_ad", "load_landing_page_skill",
+           "create_approved_ad", "prepare_paid_campaign", "launch_paid_campaign", "save_autopilot_draft", "prepare_campaign_ad", "load_landing_page_skill",
            "google_ads_create_paused_ad", "reddit_ads_create_paused_copy", "linkedin_ads_create_paused_ad",
            "openai_ads_create_paused_ad"}
 

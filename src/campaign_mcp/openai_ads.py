@@ -322,3 +322,25 @@ def create_paused_ad(draft_id: str, revision: str) -> dict[str, Any]:
         }, parent_field="ad_group_id")
     return {"account_id": account["id"], "campaign_id": campaign_id, "ad_group_id": group_id,
             "ad_id": ad_id, "status": "paused"}
+
+
+def enable_reviewed(variant, args, claim):
+    """Recheck the stored resource tree and enable its parent last."""
+    ids = {"campaigns":args["campaign"], "ad_groups":args["group"], "ads":args["ad"]}
+    saved = create_paused_ad(args["source"], args["revision"])
+    if (saved["campaign_id"], saved["ad_group_id"], saved["ad_id"]) != tuple(ids.values()):
+        raise drafts.DraftError("The campaign resources have changed.")
+    with _client() as client:
+        if _account(client)["id"] != variant["account_id"]:
+            raise drafts.DraftError("The connected account changed.")
+        for key, parent, field in (("ad_groups","campaigns","campaign_id"), ("ads","ad_groups","ad_group_id")):
+            page = _page(client,key,[(field,ids[parent])],100,None)
+            if page.get("has_more") or [v["id"] for v in page["data"]] != [ids[key]]:
+                raise drafts.DraftError("Unexpected delivery items in the approved campaign.")
+        claim()
+        for collection, ident in reversed(ids.items()):
+            path = f"{collection}/{ident}"
+            _request(client,"POST",path,json={"status":"active"})
+            if _request(client,"GET",path).get("status") != "active":
+                raise drafts.DraftError("The provider did not confirm activation. Check delivery before retrying.")
+    return dict(active=True, campaign=args["campaign"], ad=args["ad"])

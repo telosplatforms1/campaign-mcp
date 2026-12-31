@@ -230,6 +230,11 @@ class AdsMCP:
         self, tool: str, arguments: dict | None = None,
         hook: Annotated[str | None, Field(description=f"Give this when the change makes an ad. {drafts.HOOK}")] = None,
     ) -> dict:
+        if self.key == "x":
+            from . import x_board
+            if tool in (x_board.BUILD, x_board.LAUNCH):
+                return x_board.prepare(tool, arguments or {})
+
         async def check():
             async with self._session(self._grant()) as session:
                 await self._checked_tool(session, tool, read_only=False)
