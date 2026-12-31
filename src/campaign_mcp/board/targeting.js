@@ -107,7 +107,7 @@ export function targetingFields(view, item) {
   }
 
   const field = (title, ...controls) => h('div',{class:'field'},h('div',{class:'label'},title),...controls);
-  const provider=providerControls(view,item,{language,terms,age,countries,commit,field});
+  const provider=providerControls(view,item,{language,terms,age,countries,country,picker,commit,field});
   draw(item);
   const panel = h('details',{class:'audience-editor editor-section',name:'placement-editor','data-section':'Targeting'},
     h('summary',{},h('strong',{},'Targeting'),summary,icon('open')),

@@ -112,7 +112,13 @@ def test_each_placement(isolated):
                     page.locator(".notice", has_text="Saved").first.wait_for()
                 panel.locator(".audience-editor summary").click()
                 countries = panel.get_by_role("button", name="Select countries")
-                countries.click()
+                if key.startswith("linkedin_"):
+                    estimate = panel.get_by_role("button", name="Estimate LinkedIn audience")
+                    page.route("**/api/targeting", lambda r: r.fulfill(json={"count":480000}))
+                    pw.expect(panel.get_by_text("Select the United States or Canada to estimate reach.")).to_be_visible()
+                    estimate.click()
+                else:
+                    countries.click()
                 canada = panel.get_by_role("checkbox", name="Canada", exact=True)
                 canada.check()
                 search = panel.get_by_label("Search countries")
@@ -123,6 +129,7 @@ def test_each_placement(isolated):
                 pw.expect(countries).to_have_text("2 selected")
                 linkedin = key.startswith("linkedin_")
                 if linkedin:
+                    pw.expect(panel.get_by_text("480,000 estimated members")).to_be_visible()
                     assert panel.get_by_label("Minimum age").count() == 0
                     page.route("**/api/targeting", lambda r: r.abort() if
                                r.request.post_data_json["facet"] == "staffCountRanges" else r.fulfill(json={"options":[

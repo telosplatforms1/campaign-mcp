@@ -17,7 +17,7 @@ function decode(text) {
   return groups;
 }
 
-export function providerControls(view,item,{language,terms,age,countries,commit,field}) {
+export function providerControls(view,item,{language,terms,age,countries,country,picker:countryPicker,commit,field}) {
   const channel = item.placement.split('_')[0];
   const linkedin = channel==='linkedin';
   const meta = ['instagram','facebook'].includes(channel);
@@ -139,19 +139,60 @@ export function providerControls(view,item,{language,terms,age,countries,commit,
           onclick:()=>{update(key,plan[key].filter(v=>v!==value));commit();}},value,icon('remove'))));
       });
     }
-    const reach=h('small',{role:'status'});
+    const reach=h('span',{role:'status','aria-live':'polite'});
+    const estimate=h('button',{type:'button',class:'dropdown-trigger'},'Estimate LinkedIn audience');
+    const box=h('div',{class:'provider-defaults'},estimate,reach);
+    groups.append(box);
     let version=0;
-    const estimate=h('button',{type:'button',class:'add',onclick:async()=>{
+    function blocker() {
+      if(!countries.size) return 'Select the United States or Canada to estimate reach.';
+      if([...countries].some(c=>!['CA','US'].includes(c))) return 'Remove unsupported countries first. Choose the US or Canada.';
+      if(!old.hidden) return 'Use English and any age to estimate reach.';
+      return '';
+    }
+    function reveal(element) {
+      element.scrollIntoView({block:'center',behavior:'instant'});
+    }
+    estimate.onclick=async()=>{
+      const reason=blocker();
+      if(reason) {
+        reach.textContent=reason;
+        if(!countries.size) {
+          reveal(country);
+          country.focus();
+          countryPicker.addEventListener('toggle',function resume(event) {
+            if(event.newState!=='closed') return;
+            countryPicker.removeEventListener('toggle',resume);
+            if(box.isConnected && !blocker()) estimate.click();
+          });
+          country.click();
+        } else {
+          const target=old.hidden ? country : old.querySelector('button');
+          reveal(target);
+          target.focus();
+        }
+        return;
+      }
       const token=++version;
-      estimate.disabled=true;reach.textContent='Checking LinkedIn…';
+      estimate.disabled=true;
+      reach.textContent='Checking LinkedIn…';
+      reveal(box);
       try {
         const {count}=await request('estimate','',{countries:[...countries],terms:terms.value,language:language.value});
-        if(token===version) reach.textContent=Number.isFinite(count)?count.toLocaleString()+' estimated members':'Estimate unavailable';
-      } catch { if(token===version) reach.textContent='Reach unavailable on this connection.'; }
-      finally {if(token===version) estimate.disabled=false;}
-    }},'Estimate LinkedIn audience');
-    groups.append(estimate,reach);
-    refreshers.push(()=>{version++;reach.textContent='';estimate.disabled=!countries.size || !old.hidden || [...countries].some(c=>!['CA','US'].includes(c));});
+        if(token===version) reach.textContent=Number.isFinite(count)?count.toLocaleString()+' estimated members':'LinkedIn returned no estimate.';
+      } catch {
+        if(token===version) reach.textContent='LinkedIn couldn’t estimate this audience. Check your filters and try again.';
+      } finally {
+        if(token===version) estimate.disabled=false;
+      }
+    };
+    refreshers.push(()=>{
+      version++;
+      estimate.disabled=false;
+      reach.textContent=blocker();
+      reach.hidden=!reach.textContent;
+    });
+    estimate.addEventListener('click',()=>{reach.hidden=false;});
   } else {
     if (google || channel==='x' || meta) controls.push(picker('countries','countries',code=>{countries.add(code);},
       {placeholder:meta?'Recent account locations':'Browse provider countries'}).wrap);
