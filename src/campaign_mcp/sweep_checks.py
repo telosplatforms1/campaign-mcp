@@ -496,6 +496,12 @@ class Checks:
                 logging.getLogger(__name__).warning("Response suggestions unavailable")
         with local_research._db() as db:
             mode = db.execute("SELECT haro FROM distribution_sites WHERE site=?", (self.site,)).fetchone()[0]
+            if mode == "galileo" and managed_file():
+                row = db.execute("""SELECT h.status,d.due FROM haro_settings h
+                    JOIN distribution_sites d USING(site) WHERE site=?""", (self.site,)).fetchone()
+                if not row or row[1] is None:
+                    return result("Daily HARO checks are paused.", "off")
+                return result(row[0], "checked" if row[0].startswith("Sent ") else "unavailable")
         if mode != "self_managed" or managed_file():
             return result("Use your own HARO account and connected local feed. No mailbox accessed.", "off")
         counts = board_inbox.feed_counts(self.profile["topics"], self.now)

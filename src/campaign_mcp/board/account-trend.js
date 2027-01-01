@@ -10,6 +10,61 @@ function scaleTop(max, integral) {
   return 4 * (integral ? Math.ceil(step) : step);
 }
 
+function dailyValue(rows, metric) {
+  if (!rows.length) return null;
+  const sum = key => rows.every(row => Number.isFinite(row[key]))
+    ? rows.reduce((total, row) => total + row[key], 0) : null;
+  if (metric === 'ctr_pct') {
+    const clicks = sum('clicks'), impressions = sum('impressions');
+    return clicks != null && impressions > 0 ? 100 * clicks / impressions : null;
+  }
+  if (metric === 'cpc') {
+    const spend = sum('spend'), clicks = sum('clicks');
+    return spend != null && clicks > 0 ? spend / clicks : null;
+  }
+  if (metric === 'roas') {
+    if (rows.length === 1) return rows[0].roas ?? null;
+    const spend = sum('spend');
+    if (!(spend > 0) || rows.some(row => !Number.isFinite(row.roas))) return null;
+    return rows.reduce((total, row) => total + row.spend * row.roas, 0) / spend;
+  }
+  return sum(metric);
+}
+
+export function trendSeries(accounts, dates, metric, currency, { aggregate = accounts.length > 1, chosen = null } = {}) {
+  const groups = accounts.map(account => {
+    const byDate = new Map();
+    for (const day of account.daily || []) {
+      if (currency && day.currency !== currency) continue;
+      if (!byDate.has(day.date)) byDate.set(day.date, []);
+      byDate.get(day.date).push(day);
+    }
+    return dates.map(date => byDate.get(date) || []);
+  });
+  const series = accounts.flatMap((account, i) => {
+    if (chosen && !chosen.has(account.providerId)) return [];
+    const repeated = accounts.some(a => a !== account && a.platform === account.platform);
+    const label = repeated ? account.platform + ' · ' + (account.name || account.id) : account.platform;
+    const sources = groups[i].map(rows => rows[0]?.roas_source);
+    // Only a single reconciled account total can represent a day's ROAS.
+    const values = groups[i].map(rows => metric === 'roas' && rows.length !== 1 ? null : dailyValue(rows, metric));
+    return { label, values, sources, color: palette[i % palette.length], visible: true };
+  });
+  if (aggregate) {
+    const sources = [];
+    const values = dates.map((date, i) => {
+      const rows = groups.flatMap(group => group[i]);
+      if (metric === 'roas') {
+        if (groups.some(group => group[i].length !== 1)) return null;
+        sources[i] = [...new Set(rows.map(row => row.roas_source).filter(Boolean))].join(', ');
+      }
+      return dailyValue(rows, metric);
+    });
+    series.push({ label: 'All providers', values, sources, color: 'currentColor', visible: true, aggregate: true });
+  }
+  return series.filter(s => s.values.some(v => v != null));
+}
+
 class AccountTrend extends HTMLElement {
   legend = h('div', { class: 'trend-legend' });
 
@@ -32,7 +87,7 @@ class AccountTrend extends HTMLElement {
     this.entering = false;
   }
 
-  render(accounts, first, last, metric, currency) {
+  render(accounts, first, last, metric, currency, selection) {
     this.finishEntrance();
     const dates = [];
     for (let t = Date.parse(first); t <= Date.parse(last); t += 86400000) {
@@ -42,33 +97,7 @@ class AccountTrend extends HTMLElement {
     this.metric = metric;
     this.currency = currency;
     this.index = null;
-    this.series = accounts.map((account, i) => {
-      const points = new Map();
-      for (const day of account.daily || []) {
-        if (currency && day.currency !== currency) continue;
-        if (metric === 'roas') {
-          // Only a single reconciled account total can represent this day.
-          points.set(day.date, points.has(day.date) ? null : day);
-          continue;
-        }
-        const point = points.get(day.date) || { impressions: 0, clicks: 0, spend: 0 };
-        for (const key of ['impressions', 'clicks', 'spend']) {
-          point[key] = point[key] == null || day[key] == null ? null : point[key] + day[key];
-        }
-        points.set(day.date, point);
-      }
-      const values = dates.map(date => {
-        const p = points.get(date);
-        if (!p) return null;
-        if (metric === 'ctr_pct') return p.clicks != null && p.impressions > 0 ? 100 * p.clicks / p.impressions : null;
-        if (metric === 'cpc') return p.spend != null && p.clicks > 0 ? p.spend / p.clicks : null;
-        return p[metric];
-      });
-      const repeated = accounts.some(a => a !== account && a.platform === account.platform);
-      const label = repeated ? account.platform + ' · ' + (account.name || account.id) : account.platform;
-      const sources = dates.map(date => points.get(date)?.roas_source);
-      return { label, values, sources, color: palette[i % palette.length], visible: true };
-    }).filter(series => series.values.some(v => v != null));
+    this.series = trendSeries(accounts, dates, metric, currency, selection);
     this.legend.replaceChildren();
     if (!this.series.length) {
       this.canvas = null;
@@ -78,6 +107,10 @@ class AccountTrend extends HTMLElement {
       return;
     }
     for (const series of this.series) {
+      if (series.aggregate && this.series.length === 1) {
+        this.legend.append(h('strong', { class: 'trend-only' }, series.label));
+        continue;
+      }
       const toggle = h('button', { type: 'button', 'aria-pressed': 'true', onclick: () => {
         series.visible = !series.visible;
         toggle.setAttribute('aria-pressed', String(series.visible));
@@ -169,8 +202,9 @@ class AccountTrend extends HTMLElement {
     ctx.globalAlpha = Math.min(1, progress * 2);
     const pointY = value => y(value * progress);
     for (const s of visible) {
-      ctx.strokeStyle = ctx.fillStyle = s.color;
-      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = ctx.fillStyle = s.aggregate ? ink : s.color;
+      ctx.lineWidth = s.aggregate ? 3 : 2.5;
+      ctx.setLineDash(s.aggregate ? [7, 4] : []);
       ctx.lineJoin = 'round';
       ctx.beginPath();
       s.values.forEach((v, i) => {

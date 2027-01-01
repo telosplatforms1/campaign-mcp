@@ -355,7 +355,7 @@ function preview(data, actions, saved, onEdit, placements, drawItem) {
       bar(viewPage, edit, data.landing && h('a', {href: data.landing.preview_path, target: '_blank', rel: 'noopener'}, 'Page & tracking kit ↗'), destination && c.url && destination !== c.url && external(c.url, 'Published page ↗')),
       review && needsPage && note('Build this page in the marketing site to enable review.'), page),
     tracking,
-    !review && c.metrics && stats({ Spend: c.currency + ' ' + c.metrics.spend, ROAS: c.metrics.roas == null ? 'Unknown' : Number(c.metrics.roas).toFixed(2) + '×',
+    !review && c.metrics && stats({ ...(c.metrics.clicks != null ? { Clicks: c.metrics.clicks } : {}), Spend: c.currency + ' ' + c.metrics.spend, ROAS: c.metrics.roas == null ? 'Unknown' : Number(c.metrics.roas).toFixed(2) + '×',
       Checked: stamp(c.metrics.at) }),
     ['submitting', 'check_submission'].includes(c.status) && note('Check the ad account before continuing. Autopilot won’t retry this submission.'),
     decisions);
@@ -404,7 +404,7 @@ export function campaignDetail(page, request, data, placements, drawItem) {
   const dialog = h('dialog', { 'aria-labelledby': 'ws-action' });
   page.classList.add('listing');
   page.replaceChildren(h('main', { class: 'workspace' },
-    h('div', { class: 'ws-top' }, bar(h('a', { href: '/' }, '← Campaigns'), note(data.site))),
+    h('div', { class: 'ws-top' }, bar(h('a', { href: '/campaigns' }, '← Campaigns'), note(data.site))),
     notice, body, dialog));
   function render() {
     document.title = data.board.name + ' · Campaigns';

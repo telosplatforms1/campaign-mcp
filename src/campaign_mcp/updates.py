@@ -20,7 +20,7 @@ from pathlib import Path
 
 import httpx
 
-BASE = "0.2.1"
+BASE = "0.2.2"
 PROTOCOL = 1
 REPO = "telosplatforms1/campaign-mcp"
 LATEST = f"https://api.github.com/repos/{REPO}/releases/latest"

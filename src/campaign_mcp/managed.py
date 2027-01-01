@@ -48,7 +48,11 @@ def run_campaign_research_now(topic: str | None = None) -> dict:
 
 def run_due(path: Path):
     with use_campaign_file(path):
-        result = local_research.run_search(due_only=True)
+        from . import haro_slack
+        try:
+            result = local_research.run_search(due_only=True)
+        finally:
+            haro_slack.run_pending()
     if result is not None:
         logger.info(
             "campaign_research_run saved=%d successful=%d failed=%d",

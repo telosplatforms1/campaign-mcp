@@ -159,7 +159,7 @@ class BoardServerTests(unittest.IsolatedAsyncioTestCase):
             first = board_server.open_creative_board(self.board["board_id"])["url"]
             self.assertEqual(board_server.open_creative_board(self.board["board_id"])["url"], first)
             dashboard = board_server.open_creative_board()
-            self.assertEqual(dashboard["name"], "Campaigns")
+            self.assertEqual(dashboard["name"], "Ad performance")
             async with httpx.AsyncClient(follow_redirects=True) as visitor:
                 response = await visitor.get(dashboard["url"])
                 self.assertEqual(response.status_code, 200)

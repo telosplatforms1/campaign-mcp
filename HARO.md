@@ -1,5 +1,48 @@
 # HARO inbox
 
+## Daily questions in Galileo
+
+In Galileo, connect Distribution Factory, Slack and the Gmail account that receives
+your HARO digests. Finish the website audit, then ask Galileo to enable daily HARO
+questions in Slack for your site. This uses hosted `distribution_setup` with
+`daily=true` and `haro="galileo"`. Daily discovery also runs public searches.
+Existing inbox settings stay unchanged until you opt in.
+
+Review the signature in the first Slack DM. Reply **Approve** in its thread, or type
+**Signature** followed by the corrected text to approve that version for this site.
+DF compares requests with your saved website, product, brand and customer files.
+Galileo sends one DM per match. A question marked **Human answer required** comes
+without a draft.
+
+**Your first plain text thread reply sends the email.** Copy or edit the suggested
+answer, or write your own. The email includes your reply and approved signature.
+Leave the thread unanswered to skip. Galileo reports the result in the thread.
+If delivery is uncertain, check Gmail Sent before responding manually.
+
+Ask Galileo for the site's HARO status if questions stop. DF checks up to 30 recent
+messages from the past seven days. It skips unverified messages, unclear reply
+addresses and missing or expired deadlines. Reconnect missing accounts and request
+`haro="galileo"` again to retry. Set `haro="off"` to stop and invalidate open threads.
+
+The hosted worker retains the linked mailbox, signature, message and thread IDs,
+question fingerprints, deadlines and delivery states. It rereads the original
+message before sending. Galileo processes questions and site excerpts with its
+automation model. Slack and Gmail retain messages under your account settings.
+
+### Service configuration
+
+Delivery defaults to paused. Only enable DF_HARO_DELIVERY_ENABLED=1 on the hosted DF worker after authorizing outbound Slack and email delivery. While paused, jobs cannot contact Galileo and replies cannot claim emails.
+
+Deploy the Galileo backend and Slack worker with the hosted DF reporting service.
+Set `TELOS_HARO_ORIGIN` on DF to the HTTPS Galileo backend origin. Configure the
+same dedicated random `TELOS_HARO_SERVICE_TOKEN` of at least 32 characters on DF
+and the Galileo API. Keep it in the service secret store. The Slack worker uses
+the existing private `CAMPAIGN_REPORTING_MCP_URL` and `CAMPAIGN_REPORTING_SERVICE_KEY`.
+The API uses Galileo’s existing automation model configuration. Users need no
+service credentials.
+
+## Local inbox
+
 Open **Campaigns → HARO inbox** in Distribution Factory. Start the app with
 `campaign-mcp board` or `uv run campaign-mcp board` in a checkout. If you have
 one website, the inbox uses its saved public topics and competitors. With

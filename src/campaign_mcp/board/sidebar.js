@@ -10,6 +10,7 @@ export const sections = {
   content: ['Content', 'file'],
   competitors: ['Competitor research', 'compare'],
   articles: ['Article inclusion', 'article'],
+  community: ['Community Answers', 'draft'],
   monitoring: ['Monitoring', 'past'],
   signals: ['Research signals', 'pulse'],
   connectors: ['Connectors', 'plug'],
@@ -50,8 +51,8 @@ export function sidebar(page, { folders, tools, footer, site, section, standalon
   const toggle = h('button', { type: 'button', class: 'df-toggle' });
   const heading = h('div', { class: 'df-heading' }, h('div', {}, brand(), site), toggle);
   const home = !standalone && h('a', {
-    id: 'campaigns', href: '/', title: 'Campaigns', 'aria-label': 'Campaigns',
-    'aria-current': !section && !folders ? 'page' : null,
+    id: 'campaigns', href: '/campaigns', title: 'Campaigns', 'aria-label': 'Campaigns',
+    'aria-current': section === 'campaigns' && !folders ? 'page' : null,
   }, icon('campaign'), h('span', {}, 'Campaigns'));
   function link(key) {
     const [name, symbol] = sections[key];
@@ -78,7 +79,7 @@ export function sidebar(page, { folders, tools, footer, site, section, standalon
   const nav = h('nav', { class: 'df-nav', 'aria-label': 'Navigation' }, standalone ? [inbox, folders, tools] : [
     group('advertising', 'Advertising', home, link('#past'), link('#competitors'), link('ad-drafts'), link('performance')),
     group('research', 'Research', link('aeo-geo'), link('competitors'), link('signals'), link('monitoring')),
-    group('content', 'Content & PR', link('content'), link('backlinks'), link('articles'), inbox, folders, tools),
+    group('content', 'Content & PR', link('content'), link('backlinks'), link('articles'), link('community'), inbox, folders, tools),
     h('div', { class: 'df-setup' }, link('connectors'), link('wallet'), link('websites')),
   ]);
   const panel = h('div', { class: 'df-panel' }, heading, nav, footer);

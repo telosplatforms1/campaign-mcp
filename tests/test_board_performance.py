@@ -278,3 +278,85 @@ def test_x_missing_instrument_clicks_require_matching_daily_campaign_delivery():
     except board.provider.Unavailable:
         return
     raise AssertionError("Mismatched daily impressions must not be combined")
+
+
+def test_x_drilldown_retries_moving_totals_and_joins_promoted_posts():
+    class Session:
+        reads = 0
+
+        async def call_tool(self, name, args):
+            assert name == "x_ads_call_tool" and args["ad_connection_id"] == "personal"
+            tool, query = args["name"], args["arguments"]
+            if tool == "list_ads_accounts":
+                data = [dict(id="a", timezone="America/Toronto")]
+            elif tool == "list_funding_instruments":
+                data = [dict(id="f", currency="CAD")]
+            elif tool == "list_campaigns":
+                data = [dict(id="c", funding_instrument_id="f", name="Carousel", effective_status="RUNNING")]
+            elif tool == "list_line_items":
+                data = [dict(id="l", campaign_id="c")]
+            elif tool == "list_promoted_posts":
+                data = [dict(id="p", line_item_id="l", entity_status="ACTIVE"),
+                        dict(id="other", line_item_id="unrelated")]
+            else:
+                assert tool == "get_account_stats"
+                assert query["entity_ids"] == {"FUNDING_INSTRUMENT": "f", "CAMPAIGN": "c",
+                                               "PROMOTED_TWEET": "p"}[query["entity"]]
+                assert query["start_time"] == "2026-12-25T05:00:00+00:00"
+                assert query["end_time"] == "2026-12-26T05:00:00+00:00"
+                metrics = dict(impressions=[10], billed_charge_local_micro=[1250000])
+                if query["entity"] == "FUNDING_INSTRUMENT":
+                    self.reads += 1
+                    if self.reads == 1:
+                        metrics["impressions"] = [9]
+                else:
+                    metrics["clicks"] = [2]
+                data = [dict(id=query["entity_ids"], id_data=[dict(segment=None, metrics=metrics)])]
+            return SimpleNamespace(isError=False, structuredContent={"data": data})
+
+    result = {"accounts": []}
+    session = Session()
+    anyio.run(board._platform, "x", session, "2026-12-25", "2026-12-25", result, None, "personal")
+    row, = result["accounts"]
+    assert session.reads == 3
+    for field in ("metrics", "campaigns", "ads"):
+        item, = row[field]
+        assert (item["currency"], item["spend"], item["impressions"], item["clicks"]) == ("CAD", 2.5, 20, 4)
+    assert row["ads"][0]["campaign_id"] == row["campaigns"][0]["id"] == "c"
+    assert row["ads"][0]["id"] == "p"
+
+
+def test_linkedin_and_chatgpt_ads_join_their_campaigns():
+    async def read(name, local, **args):
+        if name == "linkedin_ads_list_inventory":
+            return dict(data=[dict(id="urn:li:sponsoredCreative:42", campaign="urn:li:sponsoredCampaign:7")])
+        if name == "linkedin_ads_get_performance":
+            assert args["pivot"] == "CREATIVE"
+            return dict(data=[dict(pivotValues=["urn:li:sponsoredCreative:42"], costInLocalCurrency="3",
+                                   clicks=4, impressions=50)])
+        if name == "openai_ads_list_inventory":
+            if args["level"] == "ad_group":
+                return dict(data=[dict(id="group", campaign_id="7")])
+            return dict(data=[dict(id="42", ad_group_id="group")])
+        assert args["level"] == "ad"
+        return dict(account_id="a", data=[{"ad.id": "42", "spend": 3, "clicks": 4, "impressions": 50}])
+
+    for platform in ("linkedin", "openai"):
+        row = dict(id="a", metrics=[dict(currency="USD")], campaigns=[dict(id="7", name="Demo")], ads=[])
+        anyio.run(board._campaign_ads, platform, read, "2026-12-25", "2026-12-26", row)
+        ad, = row["ads"]
+        assert (ad["id"], ad["campaign_id"], ad["clicks"]) == ("42", "7", 4)
+
+
+def test_microsoft_campaigns_sum_days_and_explain_ad_coverage():
+    async def read(name, local, **args):
+        assert args["customer_id"] == 9 and args["account_id"] == 7
+        return dict(Entities=[dict(Campaign=dict(Id=8, Name="Demo", Status="Active"),
+                                   PerformanceData=dict(Spend="1.25", Impressions=10, Clicks=1))])
+
+    row = dict(id="7", metrics=[dict(currency="USD")])
+    days = {day: dict(AdvertiserAccount=dict(ParentCustomerId=9)) for day in ("2026-12-25", "2026-12-26")}
+    anyio.run(board._campaigns, "microsoft", read, None, min(days), max(days), row, days)
+    campaign, = row["campaigns"]
+    assert (campaign["id"], campaign["clicks"], campaign["spend"]) == ("8", 2, 2.5)
+    assert "campaign reporting only" in row["ad_warning"]

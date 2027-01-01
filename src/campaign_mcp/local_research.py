@@ -400,7 +400,8 @@ def _run_topic(topic, due_only, fetch, *, clients_only=False):
 
 
 def run_worker():
-    from . import routines
+    from . import reddit_watch, routines
+    reddit_watch.start()
     routines.start()
     print(f"Watching local campaign research schedule in {_path()}", file=sys.stderr, flush=True)
     while True:

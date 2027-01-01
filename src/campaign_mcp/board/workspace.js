@@ -543,6 +543,61 @@ export async function workspace(page, key, request) {
     const currencyKey = 'distribution-factory.currency.' + (profile?.site || '');
     let preferred = 'CAD';
     try { preferred = localStorage.getItem(currencyKey) || preferred; } catch { /* Storage disabled. */ }
+    let platforms = [], chosen = active === 'Overview' ? new Set() : null;
+    let otherSelection = active === 'Overview' ? null : new Set();
+    const providerName = id => (labels[id] || id).replace(/ (Ads|Advertising)$/, '');
+    const providerText = h('span');
+    const providerMenu = h('div', { class: 'picker perf-providers', popover: 'auto', role: 'group',
+      'aria-label': 'Providers', onbeforetoggle: event => {
+        if (event.newState !== 'open') return;
+        const { left, bottom } = provider.getBoundingClientRect();
+        providerMenu.style.left = Math.max(8, Math.min(left, innerWidth - 228)) + 'px';
+        providerMenu.style.top = bottom + 4 + 'px';
+        providerMenu.style.maxHeight = Math.max(100, innerHeight - bottom - 16) + 'px';
+      } });
+    const provider = h('button', { type: 'button', class: 'dropdown-trigger', popoverTargetElement: providerMenu },
+      providerText, icon('downSmall'));
+    const aggregate = h('input', { type: 'checkbox', checked: true, onchange: () => {
+      syncProviders();
+      renderSelection();
+    } });
+    const all = h('input', { type: 'checkbox', onchange: () => {
+      chosen = all.checked ? null : new Set();
+      if (active === 'Overview') aggregate.checked = all.checked;
+      syncProviders();
+      renderSelection();
+    } });
+    const options = h('div');
+    providerMenu.append(h('label', {}, all, 'Select all'),
+      h('label', {}, aggregate, 'All providers'), options);
+    const showAggregate = () => active === 'Overview' && aggregate.checked;
+    function syncProviders() {
+      const selected = platforms.filter(id => !chosen || chosen.has(id));
+      all.checked = selected.length === platforms.length && (active !== 'Overview' || aggregate.checked);
+      all.indeterminate = !all.checked && (selected.length > 0 || showAggregate());
+      providerText.textContent = showAggregate()
+        ? 'All providers' + (selected.length ? ' + ' + selected.length : '')
+        : !selected.length ? 'Select providers'
+        : selected.length <= 2 ? selected.map(providerName).join(', ') : count(selected.length, 'provider');
+      for (const input of options.querySelectorAll('input')) input.checked = selected.includes(input.value);
+    }
+    function updateProviders(ids) {
+      if (ids.join() !== platforms.join()) {
+        platforms = ids;
+        options.replaceChildren(...ids.map(id => h('label', {}, h('input', {
+          type: 'checkbox', value: id, onchange: event => {
+            chosen ??= new Set(platforms);
+            if (event.target.checked) chosen.add(id);
+            else chosen.delete(id);
+            if (platforms.every(key => chosen.has(key))) chosen = null;
+            syncProviders();
+            renderSelection();
+          },
+        }), providerName(id))));
+      }
+      syncProviders();
+    }
+    provider.hidden = true;
     const currency = select('Account currency', [], null, code => {
       preferred = code;
       try { localStorage.setItem(currencyKey, code); } catch { /* Keep the selection in this view. */ }
@@ -552,9 +607,23 @@ export async function workspace(page, key, request) {
     let reportData;
     function renderSelection() {
       const { providers, query, preview } = reportData;
+      const selected = providers.filter(p => showAggregate() || !chosen || chosen.has(p.platform));
+      if (!selected.length) {
+        currency.hidden = true;
+        for (const panel of [dashboard, campaignsPanel, adsPanel]) {
+          panel.replaceChildren(note(chosen?.size === 0 ? 'Select one or more providers.' : 'Waiting for selected providers…'));
+        }
+        return;
+      }
+      const codes = [...new Set(selected.flatMap(p => p.accounts.flatMap(a =>
+        a.metrics.map(m => m.currency))))].sort();
+      currency.replaceChildren(...codes.map(code => h('option', { value: code }, code)));
+      currency.value = codes.includes(preferred) ? preferred : codes[0] || '';
+      currency.hidden = !codes.length;
+      currency.disabled = false;
       const code = currency.value;
       const matches = item => item.currency === code;
-      const filtered = providers.map(p => ({ ...p, accounts: p.accounts.flatMap(a => {
+      const filtered = selected.map(p => ({ ...p, accounts: p.accounts.flatMap(a => {
         const metrics = a.metrics.filter(matches);
         if (a.metrics.length && !metrics.length) return [];
         return [{ ...a, metrics, daily: (a.daily || []).filter(matches),
@@ -568,7 +637,7 @@ export async function workspace(page, key, request) {
       }
     }
     function overview(providers, first, last) {
-      const accounts = providers.flatMap(p => p.accounts.map(a => ({ ...a, platform: labels[p.platform] || p.platform })));
+      const accounts = providers.flatMap(p => p.accounts.map(a => ({ ...a, providerId: p.platform, platform: labels[p.platform] || p.platform })));
       const reporting = accounts.filter(a => a.metrics.length);
       const metrics = reporting.flatMap(a => a.metrics.map(m => ({ ...m, platform: a.platform, account: a.name || a.id })));
       const sum = (rows, key) => rows.reduce((total, r) => total + r[key], 0);
@@ -585,7 +654,7 @@ export async function workspace(page, key, request) {
       const chart = h('df-account-trend');
       function draw() {
         chart.render(reporting, first, last, comparison,
-          ['spend', 'cpc'].includes(comparison) ? currency.value : null);
+          ['spend', 'cpc'].includes(comparison) ? currency.value : null, { aggregate: showAggregate(), chosen });
       }
       const picker = select('Compare accounts by', [['spend', 'Spend'], ['impressions', 'Impressions'],
         ['clicks', 'Clicks'], ['cpc', 'CPC'], ['ctr_pct', 'CTR'], ['roas', 'ROAS']], comparison, value => {
@@ -597,6 +666,22 @@ export async function workspace(page, key, request) {
         bar(h('h2', {}, 'Accounts'), chart.legend, picker), chart),
         group('Account details', null, providers.flatMap(accountRows))];
       return content;
+    }
+    function coverage(providers, ads = false) {
+      const messages = new Set();
+      for (const p of providers) {
+        const label = labels[p.platform] || p.platform;
+        if (p.status) messages.add(label + ' · ' + p.status);
+        if (ads && p.platform === 'microsoft') {
+          messages.add('Microsoft provides account and campaign reporting only.');
+          continue;
+        }
+        for (const account of p.accounts) {
+          const warning = (ads && account.ad_warning) || account.campaign_warning;
+          if (warning) messages.add(label + ' · ' + warning);
+        }
+      }
+      return [...messages].map(message => note(message));
     }
     function campaignList(providers, query) {
       const campaigns = providers.flatMap(p => p.accounts.flatMap(a => (a.campaigns || []).map(c => ({
@@ -614,8 +699,9 @@ export async function workspace(page, key, request) {
           h('td', {}, c.clicks == null ? '—' : number(c.clicks)),
           h('td', {}, c.cpc == null ? '—' : money(c.cpc, c.currency)), h('td', {}, percent(c.ctr_pct)),
           h('td', { title: [c.roas_source, c.window].filter(Boolean).join(' · ') }, c.roas == null ? '—' : c.roas.toFixed(2) + '×'))))));
-      if (!campaigns.length) return [note('No campaign activity reported for these dates.')];
-      return [table, ...(campaigns.some(c => c.roas == null)
+      const warnings = coverage(providers);
+      if (!campaigns.length) return warnings.length ? warnings : [note('No campaign activity reported for these dates.')];
+      return [table, ...warnings, ...(campaigns.some(c => c.roas == null)
         ? [note('— means no spend or no attributed purchase data.')] : [])];
     }
     function adList(providers, query) {
@@ -626,7 +712,8 @@ export async function workspace(page, key, request) {
         });
         return { ...ad, href, label: adLabel(ad, campaign?.name), platform: p.platform };
       })));
-      if (!rows.length) return [note('No ads reported for these dates.')];
+      const warnings = coverage(providers, true);
+      if (!rows.length) return warnings.length ? warnings : [note('No ads reported for these dates.')];
       rows.sort((a, b) => (b.impressions || 0) - (a.impressions || 0));
       const headers = ['Ad', 'Platform', 'Spend', 'Impressions', 'Clicks', 'CPC', 'CTR'];
       const table = h('div', { class: 'perf-table' }, h('table', { 'aria-label': 'Ad performance' },
@@ -639,7 +726,7 @@ export async function workspace(page, key, request) {
           h('td', {}, ad.impressions?.toLocaleString() ?? '—'), h('td', {}, ad.clicks?.toLocaleString() ?? '—'),
           h('td', {}, ad.currency && ad.cpc != null ? money(ad.cpc, ad.currency) : '—'),
           h('td', {}, percent(ad.ctr_pct)))))));
-      return [table];
+      return [table, ...warnings];
     }
     function message(...parts) {
       for (const view of Object.values(views)) view.replaceChildren(note(...parts));
@@ -648,7 +735,7 @@ export async function workspace(page, key, request) {
       if (!data.providers?.length) {
         message(data.message || 'No connected ad accounts.');
         for (const view of Object.values(views)) view.append(jump('connectors'));
-        currency.hidden = true;
+        provider.hidden = currency.hidden = true;
         reportData = null;
         return;
       }
@@ -658,12 +745,8 @@ export async function workspace(page, key, request) {
         return;
       }
       reportData = { providers: data.providers, query, preview, pending: data.pending_platforms || [] };
-      const codes = [...new Set(data.providers.flatMap(p => p.accounts.flatMap(a =>
-        a.metrics.map(m => m.currency))))].sort();
-      currency.replaceChildren(...codes.map(code => h('option', { value: code }, code)));
-      currency.value = codes.includes(preferred) ? preferred : codes[0] || '';
-      currency.hidden = !codes.length;
-      currency.disabled = false;
+      updateProviders([...new Set([...data.providers.map(p => p.platform), ...reportData.pending])].sort());
+      provider.hidden = false;
       renderSelection();
     }
     let refreshVersion = 0;
@@ -694,7 +777,7 @@ export async function workspace(page, key, request) {
       refresh.textContent = 'Refreshing…';
       if (visiblePath !== path) {
         visiblePath = undefined;
-        currency.hidden = true;
+        provider.hidden = currency.hidden = true;
         message(campaignId ? 'Loading campaign…' : 'Loading connected accounts…');
       }
       let overviewTimer, finished = false;
@@ -760,11 +843,21 @@ export async function workspace(page, key, request) {
       }
     }
     update();
-    const toolbar = bar(range, custom, currency, refresh);
+    controls.prepend(refresh);
+    const toolbar = bar(provider, providerMenu, range, custom, currency);
     toolbar.classList.add('perf-toolbar');
     if (campaignId) return [back, toolbar, dashboard];
     function show(name) {
+      if (active !== name && (active === 'Overview' || name === 'Overview')) {
+        [chosen, otherSelection] = [otherSelection, chosen];
+      }
+      const changed = active !== name;
       active = name;
+      aggregate.parentElement.hidden = name !== 'Overview';
+      if (changed && reportData) {
+        syncProviders();
+        renderSelection();
+      }
       const url = new URL(location.href);
       url.searchParams.set('tab', name);
       history.replaceState(null, '', url);
@@ -1055,7 +1148,7 @@ export async function workspace(page, key, request) {
             ...Object.entries(draft.links).map(([name, link]) => row(strong(name), external(link))),
             copy(draft.draft_id, 'Copy draft ID')];
         }
-        if (!data.drafts.length && !data.proposals?.length) return [note('No saved drafts. ', h('a', { href: '/' }, 'Open Campaigns'), ' to review ads.')];
+        if (!data.drafts.length && !data.proposals?.length) return [note('No saved drafts. ', h('a', { href: '/campaigns' }, 'Open Campaigns'), ' to review ads.')];
         return [...(data.proposals || []).map(c => row(h('a', { href: '/campaigns/' + c.board_id }, c.name),
           c.brand, text(c.status))), ...data.drafts.map(d =>
             h('a', { class: 'ws-row ws-draft', href: '/ad-drafts?draft=' + encodeURIComponent(d.draft_id) },

@@ -35,7 +35,7 @@ class Action(BaseModel):
 class Credentials(BaseModel):
     model_config = ConfigDict(extra="forbid")
     action: Literal["save", "remove"]
-    platform: shared_auth.Provider | Literal["xai", "perplexity", "dataforseo", "x_library", "wordpress", "ad_export"]
+    platform: shared_auth.Provider | Literal["xai", "perplexity", "dataforseo", "x_library", "wordpress", "ad_export", "reddit_data", "exa", "parallel"]
     values: dict[str, SecretStr] | None = None
     confirm: StrictBool = False
 
@@ -62,14 +62,14 @@ def _edit(command):
                 return JSONResponse({"error": "No saved credentials to remove."}, 400)
             connector_store.remove(platform)
         else:
-            if platform in ("wordpress", "ad_export") and config["environment"]:
+            if platform in ("wordpress", "ad_export", "reddit_data", "exa", "parallel") and config["environment"]:
                 return JSONResponse({"error": "Manage this entire connection in the worker environment."}, 400)
             required = set(connector_store.FIELDS[platform]) - set(config["environment"])
             if not required or set(command.values or {}) != required:
                 return JSONResponse({"error": "Check the required fields and try again."}, 400)
             values = {key: value.get_secret_value().strip() for key, value in command.values.items()}
             if any(not (1 <= len(v) <= 1024) or not v.isascii() or not v.isprintable()
-                   or any(c.isspace() for c in v) for v in values.values()):
+                   or (k != "REDDIT_DATA_USER_AGENT" and any(c.isspace() for c in v)) for k, v in values.items()):
                 return JSONResponse({"error": "Enter each credential without spaces or line breaks."}, 400)
             if platform == "ad_export":
                 from . import routine_clicks
@@ -142,7 +142,7 @@ def _snapshot():
         "connectively": any(entry.name == "connectively" for entry in entry_points(group="campaign_mcp.request_sources")),
         "research": {
             "hosted": os.getenv("CAMPAIGN_MCP_RESEARCH_BACKEND", "").strip().lower() == "telos",
-            "keys": {name: connector_store.describe(name) for name in ("xai", "perplexity", "dataforseo", "x_library", "wordpress", "ad_export")},
+            "keys": {name: connector_store.describe(name) for name in ("xai", "perplexity", "dataforseo", "x_library", "wordpress", "ad_export", "reddit_data", "exa", "parallel")},
         },
     }
 
