@@ -17,9 +17,9 @@ from typing import Any, Literal
 from uuid import uuid4
 
 import httpx
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
-from . import competitor_signals, creative_history, drafts, landing_pages
+from . import campaign_research, audience_rules, competitor_signals, creative_history, drafts, landing_pages
 from .drafts import DraftError
 
 MAX_VIDEO_BYTES = 200 * 1024 * 1024
@@ -37,7 +37,63 @@ class BoardChanged(DraftError):
     """The campaign has a newer revision than the one being edited."""
 
 
+COUNTRY_CODES = """
+AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ
+CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR
+GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP
+KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT
+MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW
+SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG
+UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW
+""".split()
+
+
+class AudiencePlan(BaseModel, extra="forbid", str_strip_whitespace=True):
+    """Proposed targeting for review, never a provider authorization."""
+    countries: list[str] = Field(default_factory=list, max_length=249)
+    age_min: int | None = Field(default=None, strict=True, ge=18, le=65)
+    language: str = Field(default="", max_length=60)
+    terms: str = Field(default="", max_length=500)
+
+    @field_validator("countries")
+    @classmethod
+    def validate_codes(cls, codes):
+        if set(codes) - set(COUNTRY_CODES):
+            raise ValueError("Choose valid country codes.")
+        return list(dict.fromkeys(codes))
+
+
+def _check_targeting(item):
+    plan = item.get("targeting")
+    if not plan or not any(plan.values()):
+        item.pop("targeting", None)
+    elif item.get("result") or item["placement"] == "apple_search":
+        raise DraftError("Targeting requires an editable placement.")
+    elif item["placement"] == "instagram_carousel" and (plan["terms"] or plan["language"]):
+        raise DraftError("Use countries and minimum age for the Instagram carousel.")
+
+
+class SpendPlan(BaseModel, extra="forbid"):
+    """Per-placement planning only. No permission to spend or change provider budgets."""
+    amount_minor: int = Field(strict=True, ge=1, le=99999999999)
+    currency: Literal["USD", "CAD", "GBP", "EUR", "AUD", "NZD", "INR", "SGD", "BRL", "MXN"]
+    period: Literal["daily", "total"]
+    schedule: drafts.Schedule | None = Field(default=None, exclude_if=lambda v: v is None)
+
+
+def _check_spend(item):
+    plan = item.get("spend")
+    if not plan:
+        return
+    if item.get("result") or item["placement"] == "apple_search":
+        raise DraftError("Spend plans are only available for editable ads.")
+    if item["placement"] == "instagram_carousel" and (plan["currency"], plan["period"]) != ("CAD", "total"):
+        raise DraftError("Instagram carousel setup uses a total budget in CAD.")
+
+
 class BoardItem(BaseModel):
+    targeting: AudiencePlan | None = None
+    spend: SpendPlan | None = None
     id: str | None = Field(default=None, description="Keep the ID from get_creative_board when revising an item. Omit it for a new item.")
     placement: str = Field(description="A placement key from list_placements.")
     media_ids: list[str] = Field(default_factory=list, description="Image or video IDs in display order. Slides use several. For an ad that already ran, the https link an ad platform gave for its picture or video also works and is saved as a copy.")
@@ -192,7 +248,7 @@ def _shown(board: dict, item: dict) -> list:
     """Everything the user sees for one item. A decision lasts while this stays the same."""
     text = {**board["text"], **item["text"]}
     fields = _placements()[item["placement"]]["text"]
-    return [item["placement"], item["media_ids"], {field: text[field] for field in fields if field in text},
+    return [item["placement"], item.get("spend"), item.get("targeting"), item["media_ids"], {field: text[field] for field in fields if field in text},
             board["brand"], board["handle"], board["avatar_id"], board["destination_url"], board.get("landing_page"), item.get("result", "")]
 
 
@@ -235,6 +291,13 @@ def _read(connection: sqlite3.Connection, board_id: str) -> dict[str, Any]:
             extra["assessment_needed"] = pending
     elif names := _provider_campaign_names(connection, board_id, board):
         extra["provider_campaign_names"] = names
+    issues = {item["id"]: message for item in board["items"]
+              if not board.get("competitor_of") and item["status"] != "ran"
+              and (message := audience_rules.issue(item))}
+    if not board.get("competitor_of") and (issue := campaign_research.board_issue(connection, board_id)):
+        extra["research_issue"] = issue
+    if issues:
+        extra["targeting_issues"] = issues
     from .campaign_pages import describe, results
     if landing := describe(board_id, board):
         extra["landing"] = dict(landing, tracking=results(connection, board_id, row[0]))
@@ -263,9 +326,12 @@ def _current(connection: sqlite3.Connection, board_id: str, expected_revision: s
     return current["board"]
 
 
-def save_creative_board(board: Board, board_id: str | None = None, expected_revision: str | None = None) -> dict[str, Any]:
+def save_creative_board(board: Board, board_id: str | None = None, expected_revision: str | None = None,
+                        research_run_id: str | None = None) -> dict[str, Any]:
     """Save a campaign: its name, graphics and copy, with each graphic shown in its placement.
 
+    For a new board outside the original session, supply its research_run_id and website
+    as landing_page.site. Edits retain the existing research automatically.
     Create the campaign as soon as its topic is known, with a name and no items, so it appears
     in the user's list of campaigns. That needs no creative references. Keep one board ID for
     the whole campaign and add to it. Save the first picture here too, and give the link from
@@ -297,10 +363,15 @@ def save_creative_board(board: Board, board_id: str | None = None, expected_revi
     if (board_id is None) != (expected_revision is None):
         raise DraftError("Supply both the board ID and expected revision when editing a campaign.")
     proposed = board.model_dump(mode="json")
+    bound = None
+    if research_run_id and (board_id or proposed["competitor_of"]):
+        raise DraftError("Only specify research_run_id when creating a new campaign.")
     if not proposed["competitor_of"]:
-        from .campaign_research import _bound
-        bound = _bound()
-        if bound and bound[0] and not (proposed["landing_page"] or {}).get("site"):
+        bound = campaign_research._bound()
+        if research_run_id:
+            site = (proposed["landing_page"] or {}).get("site") or proposed["brand"]
+            bound = (campaign_research._domain(site), research_run_id)
+        if not board_id and bound and bound[0] and not (proposed["landing_page"] or {}).get("site"):
             proposed["landing_page"] = {**(proposed["landing_page"] or {}), "site": bound[0]}
     if unknown := {item["placement"] for item in proposed["items"]} - _placements().keys():
         raise DraftError(f"Use placement keys from list_placements. Unknown: {', '.join(sorted(unknown))}")
@@ -330,6 +401,18 @@ def save_creative_board(board: Board, board_id: str | None = None, expected_revi
                 identity, _, _ = competitor_signals.identify(proposed, item)
                 item["id"] = known.get(identity)
             before = previous.pop(item["id"], None)
+            # The account is selected through the authenticated board, never imported from copy.
+            if before and before.get("x_account") and before["placement"] == item["placement"] == "x_post" and not proposed["competitor_of"]:
+                item["x_account"] = before["x_account"]
+            for key in ("spend", "targeting"):
+                if before and before["placement"] == item["placement"] and key not in original.model_fields_set and not item["result"]:
+                    item[key] = before.get(key)
+                if not item.get(key):
+                    item.pop(key, None)
+                elif proposed["competitor_of"]:
+                    raise DraftError("Competitor ads are read only.")
+            _check_targeting(item)
+            _check_spend(item)
             if before is None:
                 item["id"] = uuid4().hex[:12]
             if proposed["competitor_of"]:
@@ -344,10 +427,16 @@ def save_creative_board(board: Board, board_id: str | None = None, expected_revi
                 item.update(status="ran", note="", user_edited=[])
             elif before and (before["status"] == "skipped" or _shown(earlier, before) == _shown(proposed, item)):
                 item.update({key: before[key] for key in ("status", "note", "user_edited")})
+                if before.get("performance_report") and before["status"] == "ran":
+                    item["performance_report"] = before["performance_report"]
             else:
                 item.update(status="ran" if item["result"] or proposed["competitor_of"] else "proposed", note="", user_edited=[])
         proposed["items"] += [item for item in previous.values() if refreshing or item["status"] == "skipped"]
-        return _write(connection, board_id or uuid4().hex, proposed)
+        key = board_id or uuid4().hex
+        if not board_id and not proposed["competitor_of"] and bound and bound[0]:
+            connection.execute("BEGIN IMMEDIATE")
+            campaign_research.attach(connection, key, proposed, campaign_research._load(connection, *bound))
+        return _write(connection, key, proposed)
 
 
 def get_creative_board(board_id: str | None = None) -> dict[str, Any]:
@@ -397,6 +486,8 @@ def list_campaigns() -> list[dict[str, Any]]:
                 extra["latest_signal"] = max((r["history"][0]["date"] for r in evidence if r["history"]), default="")
             status = ("draft" if not launching else "past" if count["ran"] == len(launching)
                       else "changes" if count["changes_requested"] else "review" if count["proposed"] else "approved")
+            if status == "past" and not board.get("competitor_of"):
+                extra["results"] = [item["result"] for item in launching if item.get("result")]
             campaigns.append({"board_id": found, "status": status, **extra, "brand": board["brand"], "name": board["name"],
                               "competitor_of": board.get("competitor_of", ""), "items": len(launching), **count,
                               "hooks": sorted({item["hook"] for item in board["items"] if item.get("hook")}),
@@ -445,14 +536,62 @@ async def wait_for_board_review(board_id: str) -> dict[str, Any]:
         await asyncio.sleep(1)
 
 
+def set_target(board_id: str, expected_revision: str, url: str) -> dict[str, Any]:
+    """Change the shared landing page without reusing an earlier creative approval."""
+    from .campaign_pages import describe
+    from urllib.parse import urlsplit
+
+    with _database() as connection:
+        board = _current(connection, board_id, expected_revision)
+        editable = [i for i in board["items"] if i["status"] not in {"skipped", "ran"}]
+        if board.get("competitor_of") or not editable:
+            raise DraftError("Choose an editable campaign.")
+        site = (board.get("landing_page") or {}).get("site")
+        try:
+            clean = landing_pages.destination(url.strip(), site)
+            host = urlsplit(clean).hostname
+            if not host or "." not in host or host.endswith(".local"):
+                raise ValueError
+        except ValueError as error:
+            raise DraftError("Enter an HTTPS URL for the campaign website without query parameters or fragments.") from error
+        old = describe(board_id, board)
+        if old and old["mode"] == "reuse":
+            if old["public_url"] == clean:
+                return _read(connection, board_id)
+            # Keep previously reviewed per-ad tags when only the page path changes.
+            query = urlsplit(board["destination_url"]).query
+            if query:
+                clean += "?" + query
+        board["destination_url"] = clean
+        if describe(board_id, board)["mode"] != "reuse":
+            raise DraftError("Use a URL on the campaign website.")
+        for item in editable:
+            item.update(status="proposed", note="", user_edited=sorted(set(item["user_edited"]) | {"destination_url"}))
+        return _write(connection, board_id, board)
+
+
 def edit_item(board_id: str, item_id: str, expected_revision: str, *, text: BoardText | None = None,
-              media_ids: list[str] | None = None) -> dict[str, Any]:
+              media_ids: list[str] | None = None, spend: SpendPlan | None = None, clear_spend: bool = False,
+              targeting: AudiencePlan | None = None) -> dict[str, Any]:
     """Apply the user's own change from the page. The item needs a new decision afterwards."""
     with _database() as connection:
         board = _current(connection, board_id, expected_revision)
         item = _item(board, item_id)
         before = _shown(board, item)
         edited = set(item["user_edited"])
+        if targeting is not None:
+            item["targeting"] = targeting.model_dump()
+            _check_targeting(item)
+            edited.add("targeting")
+        if spend or clear_spend:
+            if board.get("competitor_of") or item["status"] == "ran" or (spend and clear_spend):
+                raise DraftError("Choose a single budget change for an editable placement.")
+            if spend:
+                item["spend"] = spend.model_dump(mode="json")
+                _check_spend(item)
+            else:
+                item.pop("spend", None)
+            edited.add("spend")
         if text:
             item["text"].update(text)
             edited |= text.keys()
@@ -469,8 +608,15 @@ def decide(board_id: str, expected_revision: str, item_ids: list[str], status: D
     """Record the user's decision on the exact items they saw."""
     with _database() as connection:
         board = _current(connection, board_id, expected_revision)
-        for item_id in item_ids:
-            _item(board, item_id).update(status=status, note=note)
+        items = [_item(board, item_id) for item_id in item_ids]
+        if status == "approved" and not board.get("competitor_of"):
+            if issue := campaign_research.board_issue(connection, board_id):
+                raise DraftError(issue)
+            for item in items:
+                if message := audience_rules.issue(item):
+                    raise DraftError(f"Check targeting for {_placements()[item['placement']]['name']}. {message}")
+        for item in items:
+            item.update(status=status, note=note)
         return _write(connection, board_id, board)
 
 

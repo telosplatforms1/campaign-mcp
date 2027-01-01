@@ -5,7 +5,7 @@ from io import BytesIO
 import json
 import re
 from pathlib import Path
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import parse_qsl, urlsplit, urlunsplit
 from zipfile import ZipFile, ZIP_DEFLATED
 
 from starlette.concurrency import run_in_threadpool
@@ -50,10 +50,24 @@ def describe(board_id, board, card=None, site=""):
     if "." not in site:
         site = ""
     cleaned = ""
+    tagged = ""
     if raw:
         try:
             parts = urlsplit(raw)
-            if card:
+            # A single reviewed ad may already have its own attribution tags.
+            # Never carry one placement's source or click IDs onto another.
+            if not card and parts.query and len(items) == 1:
+                channel = items[0]["placement"].split("_")[0]
+                pairs = parse_qsl(parts.query, keep_blank_values=True, strict_parsing=True)
+                tags = dict(pairs)
+                if (len(tags) == len(pairs) and set(tags) <= {
+                        "utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term"}
+                        and all(v.strip() for v in tags.values())
+                        and tags.get("utm_source") == CHANNELS.get(channel, channel)
+                        and tags.get("utm_medium") == "paid"
+                        and tags.get("utm_campaign") and tags.get("utm_content")):
+                    tagged = raw
+            if card or tagged:
                 raw = urlunsplit(parts._replace(query=""))
             cleaned = landing_pages.destination(raw, site or None)
         except ValueError:
@@ -74,7 +88,7 @@ def describe(board_id, board, card=None, site=""):
     elif public:
         for item in items:
             channel = item["placement"].split("_")[0]
-            links[item["id"]] = drafts._tagged(public, CHANNELS.get(channel, channel), site,
+            links[item["id"]] = tagged if tagged and cleaned else drafts._tagged(public, CHANNELS.get(channel, channel), site,
                                                 item.get("hook", ""), item["id"])
     return dict(mode="reuse" if cleaned else "build", public_url=public, signup_url=signup,
                 tracking={card["id"]: card["tracking"]} if card.get("tracking") else {},

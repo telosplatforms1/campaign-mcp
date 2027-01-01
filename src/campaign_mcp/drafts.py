@@ -12,7 +12,7 @@ from typing import Annotated, Any, Literal
 from urllib.parse import parse_qsl, urlencode, urlsplit
 from uuid import uuid4
 
-from pydantic import BaseModel, Field, HttpUrl, JsonValue
+from pydantic import AwareDatetime, model_validator, BaseModel, Field, HttpUrl, JsonValue
 
 from .oauth import credential_path
 from .shared_auth import Provider as Platform
@@ -52,7 +52,21 @@ class AdBrief(BaseModel):
     hook: str = Field(description=f"{HOOK} Prepare an ad with a different hook separately.")
 
 
+class Schedule(BaseModel, extra="forbid"):
+    """Exact approved instants. An omitted end means ongoing delivery."""
+    start: AwareDatetime | Literal["now"]
+    end: AwareDatetime | None = None
+
+    @model_validator(mode="after")
+    def ordered(self):
+        if self.end and self.start != "now" and self.end <= self.start:
+            raise ValueError("End must be later than start.")
+        return self
+
+
 class AdPlacement(BaseModel):
+    review_launch: bool = Field(default=False, exclude_if=lambda value: not value)
+    schedule: Schedule | None = Field(default=None, exclude_if=lambda v: v is None)
     action: Literal["reuse", "new_group", "new_campaign"]
     campaign_id: str | None = None
     campaign_name: str
@@ -103,6 +117,14 @@ def _database():
             );
             CREATE TABLE IF NOT EXISTS pending_ad_actions (
                 draft_id TEXT PRIMARY KEY, revision TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS launch_receipts (
+                source TEXT, provider TEXT, draft TEXT UNIQUE, revision TEXT, claimed INTEGER DEFAULT 0,
+                PRIMARY KEY(source, provider)
+            );
+            CREATE TABLE IF NOT EXISTS meta_feed_objects (
+                account TEXT, kind TEXT, ident TEXT, source TEXT, revision TEXT,
+                PRIMARY KEY(account, kind, ident)
             );
             CREATE TABLE IF NOT EXISTS image_uploads (
                 id TEXT PRIMARY KEY, data BLOB NOT NULL, image_id TEXT,
@@ -297,7 +319,7 @@ def prepare_ad(
     return save_ad(brief, platforms, draft_id, expected_revision)
 
 
-def save_ad(brief, platforms, draft_id=None, expected_revision=None, *, validate=None):
+def save_ad(brief, platforms, draft_id=None, expected_revision=None, *, validate=None, paid_launch=False):
     """Build the same private preview for manual and campaign drafts."""
     if not platforms:
         raise DraftError("Select at least one platform.")
@@ -311,6 +333,8 @@ def save_ad(brief, platforms, draft_id=None, expected_revision=None, *, validate
     ad_id = draft_id or uuid4().hex
     variants = {}
     for platform, variant in platforms.items():
+        if variant.placement.schedule and platform != "linkedin":
+            raise DraftError("This connector cannot apply the schedule. Use manual setup.")
         variants[platform] = {
             **variant.model_dump(mode="json"),
             "countries": countries,
@@ -324,6 +348,10 @@ def save_ad(brief, platforms, draft_id=None, expected_revision=None, *, validate
         if validate:
             validate(variants[platform])
     preview = {"brief": brief_data, "platforms": variants}
+    if paid_launch:
+        if draft_id is not None or len(variants) != 1:
+            raise DraftError("Launch approval requires a new single-placement review.")
+        preview["paid_launch"] = True
     encoded_preview = _encode(preview)
 
     with change_hosted_draft(), _database() as connection:
@@ -336,6 +364,8 @@ def save_ad(brief, platforms, draft_id=None, expected_revision=None, *, validate
             previous = _read(connection, draft_id)
             if expected_revision != previous["revision"]:
                 raise DraftError("The preview changed. Read its current revision before editing.")
+            if previous["preview"].get("paid_launch"):
+                raise DraftError("Paid reviews are immutable. Prepare a new review.")
             if preview == previous["preview"]:
                 return previous
             if not managed_file():
@@ -370,7 +400,7 @@ def check_pending_action(draft_id, revision):
             raise DraftError("Choose a fresh account action that has never been approved.")
 
 
-def approve_ad(draft_id: str, revision: str, platforms: list[Platform], *, require_pending=False) -> dict:
+def approve_ad(draft_id: str, revision: str, platforms: list[Platform], *, require_pending=False, approve_paid_launch=False) -> dict:
     with _database() as connection:
         connection.execute("BEGIN IMMEDIATE")
         draft = _read(connection, draft_id)
@@ -378,6 +408,12 @@ def approve_ad(draft_id: str, revision: str, platforms: list[Platform], *, requi
             raise DraftError("The preview changed. Review its latest revision before approving.")
         if not platforms or any(platform not in draft["preview"]["platforms"] for platform in platforms):
             raise DraftError("Approve only platforms in this preview.")
+        if bool(draft["preview"].get("paid_launch")) != approve_paid_launch:
+            raise DraftError("Explicitly confirm this paid launch in Distribution Factory.")
+        if approve_paid_launch and connection.execute(
+            "SELECT 1 FROM launch_receipts WHERE source=? AND claimed=1",(draft_id,)
+        ).fetchone():
+            raise DraftError("Launch already attempted. Check delivery before retrying.")
         # Claim once, including when the first approval came from the CLI instead of the board.
         claimed = connection.execute("DELETE FROM pending_ad_actions WHERE draft_id=? AND revision=?",
                                      (draft_id, revision)).rowcount

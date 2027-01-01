@@ -24,7 +24,7 @@ ROUTING = (
 )
 REVIEW_TOOLS = {"campaign_research_status", "record_campaign_research", "save_campaign_strategy"}
 GUARDED = {"campaign_landing_page", "load_writing_skill", "apply_brand_logo", "propose_hook_experiment", "find_wedge", "prepare_ad", "create_media", "save_creative_board",
-           "create_approved_ad", "save_autopilot_draft", "prepare_campaign_ad", "load_landing_page_skill",
+           "create_approved_ad", "prepare_paid_campaign", "launch_paid_campaign", "save_autopilot_draft", "prepare_campaign_ad", "load_landing_page_skill",
            "google_ads_create_paused_ad", "reddit_ads_create_paused_copy", "linkedin_ads_create_paused_ad",
            "openai_ads_create_paused_ad"}
 
@@ -153,10 +153,57 @@ def _save(db, run):
     history.put(db, run["brand"], "campaign_research", run["run_id"], run)
 
 
+def _links(db):
+    db.execute("""CREATE TABLE IF NOT EXISTS board_research_runs (
+        board_id TEXT PRIMARY KEY, brand TEXT NOT NULL, run_id TEXT UNIQUE NOT NULL)""")
+
+
+def _link(db, board_id):
+    _links(db)
+    return db.execute("SELECT brand,run_id FROM board_research_runs WHERE board_id=?", (board_id,)).fetchone()
+
+
+def attach(db, board_id, board, run):
+    """Keep research independent of the creative revision and the brand's latest run."""
+    site = (board.get("landing_page") or {}).get("site") or board["brand"]
+    if board.get("competitor_of") or ("." in site and _domain(site) != run["brand"]):
+        raise ValueError("Use research for this campaign's website.")
+    previous = _link(db, board_id)
+    if previous and previous[0] != run["brand"]:
+        raise ValueError("Research must match the original campaign website.")
+    if previous and history.get(db, previous[0], "campaign_current", "run") == previous[1]:
+        history.put(db, previous[0], "campaign_current", "run", run["run_id"])
+    if db.execute("SELECT 1 FROM board_research_runs WHERE run_id=? AND board_id<>?",
+                  (run["run_id"], board_id)).fetchone():
+        raise ValueError("This research belongs to another campaign. Start a separate run.")
+    db.execute("""INSERT INTO board_research_runs VALUES (?,?,?) ON CONFLICT(board_id)
+                  DO UPDATE SET brand=excluded.brand,run_id=excluded.run_id""",
+               (board_id, run["brand"], run["run_id"]))
+
+
+def board_issue(db, board_id):
+    link = _link(db, board_id)
+    if not link:  # Standalone boards have no research workflow.
+        return None
+    brand, key = link
+    run = history.get(db, brand, "campaign_research", key)
+    if not run or run.get("brand") != brand or run.get("run_id") != key:
+        return "Research is missing. Ask DF to restart research for this campaign."
+    if _now() >= datetime.fromisoformat(run["expires"]):
+        return "Research expired. Ask DF to refresh this campaign’s research."
+    if run["phase"] == "research":
+        return "Research incomplete. Ask DF to finish collecting evidence for this campaign."
+    if run["phase"] != "ready":
+        return "Strategy incomplete. Ask DF to finish comparing options for this campaign."
+
+
 def _load(db, brand, run_id=None):
     brand = _domain(brand)
     current = history.get(db, brand, "campaign_current", "run")
     if run_id is not None and current != run_id:
+        _links(db)
+        if db.execute("SELECT 1 FROM board_research_runs WHERE brand=? AND run_id=?", (brand, run_id)).fetchone():
+            return history.get(db, brand, "campaign_research", run_id)
         raise ValueError("This campaign run was replaced. Check campaign_research_status for the current run.")
     return history.get(db, brand, "campaign_research", current) if current else None
 
@@ -176,7 +223,7 @@ def _snapshot(brand):
                 stale_ads=sample["unrated_or_stale"], by_competitor=sample["by_competitor"])
 
 
-def begin(brand, topic):
+def begin(brand, topic, board_id=None):
     if not brand or "." not in brand:
         _bind(dict(brand="", run_id=""))
         return "Identify the website and call campaign with it before planning or drafting."
@@ -186,7 +233,15 @@ def begin(brand, topic):
                phase="research", checks={})
     with history.database() as db:
         _save(db, run)
-        history.put(db, run["brand"], "campaign_current", "run", run["run_id"])
+        if board_id:
+            if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='boards'").fetchone():
+                raise ValueError("Campaign not found.")
+            row = db.execute("SELECT board FROM boards WHERE id=?", (board_id,)).fetchone()
+            if not row:
+                raise ValueError("Campaign not found.")
+            attach(db, board_id, json.loads(row[0]), run)
+        else:
+            history.put(db, run["brand"], "campaign_current", "run", run["run_id"])
     _bind(run)
     snapshot = _snapshot(run["brand"])
     return (f"Research run {run['run_id']} for {run['brand']} started {run['started']}. "
@@ -202,7 +257,10 @@ def check_start(name, args):
     if not brand and (not bound or not bound[0]):
         return
     with history.database() as db:
-        run = _load(db, brand) if brand else _load(db, *bound)
+        if bound and bound[0] and (not brand or _domain(brand) == bound[0]):
+            run = _load(db, *bound)
+        else:
+            run = _load(db, brand)
         if run and run["phase"] == "research":
             return run["brand"], run["run_id"], _now().isoformat()
 
@@ -226,7 +284,10 @@ def checked(tool, arguments, result, started):
         check = dict(coverage=data.get("coverage", {}))
     with history.database() as db:
         brand, run_id, at = started
-        run = _load(db, brand)
+        try:
+            run = _load(db, brand, run_id)
+        except ValueError:
+            return  # Retired run, discard its late callback.
         if run and run["run_id"] == run_id and run["phase"] == "research":
             if tool == "audit_website":
                 check["pages"] = [page["url"] for page in data.get("pages", [])]
@@ -234,10 +295,14 @@ def checked(tool, arguments, result, started):
             _save(db, run)
 
 
-def campaign_research_status(brand: str) -> dict[str, Any]:
-    """Read this brand's latest campaign research, sources, tool checks and ranked strategy. Resume this run."""
+def campaign_research_status(brand: str, board_id: str | None = None) -> dict[str, Any]:
+    """Resume a specific board's research by ID. Omit the ID only for a new campaign."""
     with history.database() as db:
-        run = _load(db, brand)
+        if board_id:
+            link = _link(db, board_id)
+            run = _load(db, *link) if link and link[0] == _domain(brand) else None
+        else:
+            run = _load(db, brand)
     if not run:
         return {"phase": "not_started", "next": "Call campaign with the website."}
     _bind(run)
@@ -419,6 +484,15 @@ def _require_ready(name, args):
         raise ValueError("Supply a valid creative board.")
     if name == "save_creative_board" and board.get("competitor_of"):
         return
+    if name in ("save_creative_board", "campaign_landing_page") and args.get("board_id"):
+        with history.database() as db:
+            if issue := board_issue(db, args["board_id"]):
+                raise ValueError(issue)
+            if _link(db, args["board_id"]):
+                return
+    if name == "save_creative_board" and args.get("research_run_id"):
+        site = (board.get("landing_page") or {}).get("site") or board.get("brand")
+        bound = (_domain(site), args["research_run_id"])
     brand = args.get("brand") or args.get("website") or board.get("brand")
     if not bound and not brand:
         brief = args.get("brief")
@@ -438,6 +512,8 @@ def _require_ready(name, args):
                 return  # Display names on standalone boards are not always domains.
         if not run:
             return
+        if name == "save_creative_board" and not bound and not args.get("board_id"):
+            raise ValueError("Supply research_run_id for this campaign or resume its research session.")
         _fresh(run)
         if run["phase"] != "ready":
             step = "record_campaign_research" if run["phase"] == "research" else "save_campaign_strategy"

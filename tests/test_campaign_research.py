@@ -204,3 +204,56 @@ def test_source_attribution_and_browser_only_limits():
     assert accepted["evidence"]["buyer2"]["verification"] == "agent_browser"
     with pytest.raises(ValueError, match="reviewed account history"):
         research.save_campaign_strategy(SITE, run, options())
+
+
+def test_board_research_isolation_and_approval(monkeypatch):
+    from campaign_mcp import boards, board_delivery, manual_launch, board_instagram
+    from types import SimpleNamespace
+
+    run = start()
+    draft = boards.Board(brand=SITE, name="First", items=[
+        dict(placement=p, hook="discount") for p in ("linkedin_post", "instagram_reel")])
+    with patch.object(research, "_bound", return_value=(SITE, run)):
+        saved = boards.save_creative_board(draft)
+    key, rev = saved["board_id"], saved["revision"]
+    ids = [item["id"] for item in saved["board"]["items"]]
+    assert "Research incomplete" in saved["research_issue"]
+    other = start()
+    with pytest.raises(boards.DraftError, match="Research incomplete"):
+        boards.decide(key, rev, ids, "approved")
+    with patch.object(research, "_bound", return_value=(SITE, run)):
+        receipts()
+    research.record_campaign_research(SITE, run, brief())
+    with pytest.raises(boards.DraftError, match="Strategy incomplete"):
+        boards.decide(key, rev, ids[:1], "approved")
+    research.save_campaign_strategy(SITE, run, options())
+    assert research.campaign_research_status(SITE)["run_id"] == other
+    assert research.campaign_research_status(SITE, key)["run_id"] == run
+    approved = boards.decide(key, rev, ids, "approved")
+    research.begin(SITE, "Refresh first", key)
+    cmd = SimpleNamespace(expected_revision=approved["revision"], item_id=ids[0])
+    for check in (board_delivery.snapshot, manual_launch.review, board_instagram._plan):
+        with pytest.raises(boards.DraftError, match="Research incomplete"):
+            check(key, cmd)
+    after = boards.get_creative_board(key)
+    assert after["board"] == approved["board"] and after["revision"] == approved["revision"]
+    assert research.campaign_research_status(SITE)["run_id"] == other
+
+
+def test_explicit_board_link_and_expiry():
+    from campaign_mcp import boards
+
+    run = start()
+    draft = boards.Board(brand=SITE, name="Standalone session", items=[
+        dict(placement="linkedin_post", hook="discount")])
+    saved = boards.save_creative_board(draft, research_run_id=run)
+    with pytest.raises(ValueError, match="another campaign"):
+        boards.save_creative_board(draft, research_run_id=run)
+    key = saved["board_id"]
+    with patch.object(research, "_now", return_value=research._now() + timedelta(days=8)):
+        assert "expired" in boards.get_creative_board(key)["research_issue"]
+    with pytest.raises(ValueError, match="website"):
+        research.begin("another.example", "Wrong site", key)
+    research.begin(SITE, "Replacement", key)
+    with pytest.raises(ValueError, match="replaced"):
+        research.save_campaign_strategy(SITE, run, options())

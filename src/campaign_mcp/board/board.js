@@ -1,4 +1,7 @@
+import { livePanel } from './live.js';
+import { editorSection, deliveryFields, placementPlan, spendSummary, setupMode } from './delivery.js';
 import { wording } from './translation.js';
+import { manualReview } from './manual.js';
 import { instagramReview } from './instagram.js';
 import { campaignDetail, landingDestination } from './autopilot.js';
 import { sidebar, sections } from './sidebar.js';
@@ -181,6 +184,7 @@ class BoardView {
     let response;
     try { response = await fetch(`${this.api}${path}`, options); }
     catch {
+      if (path === '/targeting') throw new Error('Targeting lookup unavailable.');
       this.offline = true;
       throw new Error('DF is disconnected. Reopen this campaign from a fresh DF link. Check unsaved changes.');
     }
@@ -215,12 +219,18 @@ class BoardView {
         this.watch = setInterval(() => document.hidden || list.load().catch((error) => { list.notice.textContent = error.message; }), 3000);
         return await list.load();
       }
-      const [{ placements, translation_clients }, data] = await Promise.all([this.request('/placements'), this.request(`/campaigns/${this.boardId}`)]);
+      const [{ placements, translation_clients, spend_plans, spend_schedules, immediate_start, country_codes, provider_drafts, targeting_defaults }, data] = await Promise.all([this.request('/placements'), this.request(`/campaigns/${this.boardId}`)]);
       if (!this.page.isConnected) return;
+      this.spendPlans = spend_plans;
+      this.spendSchedules = spend_schedules;
+      this.immediateStart = immediate_start;
+      this.providerDrafts = provider_drafts;
+      this.targetingDefaults = targeting_defaults;
+      this.countryCodes = country_codes;
       this.translationClients = translation_clients;
       this.placements = new Map(placements.map((spec) => [spec.key, spec]));
       if (data.kind === 'proposal') {
-        this.navigation.highlight('');
+        this.navigation.highlight(data.campaign.status === 'ended' ? '#past' : 'campaigns');
         this.watch = campaignDetail(this.page, (path, options) => this.request(path, options), data, this.placements,
           (current, item) => {
             this.data = current;
@@ -233,7 +243,7 @@ class BoardView {
       this.selected = data.board.items[0]?.id;
       this.page.classList.remove('listing');
       this.navigation.highlight(data.board.competitor_of ? '#competitors' :
-        this.items.length && !this.planned.length ? '#past' : '');
+        this.launching.length && this.launching.every(item => item.status === 'ran') ? '#past' : 'campaigns');
       this.platformPicker = h('div', { class: 'picker', popover: 'auto', role: 'group', 'aria-label': 'Platforms',
         onbeforetoggle: () => this.placePicker(this.platformPicker, this.platformOpener) });
       this.platformOpener = h('button', { type: 'button', class: 'dropdown-trigger', popoverTargetElement: this.platformPicker },
@@ -247,7 +257,8 @@ class BoardView {
             data.landing && h('a', {href: data.landing.preview_path, target: '_blank', rel: 'noopener'}, 'Page & tracking kit ↗'),
             this.notice = h('span', { class: 'notice', role: 'status' }), this.approveAll = h('span')),
           this.viewControls = h('div', { class: 'controls view-controls' })),
-        this.bar = h('div', { class: 'controls' }, this.platformOpener, this.toolbarOptions = h('div', { class: 'toolbar-options' }))),
+        this.bar = h('div', { class: 'controls' }, this.platformOpener, this.toolbarOptions = h('div', { class: 'toolbar-options' })),
+        this.listPlan = h('div', {class:'list-plan'})),
         this.platformPicker,
         this.picker = h('div', { class: 'picker', popover: 'auto', role: 'group', 'aria-label': 'Placements',
           onbeforetoggle: () => this.placePicker(this.picker, this.opener) }),
@@ -317,13 +328,16 @@ class BoardView {
   }
 
   /** Show the user's change at once, then save it shortly after they stop. */
-  change(item, { text, media_ids }) {
+  change(item, { text, media_ids, spend, targeting }) {
     const waiting = this.pending.get(item.id) || {};
+    if (targeting) waiting.targeting = targeting;
+    if (spend !== undefined) waiting.spend = spend;
     if (text) waiting.text = { ...waiting.text, ...text };
     if (media_ids) waiting.media_ids = media_ids;
     this.pending.set(item.id, waiting);
     this.applyPending();
     this.renderCard(item);
+    if (spend !== undefined) this.renderListPlan();
     this.renderBar();
     this.verdict.replaceWith(this.verdict = this.renderDecision(item));
     if (media_ids) this.renderPanel();
@@ -336,13 +350,15 @@ class BoardView {
     for (const [id, waiting] of this.pending) {
       const item = this.items.find((one) => one.id === id);
       if (!item) continue;
+      if (waiting.targeting) item.targeting = waiting.targeting;
+      if ("spend" in waiting) item.spend = waiting.spend;
       Object.assign(item.text, waiting.text);
       if (waiting.media_ids) item.media_ids = waiting.media_ids;
       Object.assign(item, { status: 'proposed', note: '' });
     }
   }
 
-  adopt(data) { this.data = data; this.applyPending(); }
+  adopt(data) { if (this.data?.revision !== data.revision) this.deliveryStatus?.clear(); this.data = data; this.applyPending(); }
 
   /** Save in order. Resolves to false when someone else changed the campaign first. */
   save() {
@@ -354,6 +370,14 @@ class BoardView {
         this.pending.delete(id);
         try {
           this.adopt(await this.send(`/items/${id}`, 'PATCH', waiting));
+          if (waiting.targeting && !this.pending.get(id)?.targeting) {
+            this.renderBar();
+            if (this.selected === id && this.verdict?.isConnected) {
+              const mode = this.panel.querySelector('.setup-note');
+              if (mode) mode.textContent = setupMode(this, this.current);
+              this.verdict.replaceWith(this.verdict = this.renderDecision(this.current));
+            }
+          }
         } catch (error) {
           if (this.offline) {
             const newer = this.pending.get(id) || {};
@@ -365,10 +389,20 @@ class BoardView {
           current = false;
           const latest = await this.request(`/campaigns/${this.boardId}`);
           // The user's words still apply to a newer revision. A list of media may not.
-          if (waiting.text && !waiting.media_ids && latest.board.items.some((item) => item.id === id)) this.pending.set(id, { text: { ...waiting.text, ...this.pending.get(id)?.text } });
+          if (waiting.text && !waiting.media_ids && latest.board.items.some((item) => item.id === id)) {
+            const newer = this.pending.get(id);
+            this.pending.set(id, { ...newer, text: { ...waiting.text, ...newer?.text } });
+          }
+          // Never replay a stale budget over another editor's changes.
+          if (("spend" in waiting || waiting.targeting) && this.pending.has(id)) {
+            const pending = this.pending.get(id);
+            delete pending.spend;
+            delete pending.targeting;
+            if (!pending.text && !pending.media_ids) this.pending.delete(id);
+          }
           this.adopt(latest);
           this.render();
-          this.say(this.pending.size ? 'The campaign was updated while you were typing.' : 'The campaign was updated first, so that change was not saved. Check it and try again.');
+          this.say(('spend' in waiting || waiting.targeting) ? 'Campaign changed elsewhere. Check the placement settings and try again.' : this.pending.size ? 'The campaign was updated while you were typing.' : 'The campaign was updated first, so that change was not saved. Check it and try again.');
         }
       }
       if (current) this.say('Saved');
@@ -382,15 +416,49 @@ class BoardView {
     this.say(message);
   }
 
+  reviewTargeting(item) {
+    this.select(item.id);
+    const settings = this.panel.querySelector('.review-settings');
+    if (settings) settings.open = true;
+    const panel = this.panel.querySelector('.audience-editor');
+    if (panel) {
+      panel.open = true;
+      panel.querySelector('summary').focus();
+      panel.scrollIntoView({block:'start'});
+    }
+    this.say(this.data.targeting_issues?.[item.id] || 'Check targeting before approving.');
+  }
+
   async decide(items, status, note = '') {
     if (!await this.save()) return;
+    if (status === 'approved') {
+      if (this.data.research_issue) return this.say(this.data.research_issue);
+      const blocked = items.find(item => this.data.targeting_issues?.[item.id]);
+      if (blocked) return this.reviewTargeting(blocked);
+    }
     try {
       this.adopt(await this.send('/decision', 'POST', { item_ids: items.map((item) => item.id), status, note }));
+      const approved = status === 'approved' && items.some(item => item.id === this.selected);
+      const oldHeight = approved && this.panel.querySelector('.fields')?.offsetHeight;
       this.render();
+      const settings = approved && this.panel.querySelector('.review-settings');
+      if (settings) {
+        this.panel.scrollTop = 0;
+        this.verdict.querySelector('.launch-flow')?.focus({preventScroll:true});
+        if (oldHeight && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+          const motion = {duration:300, easing:'cubic-bezier(.22,1,.36,1)'};
+          const distance = Math.min(oldHeight - settings.offsetHeight, this.panel.clientHeight * .45);
+          this.verdict.animate([{transform:'translateY('+distance+'px)',opacity:.2},
+            {transform:'translateY(0)',opacity:1}],motion);
+          settings.animate([{opacity:0},{opacity:1}],motion);
+        }
+      }
       const names = new Set(items.map((item) => this.nameOf(item)));
       if (status === 'skipped') this.say(`${names.size === 1 ? [...names][0] : `${names.size} placements`} won't launch. Change this under Placements.`);
       else if (items.length === 1 && items[0].placement === 'instagram_carousel' && status === 'approved')
         this.say('Creative approved. Review the paused campaign below.');
+      else if (items.length === 1 && status === 'approved' && this.manual(items[0]))
+        this.say('Approved. Check the account and budget before launch.');
       else this.say(this.launching.every((item) => item.status !== 'proposed') ? 'All reviewed. Your assistant continues from here. If it has stopped waiting, tell it you are done.' : 'Saved');
     } catch (error) {
       if (error.changed) await this.reload('The campaign was updated before your decision was saved. Review it and decide again.');
@@ -407,12 +475,14 @@ class BoardView {
     if (latest.error) return this.say(latest.error.message);
     if (this.offline) { this.offline = false; this.say('Reconnected. Check your last change.'); }
     if (this.pending.size || this.busy || revision !== this.data.revision) return;
-    const namesChanged = JSON.stringify(latest.provider_campaign_names) !== JSON.stringify(this.data.provider_campaign_names);
-    if (latest.revision === revision && !namesChanged && JSON.stringify(latest.performance) === JSON.stringify(this.data.performance)
+    const namesChanged = JSON.stringify(latest.launches) !== JSON.stringify(this.data.launches) || JSON.stringify(latest.provider_campaign_names) !== JSON.stringify(this.data.provider_campaign_names);
+    const researchChanged = latest.research_issue !== this.data.research_issue;
+    if (latest.revision === revision && !researchChanged && !namesChanged && JSON.stringify(latest.performance) === JSON.stringify(this.data.performance)
         && JSON.stringify(latest.auction_context) === JSON.stringify(this.data.auction_context)) return;
     this.adopt(latest);
     this.render();
     if (latest.revision !== revision) this.say('Updated from your conversation');
+    else if (researchChanged) this.say(latest.research_issue || 'Campaign research complete.');
     else if (!namesChanged) this.say('Weekly signals updated');
   }
 
@@ -542,7 +612,12 @@ class BoardView {
     this.heading.textContent = this.aggregate ? board.name + ' (' + this.visible().length + ')' : board.name;
     if (this.page.isConnected) document.title = board.name;
     this.named?.show(board.name);
-    this.approveAll.replaceChildren(ready.length > 1 ? h('button', { type: 'button', class: 'plain', onclick: () => this.decide(ready, 'approved') }, `Approve all ${ready.length}`) : '');
+    const blocked = ready.filter(item => this.data.targeting_issues?.[item.id]);
+    this.approveAll.replaceChildren(ready.length && this.data.research_issue
+      ? h('small',{role:'status'},this.data.research_issue) : ready.length > 1 ? h('button', {
+      type: 'button', class: 'plain', onclick: () => blocked.length
+        ? this.reviewTargeting(blocked[0]) : this.decide(ready, 'approved')
+    }, blocked.length ? `Fix targeting (${blocked.length})` : `Approve all ${ready.length}`) : '');
     this.bar.hidden = !this.items.length;
     this.toolbarOptions.replaceChildren(...this.items.length ? [
       this.data.auction_context?.length > 0 && h('details', { class: 'auction' },
@@ -692,16 +767,22 @@ class BoardView {
         !assessment && h('small', {}, 'Public signals cannot establish sales or return on ad spend.')));
   }
 
+  placementStatus(item) {
+    return this.deliveryStatus?.get(item.id) || (this.data.launches?.[item.id] ? 'Launched' : statusNames[item.status]);
+  }
+
   card(item) {
     const spec = this.spec(item);
     const surface = this.surfaceOf(spec);
     return h('article', { class: `card on-${surface}`, 'data-item': item.id, 'aria-current': item.id === this.selected ? 'true' : null, onclick: () => this.select(item.id) },
       h('header', {}, h('button', { type: 'button', class: 'name' }, this.aggregate ? item.advertiser.brand : this.nameOf(item)),
         this.data.board.competitor_of ? performanceTag(this.data.performance?.[item.id]?.assessment) :
-        statusNames[item.status] ? h('span', { class: `state ${item.status}` }, item.status === 'approved' ? icon('check') : null, statusNames[item.status]) : null,
-        h('button', { type: 'button', class: 'add open' }, item.status === 'ran' ? 'View' : 'Edit'),
+        statusNames[item.status] ? h('span', { class: `state ${item.status}`, 'data-delivery-id':item.id }, item.status === 'approved' && !this.data.launches?.[item.id] ? icon('check') : null, this.placementStatus(item)) : null,
+        h('button', { type: 'button', class: 'add open' }, this.data.launches?.[item.id] ? 'Manage' : item.status === 'ran' ? 'View' : 'Edit'),
         surface !== this.surface ? h('p', {}, 'Phones only') : null,
-        item.result && !this.data.board.competitor_of ? h('p', { class: 'outcome' }, item.result) : null),
+        item.result && !this.data.board.competitor_of ? h('p', { class: 'outcome' }, item.result) : null,
+        item.spend && this.data.launches?.[item.id] && h('p', {class:'card-spend'}, 'Budget · ', h('strong', {}, spendSummary({...item.spend,schedule:null})))),
+      !this.data.launches?.[item.id] && placementPlan(item.spend),
       h('div', { class: 'ring' }, this.drawing(item)));
   }
 
@@ -730,7 +811,7 @@ class BoardView {
       h('span', { class: 'name', role: 'cell' }, h('button', { type: 'button', class: 'pick' }, this.aggregate ? item.advertiser.brand + ' · ' + (words || item.hook) : name)),
       h('small', { class: 'placement', role: 'cell' }, this.nameOf(item)), h('small', { class: 'hook', role: 'cell' }, item.hook),
       this.data.board.competitor_of ? h('div', { class: 'signal', role: 'cell' },
-        performanceTag(this.data.performance?.[item.id]?.assessment)) : h('small', { class: `state ${item.status}`, role: 'cell' }, item.status === 'ran' ? item.result : statusNames[item.status] || 'To review'));
+        performanceTag(this.data.performance?.[item.id]?.assessment)) : h('small', { class: `state ${item.status}`, role: 'cell', 'data-delivery-id':item.id }, item.status === 'ran' ? item.result : this.placementStatus(item) || 'To review'));
   }
 
   renderCard(item) {
@@ -815,21 +896,31 @@ class BoardView {
     return frame;
   }
 
-  renderPanel() {
+  renderListPlan() {
     const item = this.current;
+    const plan = this.layout === 'list' && item && !this.data.launches?.[item.id] && placementPlan(item.spend);
+    this.listPlan.replaceChildren(...(plan ? [plan] : []));
+  }
+
+  renderPanel() {
+    this.renderListPlan();
+    const item = this.current;
+    this.panel.classList.toggle('editing', !!item && item.status !== 'ran');
     if (!item) return this.panel.replaceChildren();
     const spec = this.spec(item);
     this.panel.replaceChildren(
       h('button', { type: 'button', class: 'add return', onclick: () => this.focusItem(false) }, icon('back'), 'All placements'),
       ...this.aggregate ? [h('a', { href: '/campaigns/' + item.origin_board }, item.advertiser.brand + ' ads')] : [],
-      h('h2', {}, this.nameOf(item)),
+      item.status === 'ran' ? h('h2', {}, this.nameOf(item)) :
+        h('header', {class:'placement-title'}, h('h2', {}, this.nameOf(item)), this.hook(item)),
       ...[this.evidence(item)].filter(Boolean),
       ...this.layout === 'list' ? [h('div', { class: `on-${this.surfaceOf(spec)}` }, this.drawing(item))] : [],
       ...item.status === 'ran' ? [item.result && !this.data.board.competitor_of && h('p', { class: 'outcome' }, item.result), wording(this, item, spec),
         item.source_url?.startsWith('https://') && h('a', { class: 'source', href: item.source_url, target: '_blank', rel: 'noreferrer' }, 'Open in the ad library')].filter(Boolean)
-        : [this.verdict = this.renderDecision(item),
+        : this.data.launches?.[item.id] ? [livePanel(this,item,this.data.launches[item.id])]
+        : [this.fields(item, spec),
             ...(item.placement === 'instagram_carousel' && !this.aggregate && item.status !== 'skipped'
-              ? [instagramReview(this, item)] : []), this.fields(item, spec)],
+              && !this.data.research_issue ? [instagramReview(this, item)] : []), this.verdict = this.renderDecision(item)],
     );
   }
 
@@ -846,7 +937,16 @@ class BoardView {
     }));
   }
 
+  manual(item) {
+    return !this.aggregate && !this.data.board.competitor_of && item.placement !== 'instagram_carousel'
+      && item.placement !== 'apple_search';
+  }
+
   renderDecision(item) {
+    const research = this.data.research_issue;
+    const issue = this.data.targeting_issues?.[item.id];
+    const manualOnly = this.manual(item) && this.providerDrafts?.placements &&
+      !this.providerDrafts.placements.includes(item.placement);
     const asking = h('form', { class: 'asking', hidden: true, onsubmit: (event) => {
       event.preventDefault();
       this.decide([item], 'changes_requested', note.value.trim());
@@ -854,22 +954,54 @@ class BoardView {
     const note = h('textarea', { rows: 3, maxLength: 2000, 'aria-label': 'What should change?', placeholder: 'What should change?' });
     asking.append(note, h('button', { type: 'submit', class: 'solid' }, 'Send request'));
     return h('section', { class: 'decision' },
+      research && h('div',{class:'provider-warning',role:'alert'},research),
+      issue ? h('div',{class:'provider-warning',role:'alert'},issue)
+        : manualOnly && item.status !== 'approved' ? h('small',{},'Creative review only. Set targeting manually in Ads Manager.') : null,
       item.status === 'changes_requested' ? h('p', { class: 'asked' }, h('strong', {}, 'You asked for changes'), item.note ? `: ${item.note}` : '') : null,
       h('div', { class: 'buttons' },
-        item.placement === 'instagram_carousel' ? null : item.status === 'approved' ? h('p', { class: 'good' }, icon('check'), 'Approved')
-          : h('button', { type: 'button', class: 'solid', onclick: () => this.decide([item], 'approved') }, 'Approve'),
+        item.placement === 'instagram_carousel' ? null : issue
+          ? h('button', {type:'button',class:'plain',onclick:()=>this.reviewTargeting(item)},'Fix targeting')
+          : item.status === 'approved' ? h('p', { class: 'good' }, icon('check'), 'Approved')
+          : h('button', { type: 'button', disabled: !!research, class: 'solid', onclick: () => this.decide([item], 'approved') }, icon('check'), 'Approve'),
         h('button', { type: 'button', class: 'plain', onclick: () => { asking.hidden = !asking.hidden; if (!asking.hidden) note.focus(); } }, 'Request changes')),
-      asking);
+      asking, !research && !issue && item.status === 'approved' && this.manual(item) ? manualReview(this, item) : null);
   }
 
   /** Why someone would care about this ad. The assistant chose it, so it is shown but not edited. */
   hook(item) {
-    return item.hook ? h('div', { class: 'field' }, h('div', { class: 'label' }, h('span', {}, 'Hook')), h('p', {}, item.hook)) : null;
+    return item.hook ? h('div', { class:'placement-hook' }, 'Hook', h('strong', {}, item.hook)) : null;
   }
 
   fields(item, spec) {
-    return h('div', { class: 'fields' }, this.hook(item), spec.media.type === 'none' ? null : this.mediaEditor(item, spec),
-      Object.entries(spec.text).filter(([, rule]) => !rule.per_item).map(([field, rule]) => (rule.count ? this.listField(item, field, rule) : this.textField(item, field, rule))));
+    const previous = this.panel.querySelector('.fields');
+    const open = previous?.dataset.item === item.id && previous.querySelector('.editor-section[open]')?.dataset.section;
+    const files = this.mediaOf(item);
+    const media = files.length ? (files.length === 1 ? files[0].type : files.length + ' files') : 'Add media';
+    const copy = Object.entries(spec.text).filter(([key, rule]) => key !== 'call_to_action' && !rule.per_item)
+      .map(([field, rule]) => rule.count ? this.listField(item, field, rule) : this.textField(item, field, rule));
+    const preview = h('span');
+    const text = copy.length ? editorSection('Ad copy',preview,copy) : null;
+    if (text) {
+      const update = () => {
+        const values = [...text.querySelectorAll('textarea,input')].map(input => input.value.trim());
+        preview.textContent = values.find(Boolean) || 'Add text';
+      };
+      text.addEventListener('input',update);
+      update();
+    }
+    const fields = h('div', {class:'fields','data-item':item.id},
+      spec.media.type === 'none' ? null : editorSection('Media',media,this.mediaEditor(item,spec)),
+      text,deliveryFields(this,item,spec));
+    if (item.status === 'approved' && this.manual(item) && this.providerDrafts?.inline_launch
+        && this.providerDrafts.placements?.includes(item.placement)
+        && !this.data.research_issue && !this.data.targeting_issues?.[item.id]) {
+      return h('details',{class:'review-settings'},
+        h('summary',{},'Creative & settings',icon('open')),fields);
+    }
+    for (const section of fields.querySelectorAll('.editor-section')) {
+      if (section.dataset.section === open) section.open = true;
+    }
+    return fields;
   }
 
   /** One labelled box with a live count against the platform's limit. */
@@ -878,7 +1010,7 @@ class BoardView {
     const counter = h('small', { class: 'count' });
     const count = (text) => { counter.textContent = limit ? `${length(text)}/${limit}` : ''; counter.classList.toggle('over', Boolean(limit) && length(text) > limit); };
     count(value);
-    const input = h(limit > 60 ? 'textarea' : 'input', { 'aria-label': label, ...(limit > 60 ? { rows: limit > 110 ? 4 : 2 } : { type: 'text' }),
+    const input = h(limit > 60 ? 'textarea' : 'input', { 'aria-label': label, placeholder: 'Add ' + label.toLowerCase(), ...(limit > 60 ? { rows: limit > 110 ? 3 : 2 } : { type: 'text' }),
       oninput: () => { count(input.value); store(input.value); }, onblur: () => { if (this.pending.size) this.save(); } });
     input.value = value;
     return { input, counter };
@@ -935,8 +1067,8 @@ class BoardView {
         this.addFiles(item, [...event.dataTransfer.files], index);
       },
     });
-    return h('div', { class: 'field files', ...drop() },
-      h('div', { class: 'label' }, h('span', {}, { video: 'Video', any: 'Image or video' }[spec.media.type] || (several ? 'Images' : 'Image')), h('small', {}, spec.media.ratios.join(', '))),
+    return h('div', { class: several ? 'field files' : 'field files single-file', ...drop() },
+      h('div', { class: 'label' }, h('span', {}, { video: 'Video', any: 'Image or video' }[spec.media.type] || (several ? 'Images' : 'Image')), h('small', {class:'ratios', title:'Supported aspect ratios'}, spec.media.ratios.join(' · '))),
       this.problems(item).map((text) => h('p', { class: 'problem' }, text)),
       this.crops(item, spec),
       files.map((file, index) => {

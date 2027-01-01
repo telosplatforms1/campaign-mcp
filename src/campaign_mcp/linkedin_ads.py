@@ -13,6 +13,8 @@ from . import credential_context, drafts, linkedin, oauth, reporting, shared_aut
 LOCATIONS = "urn:li:adTargetingFacet:locations"
 LOCALES = "urn:li:adTargetingFacet:interfaceLocales"
 GEO = {"CA": "urn:li:geo:101174742", "US": "urn:li:geo:103644278"}
+STAFF_RANGES = (("1","1"), ("2","10"), ("11","50"), ("51","200"), ("201","500"),
+                                ("501","1000"), ("1001","5000"), ("5001","10000"), ("10001","2147483647"))
 FORMAT = "Single Image Ad"
 AUDIENCE = {"locale": "en_US", "audience_expansion": False, "offsite_delivery": False}
 
@@ -178,13 +180,38 @@ def get_performance(
 
 def _budget(value, currency):
     try:
-        account_currency, per_day = (value or "").split()
-        amount = Decimal(per_day.removesuffix("/day"))
-        if account_currency != currency or not per_day.endswith("/day") or not amount.is_finite() or amount <= 0:
+        account_currency, amount_text = (value or "").split(maxsplit=1)
+        suffix = " total" if amount_text.endswith(" total") else "/day"
+        amount = Decimal(amount_text.removesuffix(suffix))
+        if account_currency != currency or not amount_text.endswith(suffix) or not amount.is_finite() or amount <= 0:
             raise ValueError
     except (ValueError, InvalidOperation):
-        raise LinkedInAdsError("Approve an explicit daily budget in the account currency.") from None
+        raise LinkedInAdsError("Approve an explicit daily or total budget in the account currency.") from None
     return {"amount": str(amount), "currencyCode": currency}
+
+
+def _delivery(placement, currency, group, *, existing=False):
+    window = placement.get("schedule")
+    budget = placement["budget"] or ""
+    total = budget.endswith(" total")
+    if total and not (window and window.get("end")):
+        raise LinkedInAdsError("Set start and end times for a lifetime budget.")
+    now = int(time() * 1000)
+    run = {"start": max(now, group["start"])}
+    if window:
+        dates = drafts.Schedule.model_validate(window)
+        if dates.start != "now":
+            run = {"start": int(dates.start.timestamp() * 1000)}
+        if dates.end:
+            run["end"] = int(dates.end.timestamp() * 1000)
+        if run.get("end", run["start"] + 1) <= run["start"]:
+            raise LinkedInAdsError("Choose an end after the earliest available start.")
+        if (not existing and dates.start != "now" and run["start"] <= now) or run["start"] < group["start"] or (
+            group.get("end") and (not run.get("end") or run["end"] > group["end"])
+        ):
+            raise LinkedInAdsError("Choose future dates inside the campaign group schedule.")
+    key = "totalBudget" if total else "dailyBudget"
+    return {key: _budget(budget, currency), "runSchedule": run}
 
 
 def _create_campaign(client, path, fields):
@@ -271,11 +298,156 @@ def _creative_fields(name, campaign, variant, owner, account, image):
             "distribution": {"feedDistribution": "NONE", "targetEntities": [], "thirdPartyDistributionChannels": []},
             "lifecycleState": "PUBLISHED",
             "isReshareDisabledByAuthor": True,
-            "contentCallToActionLabel": "LEARN_MORE",
+            "contentCallToActionLabel": variant.get("extra_creative", {}).get("call_to_action", "LEARN_MORE"),
             "contentLandingPage": variant["destination_url"],
             "content": {"media": {"title": variant["headline"], "id": image}},
         }},
     }}
+
+
+def filters(text):
+    """Read the labelled audience sections saved by the placement editor."""
+    text = text.strip().removesuffix("Audience expansion and LinkedIn Audience Network off.").strip()
+    sections = {}
+    for line in text.replace(". ", "\n").splitlines():
+        label, sep, values = line.strip().rstrip(".").partition(":")
+        facet = {"job titles": "titles", "company sizes": "staffCountRanges",
+                 "industries": "industries", "seniority": "seniorities"}.get(label.lower()) if sep else "titles"
+        if not facet:
+            raise LinkedInAdsError(f"Unrecognized LinkedIn filter: {label}. Edit the targeting before continuing.")
+        raw = values if sep else label
+        if facet == "staffCountRanges":
+            raw = raw.replace(" and ", ",")
+        if facet == "industries":
+            # This official industry label contains three internal commas.
+            raw = raw.replace("Transportation, Logistics, Supply Chain and Storage",
+                              "Transportation| Logistics| Supply Chain and Storage")
+        parts = [v.strip().replace("|", ",") for v in raw.split(",") if v.strip()]
+        if not parts:
+            raise LinkedInAdsError("Enter a value for each targeting filter.")
+        sections.setdefault(facet, []).extend(parts)
+    if "titles" in sections and "seniorities" in sections:
+        raise LinkedInAdsError("Choose either job titles or seniority for LinkedIn.")
+    return sections
+
+
+def _entities(client, facet, query=""):
+    params = "facet=" + quote("urn:li:adTargetingFacet:" + facet, safe="")
+    if facet in ("staffCountRanges", "seniorities", "interfaceLocales"):
+        params = "q=adTargetingFacet&queryVersion=QUERY_USES_URNS&" + params
+    else:
+        params = "q=typeahead&" + params + "&query=" + quote(query, safe="")
+    return _find(client, "adTargetingEntities", params)
+
+
+def targeting_options(facet: str, query: str = "") -> dict:
+    """Read selectable LinkedIn audience values for the placement editor."""
+    import re
+    from itertools import islice
+
+    if facet not in {"titles", "industries", "seniorities", "staffCountRanges", "locations", "interfaceLocales"}:
+        raise LinkedInAdsError("Unknown LinkedIn filter.")
+    if len(query) > 100 or (facet in ("titles", "industries", "locations") and len(query.strip()) < 2):
+        raise LinkedInAdsError("Enter a search between 2 and 100 characters.")
+    grant = oauth.load_grant("linkedin", "connect_ad_accounts")
+    options = []
+    with httpx.Client(headers=_headers(grant), timeout=12) as client:
+        for row in islice(_entities(client, facet, query), 100):
+            label, urn = row.get("name"), row.get("urn", "")
+            if not label or not urn:
+                continue
+            value = label
+            if facet == "staffCountRanges":
+                match = re.fullmatch(r"urn:li:staffCountRange:\((\d+),(\d+)\)", urn)
+                if not match or match.groups() not in STAFF_RANGES:
+                    continue
+                value = "-".join(match.groups())
+            elif facet == "locations":
+                value = next((k for k, v in GEO.items() if v == urn), None)
+            elif facet == "interfaceLocales":
+                value = "English" if urn == "urn:li:locale:en_US" else None
+            if value:
+                options.append(dict(label=label, value=value))
+    return {"options": options}
+
+
+def estimate_audience(countries: list[str], terms: str = "") -> dict:
+    """Read LinkedIn's estimated audience for the same criteria as direct delivery."""
+    if not countries or set(countries) - GEO.keys() or len(countries) > 2 or len(terms) > 500:
+        raise LinkedInAdsError("Check countries and filters.")
+    sections = filters(terms)
+    if sum(map(len, sections.values())) > 24:
+        raise LinkedInAdsError("Too many filters for an estimate.")
+    grant = oauth.load_grant("linkedin", "connect_ad_accounts")
+    with httpx.Client(headers=_headers(grant), timeout=12) as client:
+        clauses = _resolve(client, sections)
+        clauses.extend([{"or": {LOCATIONS: [GEO[c] for c in countries]}},
+                        {"or": {LOCALES: ["urn:li:locale:en_US"]}}])
+        groups = ["(or:(" + quote(key, safe="") + ":List(" +
+                  ",".join(quote(v, safe="") for v in values) + ")))"
+                  for clause in clauses for key, values in clause["or"].items()]
+        params = "q=targetingCriteriaV2&targetingCriteria=(include:(and:List(" + ",".join(groups) + ")))"
+        row = next(_find(client, "audienceCounts", params), {})
+        return {"count": row.get("total")}
+
+
+def staff_range(label):
+    # Numeric bounds are stable across localized range labels.
+    bounds = label.lower().removesuffix(" employees").replace("–","-").split("-")
+    pair = tuple(v.strip() for v in bounds)
+    if pair not in STAFF_RANGES:
+        raise LinkedInAdsError(f"Unsupported LinkedIn employee range {label}.")
+    return pair
+
+
+def _resolve(client, sections):
+    clauses = []
+    aliases = {"ceo": "chief executive officer", "coo": "chief operating officer"}
+    def normalized(value):
+        value = value.lower().replace("–", "-").replace(" employees", "").strip()
+        return aliases.get(value, value).replace("-", "").replace(" ", "")
+    for facet, labels in sections.items():
+        urn = "urn:li:adTargetingFacet:" + facet
+        levels = list(_entities(client, facet)) if facet == "seniorities" else None
+        ids = []
+        for label in labels:
+            if facet == "staffCountRanges":
+                pair = staff_range(label)
+                ids.append(f"urn:li:staffCountRange:({pair[0]},{pair[1]})")
+                continue
+            term = aliases.get(label.lower(), label) if facet == "titles" else label
+            rows = levels if levels is not None else list(_entities(client, facet, term))
+            matches = {r["urn"] for r in rows if r.get("urn") and normalized(r.get("name", "")) == normalized(label)}
+            if len(matches) != 1:
+                suggestions = ", ".join(r["name"] for r in rows[:5] if r.get("name"))
+                message = f"LinkedIn could not uniquely match {label}."
+                if suggestions:
+                    message += " Available matches include " + suggestions + "."
+                raise LinkedInAdsError(message)
+            ids.extend(matches)
+        clauses.append({"or": {urn: sorted(set(ids))}})
+    return clauses
+
+
+def check_launch_settings(account_id: str, group_id: str, budget: str, terms: str,
+                          schedule: drafts.Schedule | None = None) -> dict:
+    """Read the account, group and matching audience options without creating or editing ads."""
+    account_id,group_id = _numeric_id(account_id),_numeric_id(group_id)
+    grant = oauth.load_grant("linkedin","connect_ad_accounts")
+    root=f"adAccounts/{account_id}"
+    with httpx.Client(headers=_headers(grant),timeout=30) as client:
+        try:
+            account = _request(client,"GET",root).json()
+            group = _request(client,"GET",f"{root}/adCampaignGroups/{group_id}").json()
+            if (account.get("status")!="ACTIVE" or group.get("status")!="ACTIVE"
+                    or group.get("account")!=f"urn:li:sponsoredAccount:{account_id}"):
+                raise LinkedInAdsError("Check the active account and campaign group.")
+            window=schedule.model_dump(mode="json") if schedule else None
+            _delivery(dict(budget=budget,schedule=window),account["currency"],group["runSchedule"])
+            clauses=_resolve(client,filters(terms))
+            return dict(verified=True,clauses=clauses)
+        except LinkedInAdsError as exc:
+            return dict(verified=False,reason=str(exc))
 
 
 def _targeting_clauses(targeting):
@@ -285,11 +457,19 @@ def _targeting_clauses(targeting):
     )
 
 
-def _verify_campaign(campaign, fields):
+def _verify_campaign(campaign, fields, scheduled=None):
     required = ("account", "campaignGroup", "associatedEntity", "type", "format", "objectiveType",
                 "status", "audienceExpansionEnabled", "offsiteDeliveryEnabled")
-    expected_budget = fields["dailyBudget"]
-    budget = campaign.get("dailyBudget", {})
+    key = "totalBudget" if "totalBudget" in fields else "dailyBudget"
+    expected_budget = fields[key]
+    budget = campaign.get(key) or {}
+    expected = fields.get("runSchedule", {})
+    actual = campaign.get("runSchedule") or {}
+    if scheduled and scheduled["start"] == "now" and actual.get("start", float("inf")) <= expected["start"]:
+        expected = dict(expected, start=actual["start"])
+    if scheduled and (actual != expected
+                      or campaign.get("dailyBudget" if key == "totalBudget" else "totalBudget")):
+        raise LinkedInAdsError("LinkedIn returned a different schedule or budget type.")
     if (
         any(campaign.get(key) != fields[key] for key in required)
         or campaign["targetingCriteria"].get("exclude")
@@ -332,9 +512,11 @@ def validate_variant(variant):
     placement = variant["placement"]
     account_id = variant["account_id"]
     group_id = placement["group_id"] or ""
+    audience = dict(variant["audience"])
+    filters(audience.pop("filters", ""))
     if (
         placement["action"] != "new_campaign" or variant["format"] != FORMAT
-        or variant["audience"] != AUDIENCE or variant["delivery_state"] != "paused"
+        or audience != AUDIENCE or variant["delivery_state"] != "paused"
         or len(variant["image_ids"]) != 1 or not set(variant["countries"]).issubset(GEO)
         or not account_id.isascii() or not account_id.isdecimal()
         or not group_id.isascii() or not group_id.isdecimal()
@@ -347,7 +529,7 @@ def create_paused_ad(draft_id: str, revision: str, submit_for_review: bool = Fal
     """Create a paused LinkedIn Single Image Ad from the approved preview.
 
     Use a new Sponsored Content campaign in an existing Campaign Group. Set a
-    daily budget such as CAD 10/day, English locale, and disable audience
+    daily budget such as CAD 10/day or CAD 70 total with a fixed schedule, English locale, and disable audience
     expansion and offsite delivery. This implementation accepts US and Canada
     and uses the approved image, headline, body, and destination URL. The image
     post is direct-sponsored content with no organic feed distribution.
@@ -361,6 +543,14 @@ def create_paused_ad(draft_id: str, revision: str, submit_for_review: bool = Fal
     if draft["revision"] != revision or "linkedin" not in draft["approved_platforms"]:
         raise LinkedInAdsError("Approve this exact LinkedIn preview before creating the ad.")
     variant = draft["preview"]["platforms"]["linkedin"]
+    return _campaign(variant, draft_id, revision, submit_for_review)
+
+
+def enable_reviewed(variant, args, claim):
+    return _campaign(variant, args["source"], args["revision"], False, args, claim)
+
+
+def _campaign(variant, draft_id, revision, submit_for_review, launch=None, claim=None):
     placement, account_id, group_id = validate_variant(variant)
 
     grant = oauth.load_grant("linkedin", "campaign-mcp login --provider linkedin")
@@ -386,9 +576,9 @@ def create_paused_ad(draft_id: str, revision: str, submit_for_review: bool = Fal
             "politicalIntent": "NOT_DECLARED",
             "locale": {"country": "US", "language": "en"}, "creativeSelection": "OPTIMIZED",
             "audienceExpansionEnabled": False, "offsiteDeliveryEnabled": False,
-            "dailyBudget": _budget(placement["budget"], account["currency"]),
-            "runSchedule": {"start": max(int(time() * 1000), group["runSchedule"]["start"])},
+            **_delivery(placement, account["currency"], group["runSchedule"], existing=bool(launch)),
             "targetingCriteria": {"include": {"and": [
+                *_resolve(client, filters(variant["audience"].get("filters", ""))),
                 {"or": {LOCALES: ["urn:li:locale:en_US"]}},
                 {"or": {LOCATIONS: [GEO[code] for code in variant["countries"]]}},
             ]}},
@@ -399,14 +589,19 @@ def create_paused_ad(draft_id: str, revision: str, submit_for_review: bool = Fal
         ]
         if len(existing) > 1:
             raise LinkedInAdsError("Multiple LinkedIn campaigns match this approved preview. Inspect them before retrying.")
+        if launch and (not existing or group.get("status") != "ACTIVE" or account.get("status") != "ACTIVE"):
+            raise LinkedInAdsError("Check the paused campaign, account and campaign group before launching.")
         campaign = existing[0] if existing else _create_campaign(client, path, fields)
-        _verify_campaign(campaign, fields)
+        _verify_campaign(campaign, fields, placement.get("schedule"))
         campaign_urn = f"urn:li:sponsoredCampaign:{campaign['id']}"
         creative_query = f"q=criteria&campaigns=List({quote(campaign_urn, safe='')})"
-        matching = [
-            item for item in _find(client, creatives, creative_query)
-            if item.get("name") == name
-        ]
+        all_creatives = list(_find(client, creatives, creative_query))
+        matching = [item for item in all_creatives if item.get("name") == name]
+        if launch:
+            if (launch["campaign"] != campaign_urn or len(all_creatives) != 1 or not matching
+                    or matching[0]["id"] != launch["ad"]):
+                raise LinkedInAdsError("The approved campaign or its creatives changed.")
+            return _enable(client, path, creatives, campaign, fields, launch, variant, claim)
         if len(matching) > 1:
             raise LinkedInAdsError("Multiple LinkedIn creatives match this approved preview. Inspect them before retrying.")
         if matching:
@@ -418,7 +613,7 @@ def create_paused_ad(draft_id: str, revision: str, submit_for_review: bool = Fal
         image = _upload_image(client, draft_id, variant["image_ids"][0], name, account_urn, owner)
         if drafts.get_preview(draft_id)["revision"] != revision:
             raise LinkedInAdsError("The preview changed during setup. Review it before creating the ad.")
-        _verify_campaign(_request(client, "GET", f"{path}/{campaign['id']}").json(), fields)
+        _verify_campaign(_request(client, "GET", f"{path}/{campaign['id']}").json(), fields, placement.get("schedule"))
         response = _request(client, "POST", creatives, params={"action": "createInline"},
                             json=_creative_fields(name, campaign_urn, variant, owner, account_urn, image))
         creative_id = response.headers.get("x-restli-id")
@@ -430,3 +625,32 @@ def create_paused_ad(draft_id: str, revision: str, submit_for_review: bool = Fal
         if not creative_id.startswith("urn:li:sponsoredCreative:"):
             raise LinkedInAdsError(f"LinkedIn returned an invalid creative ID for {campaign_urn}.")
         return _verify_ad(client, creatives, creative_id, campaign_urn, variant)
+
+
+def _enable(client, path, creatives, campaign, fields, launch, variant, claim):
+    ad_path = f"{creatives}/{quote(launch['ad'], safe='')}"
+    read = ad_path + "?fields=id,campaign,intendedStatus,isServing,review,metadata,servingHoldReasons"
+    creative = _request(client, "GET", read).json()
+    review = (creative.get("review") or {}).get("status")
+    if (creative.get("campaign") != launch["campaign"] or creative.get("id") != launch["ad"]
+            or creative.get("isServing") is not False
+            or creative.get("metadata", {}).get("landingPage") != variant["destination_url"]
+            or creative.get("intendedStatus") not in ("ACTIVE", "PAUSED")
+            or review in ("REJECTED", "CHANGES_REQUESTED", "NEEDS_EDIT")):
+        raise LinkedInAdsError("LinkedIn could not verify the reviewed ad or its destination.")
+    campaign_path = f"{path}/{campaign['id']}"
+    def update(resource, key):
+        _request(client, "POST", resource, headers={"X-Restli-Method":"PARTIAL_UPDATE"},
+                 json={"patch":{"$set":{key:"ACTIVE"}}})
+    claim()
+    if creative["intendedStatus"] == "PAUSED":
+        update(ad_path, "intendedStatus")
+        if _request(client, "GET", read).json().get("intendedStatus") != "ACTIVE":
+            raise LinkedInAdsError("LinkedIn did not confirm the creative. The campaign remains paused.")
+    _verify_campaign(_request(client,"GET",campaign_path).json(), fields, variant["placement"].get("schedule"))
+    update(campaign_path, "status")
+    _verify_campaign(_request(client,"GET",campaign_path).json(), dict(fields,status="ACTIVE"),
+                     variant["placement"].get("schedule"))
+    saved = _request(client, "GET", read).json()
+    return dict(active=True, campaign=launch["campaign"], ad=launch["ad"],
+                review_status=(saved.get("review") or {}).get("status"), serving=saved.get("isServing"))

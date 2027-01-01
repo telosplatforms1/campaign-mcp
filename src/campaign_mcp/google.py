@@ -19,7 +19,7 @@ HOSTED_REPORT_RESOURCES = {
     "search_term_view", "asset", "asset_group", "asset_group_asset", "ad_group_ad_asset_view",
     "campaign_asset", "ad_group_asset", "detail_placement_view", "group_placement_view",
     "geographic_view", "user_location_view", "keyword_view", "conversion_action",
-    "shopping_performance_view", "campaign_budget",
+    "shopping_performance_view", "campaign_budget", "geo_target_constant", "language_constant",
 }
 
 
@@ -379,6 +379,8 @@ def _operations(draft_id: str, variant: dict, locations: dict, amount: str, name
             "descriptions": [{"text": variant["description"]}],
             "controlSpec": {"enableAssetEnhancements": False, "enableAutogenVideo": False},
         }
+        if creative.get("call_to_action"):
+            display["callToActionText"] = creative["call_to_action"]
         images = {"marketingImages": creative["landscape_image_id"], "squareMarketingImages": creative["square_image_id"]}
     except KeyError:
         raise GoogleAdsError("Review the Display creative with a business name, long headline, landscape image and square image.") from None
@@ -425,7 +427,7 @@ def _verify(client: httpx.Client, customer: str, name: str, variant: dict, locat
         "SELECT ad_group.name, ad_group.status, ad_group.optimized_targeting_enabled, ad_group_ad.resource_name, "
         "ad_group_ad.status, ad_group_ad.ad.type, ad_group_ad.ad.final_urls, "
         "ad_group_ad.ad.responsive_display_ad.headlines, ad_group_ad.ad.responsive_display_ad.long_headline, "
-        "ad_group_ad.ad.responsive_display_ad.descriptions "
+        "ad_group_ad.ad.responsive_display_ad.descriptions, ad_group_ad.ad.responsive_display_ad.call_to_action_text "
         f"FROM ad_group_ad WHERE campaign.resource_name = {_quote(resource)} AND ad_group_ad.status != 'REMOVED'")
     if len(ads) != 1:
         raise GoogleAdsError(f"The campaign {resource} exists. Google did not return exactly one ad to verify.")
@@ -441,6 +443,7 @@ def _verify(client: httpx.Client, customer: str, name: str, variant: dict, locat
         or ad["ad"]["type"] != "RESPONSIVE_DISPLAY_AD"
         or ad["ad"]["finalUrls"] != [variant["destination_url"]]
         or [item.get("text") for item in creative.get("headlines", [])] != [variant["headline"]]
+        or (variant["extra_creative"].get("call_to_action") and creative.get("callToActionText") != variant["extra_creative"]["call_to_action"])
         or creative.get("longHeadline", {}).get("text") != variant["extra_creative"]["long_headline"]
         or [item.get("text") for item in creative.get("descriptions", [])] != [variant["description"]]
     ):
@@ -498,3 +501,31 @@ def create_paused_ad(draft_id: str, revision: str, validate_only: bool = True) -
             return existing
         ad = response["mutateOperationResponses"][-1]["adGroupAdResult"]["resourceName"]
         raise GoogleAdsError(f"Google returned {ad}. Campaign readback is pending. Retry the same preview to verify.")
+
+
+def enable_reviewed(variant, args, claim):
+    """Enable the single verified display tree in an atomic Google mutate."""
+    customer = _customer_id(variant["account_id"])
+    name = f"{variant['placement']['campaign_name']} [{args['source'][:12]}]"
+    with httpx.Client(headers=_headers(), timeout=60) as client:
+        account, = _query(client,customer,"SELECT customer.currency_code FROM customer")
+        budget = _budget(variant["placement"],account["customer"]["currencyCode"])
+        locations = _locations(client,customer,variant["countries"])
+        saved = _verify(client,customer,name,variant,locations,budget)
+        if not saved or saved["campaign"] != args["campaign"] or saved["ad"] != args["ad"]:
+            raise GoogleAdsError("The approved paused campaign has changed.")
+        group = f"customers/{customer}/adGroups/" + saved["ad"].split("/")[-1].split("~")[0]
+        groups = _query(client,customer,"SELECT ad_group.resource_name FROM ad_group WHERE "
+                        f"campaign.resource_name = {_quote(saved['campaign'])} AND ad_group.status != 'REMOVED'")
+        if [g["adGroup"]["resourceName"] for g in groups] != [group]:
+            raise GoogleAdsError("The campaign must contain only the approved ad group.")
+        changes = [{kind+"Operation":{"update":{"resourceName":resource,"status":"ENABLED"},"updateMask":"status"}}
+                   for kind,resource in (("adGroupAd",saved["ad"]),("adGroup",group),("campaign",saved["campaign"]))]
+        mutate(client, customer, changes, validate_only=True)
+        claim()
+        mutate(client, customer, changes, validate_only=False)
+        rows = _query(client,customer,"SELECT campaign.status, ad_group.status, ad_group_ad.status FROM ad_group_ad "
+                      f"WHERE ad_group_ad.resource_name = {_quote(saved['ad'])}")
+        if len(rows) != 1 or any(rows[0][key]["status"] != "ENABLED" for key in ("campaign","adGroup","adGroupAd")):
+            raise GoogleAdsError("Google has not confirmed activation. Refresh performance before retrying.")
+        return dict(active=True, campaign=saved["campaign"], ad=saved["ad"])

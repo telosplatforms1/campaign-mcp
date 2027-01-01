@@ -1,5 +1,6 @@
-"""Activate only the published objects from a separately approved carousel launch."""
+"""Activate only the published objects from a separately approved Meta launch."""
 
+import json
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from typing import Literal
@@ -54,12 +55,7 @@ def _money(value, currency):
     return amount * 100
 
 
-def _snapshot(call, ad, state):
-    extra, place, target = meta_paused.settings(ad)
-    end = meta_paused.time(extra["end"])
-    if end <= datetime.now(timezone.utc):
-        raise drafts.DraftError("The approved end date has passed.")
-    cid, gid, aid = place["campaign_id"], place["group_id"], state["ad_id"]
+def _entities(call, cid, gid, aid):
     draft = call("ads_get_ad_entities", object_state="draft", object_ids=[cid])
     if meta_paused.rows(draft, "ad_drafts") or draft.get("next_cursor"):
         raise drafts.DraftError("Resolve the unpublished Meta edits before launching.")
@@ -79,6 +75,16 @@ def _snapshot(call, ad, state):
                 or (read.get("pagination") or {}).get("next_cursor") or read.get("next_cursor")):
             raise drafts.DraftError("Meta did not verify that this campaign contains only the approved ad and ad set.")
         result.append(records[0])
+    return result
+
+
+def _snapshot(call, ad, state):
+    extra, place, target = meta_paused.settings(ad)
+    end = meta_paused.time(extra["end"])
+    if end <= datetime.now(timezone.utc):
+        raise drafts.DraftError("The approved end date has passed.")
+    cid, gid, aid = place["campaign_id"], place["group_id"], state["ad_id"]
+    result = _entities(call, cid, gid, aid)
     campaign, adset, creative = result
     currency = extra["currency"]
     overrides = [campaign.get("daily_budget"), adset.get("daily_budget"), adset.get("lifetime_budget")]
@@ -215,3 +221,94 @@ def launch_approved_instagram_carousel(draft_id: str, revision: str, provider: L
         call("ads_activate_entity", False, entity_id=str(live[index]["id"]),
              entity_type=meta_paused.OBJECTS[index][0])
         return {"status": "verifying_activation"}
+
+
+_FEED_IDS = {"ads_create_campaign": "campaign_id", "ads_create_ad_set": "adset_id",
+             "ads_create_creative": "creative_id", "ads_create_ad": "ad_id"}
+
+
+def remember(draft_id, revision, variant, result):
+    """Bind IDs returned by approved Meta creation to the original requests."""
+    tool = variant.get("tool")
+    key = _FEED_IDS.get(tool)
+    if not key:
+        return
+    data = meta_paused.unpack(result, tool)
+    ident = str(data.get(key) or data.get(key.replace("adset","ad_set")) or data.get("id"))
+    if not meta_paused.number(ident) or data.get("status") == "DRAFT":
+        return
+    with drafts._database() as db:
+        db.execute("INSERT OR IGNORE INTO meta_feed_objects VALUES(?,?,?,?,?)",
+                   (variant["arguments"]["ad_account_id"],key,ident,draft_id,revision))
+
+
+def prepare_feed_launch(draft_id: str, revision: str, currency: str, provider: Literal["meta"]) -> dict:
+    """Prepare a paid launch review for a verified paused Meta feed ad."""
+    from . import delivery_launch
+    with drafts.change_hosted_draft():
+        final = drafts.variant_at(drafts.get_preview(draft_id),revision,"meta")
+        if provider != "meta" or final.get("tool") != "ads_create_ad":
+            raise drafts.DraftError("Choose the approved Meta feed ad.")
+        account = final["arguments"]["ad_account_id"]
+        with drafts._database() as db:
+            def lookup(kind, ident):
+                receipt = db.execute("""SELECT source, revision FROM meta_feed_objects
+                    WHERE account=? AND kind=? AND ident=?""",(account,kind,ident)).fetchone()
+                if not receipt:
+                    raise drafts.DraftError("Missing a verified Meta creation receipt.")
+                return drafts.variant_at(drafts._read(db,receipt[0]), receipt[1],"meta")["arguments"]
+
+            row = db.execute("""SELECT ident FROM meta_feed_objects
+                WHERE account=? AND kind='ad_id' AND source=? AND revision=?""",
+                (account,draft_id,revision)).fetchone()
+            if not row:
+                raise drafts.DraftError("Meta has not confirmed paused ad creation.")
+            ad = final["arguments"]
+            gid = str(ad["ad_set_id"])
+            creative = str(json.loads(ad["creative"])["creative_id"])
+            group = lookup("adset_id",gid)
+            cid = str(group["campaign_id"])
+            campaign = lookup("campaign_id",cid)
+            content = lookup("creative_id",creative)
+        dates = {k:group[k] for k in ("start_time","end_time") if group.get(k)}
+        args = dict(source=draft_id,revision=revision,account=account,campaign=cid,group=gid,
+                    ad=row[0],creative=creative,currency=currency,destination=content["link_url"],
+                    dates=dates,audience=json.loads(group["targeting"]),
+                    budget={k:campaign[k] for k in ("campaign_lifetime_budget","campaign_daily_budget") if campaign.get(k)},
+                    placement=dict(campaign_name=campaign["campaign_name"],
+                                   schedule=dict(start=dates["start_time"],end=dates.get("end_time"))))
+        return delivery_launch.issue("meta",draft_id,args,{})
+
+
+def enable_reviewed(variant, args, claim):
+    call = _request({"account_id":args["account"]},{})
+    cid,gid,aid = args["campaign"],args["group"],args["ad"]
+    expected = ["PAUSED"] * 3
+    for index in (2,1,0,None):
+        live = _entities(call,cid,gid,aid)
+        campaign,group,ad = live
+        if ([obj.get("status") for obj in live] != expected or
+                campaign.get("objective") != "OUTCOME_TRAFFIC" or
+                group.get("optimization_goal") != "LANDING_PAGE_VIEWS" or
+                str(group.get("campaign_id")) != cid or str(ad.get("campaign_id")) != cid or
+                str(ad.get("adset_id")) != gid or str(ad.get("creative_id")) != args["creative"]):
+            raise drafts.DraftError("Meta could not confirm the approved ad and delivery settings.")
+        if len(args["budget"]) != 1:
+            raise drafts.DraftError("Review the Meta campaign budget.")
+        for field in ("lifetime_budget","daily_budget"):
+            for obj,amount in ((campaign,args["budget"].get("campaign_"+field,0)),(group,0)):
+                if (_money(obj[field],args["currency"]) if obj.get(field) is not None else 0) != amount:
+                    raise drafts.DraftError("Meta budget changed.")
+        for field in ("start_time","end_time"):
+            actual,planned = group.get(field),args["dates"].get(field)
+            if bool(actual)!=bool(planned) or planned and meta_paused.time(actual)!=meta_paused.time(planned):
+                raise drafts.DraftError("Meta schedule changed.")
+        if meta_paused.audience_changes(group.get("targeting"),{"age_min":18,**args["audience"]}):
+            raise drafts.DraftError("Meta audience changed.")
+        if index is None:
+            return dict(active=True,campaign=cid,ad=aid,review_status=ad.get("effective_status"))
+        if index == 2:
+            claim()
+        call("ads_activate_entity",False,entity_id=str(live[index]["id"]),
+             entity_type=meta_paused.OBJECTS[index][0])
+        expected[index] = "ACTIVE"

@@ -19,6 +19,7 @@ from starlette.staticfiles import StaticFiles
 
 from . import campaign_pages, board_connectors, board_inbox, board_research, boards, connector_guides, strong_ads
 from . import ad_translation, board_instagram, competitor_tracking
+from . import targeting_options, manual_launch, board_delivery, board_live
 from .drafts import DraftError
 from .welcome import Welcome
 
@@ -38,7 +39,14 @@ class Translation(BaseModel):
     client: str
 
 
+class TargetChange(BaseModel):
+    expected_revision: str
+    url: str = Field(min_length=1, max_length=2048)
+
+
 class ItemChange(BaseModel):
+    targeting: boards.AudiencePlan | None = None
+    spend: boards.SpendPlan | None = None
     expected_revision: str
     text: boards.BoardText | None = None
     media_ids: list[str] | None = None
@@ -118,7 +126,10 @@ async def _list_campaigns(request: Request) -> dict[str, Any]:
 async def _read_board(request: Request) -> dict[str, Any]:
     if request.path_params["board_id"] == strong_ads.VIEW_ID:
         return await run_in_threadpool(strong_ads.board_view)
-    return await run_in_threadpool(boards.get_creative_board, request.path_params["board_id"])
+    data = await run_in_threadpool(boards.get_creative_board, request.path_params["board_id"])
+    if data.get("board") and (launches := await run_in_threadpool(board_live.launched, data)):
+        data["launches"] = launches
+    return data
 
 
 async def _rename(request: Request) -> dict[str, Any]:
@@ -126,10 +137,16 @@ async def _rename(request: Request) -> dict[str, Any]:
     return await run_in_threadpool(boards.rename, request.path_params["board_id"], change.name)
 
 
+async def _target(request: Request) -> dict[str, Any]:
+    change = TargetChange.model_validate_json(await request.body())
+    return await run_in_threadpool(boards.set_target, request.path_params["board_id"], change.expected_revision, change.url)
+
+
 async def _edit_item(request: Request) -> dict[str, Any]:
     change = ItemChange.model_validate_json(await request.body())
     return await run_in_threadpool(boards.edit_item, request.path_params["board_id"], request.path_params["item_id"],
-                                   change.expected_revision, text=change.text, media_ids=change.media_ids)
+                                   change.expected_revision, targeting=change.targeting, text=change.text, media_ids=change.media_ids, spend=change.spend,
+                                   clear_spend="spend" in change.model_fields_set and change.spend is None)
 
 
 async def _decide(request: Request) -> dict[str, Any]:
@@ -183,7 +200,8 @@ def create_app(token: str, *, haro_topics=(), welcome=None) -> LocalOnly:
     translating = asyncio.Lock()
 
     async def placements(request: Request):
-        return dict(boards.list_placements(), translation_clients=clients)
+        return dict(boards.list_placements(), translation_clients=clients, spend_plans=True, spend_schedules=True, immediate_start=True, provider_drafts=await run_in_threadpool(board_delivery.capabilities), country_codes=boards.COUNTRY_CODES,
+                    targeting_defaults={"linkedin": {"staffCountRanges": targeting_options.linkedin_sizes()}})
 
     async def translate(request: Request):
         change = Translation.model_validate_json(await request.body())
@@ -221,11 +239,16 @@ def create_app(token: str, *, haro_topics=(), welcome=None) -> LocalOnly:
         Route("/api/placements", _json(placements)),
         Route("/api/competitor-refresh", competitor_refresh, methods=["GET", "POST"]),
         Route("/api/campaigns", _json(_list_campaigns)),
+        Route("/api/targeting", _json(targeting_options.handle), methods=["POST"]),
         Route("/api/campaigns/{board_id}", _json(_read_board)),
         Route("/api/campaigns/{board_id}", _json(_rename), methods=["PATCH"]),
         Route("/api/campaigns/{board_id}/instagram", _json(board_instagram.handle), methods=["POST"]),
         Route("/api/campaigns/{board_id}/decision", _json(_decide), methods=["POST"]),
         Route("/api/campaigns/{board_id}/items/{item_id}/translate", _json(translate), methods=["POST"]),
+        Route("/api/campaigns/{board_id}/target", _json(_target), methods=["PATCH"]),
+        Route("/api/campaigns/{board_id}/manual-review", _json(manual_launch.handle), methods=["POST"]),
+        Route("/api/campaigns/{board_id}/delivery", _json(board_live.handle), methods=["POST"]),
+        Route("/api/campaigns/{board_id}/provider-draft", _json(board_delivery.handle), methods=["POST"]),
         Route("/api/campaigns/{board_id}/items/{item_id}", _json(_edit_item), methods=["PATCH"]),
         Route("/api/media", _json(_add_media), methods=["POST"]),
         Route("/api/media/{media_id}", _read_media),

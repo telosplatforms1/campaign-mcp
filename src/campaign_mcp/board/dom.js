@@ -13,6 +13,8 @@ export function h(tag, props = {}, ...children) {
 }
 
 const paths = {
+  clock: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 6v6l4 2',
+  calendar: 'M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2M7 3v4M17 3v4M3 10h18',
   wallet: 'M20 8V6a2 2 0 0 0-2-2H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H5a2 2 0 0 1-2-2V6m18 6h-5a2 2 0 1 0 0 4h5m-5-2h.1',
   plug: 'M14 3v4m5-4v4M11 7h11M12 7v3a4.5 4.5 0 0 0 9 0V7M16.5 15v1a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5v-3m-2 0h4V9H2z',
   draft: 'M14 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-9M17 3a2.8 2.8 0 0 1 4 4L12 16l-5 1 1-5Z',

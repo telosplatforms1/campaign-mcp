@@ -12,6 +12,7 @@ from mcp.server.fastmcp import Image
 from mcp.types import ToolAnnotations
 
 from .storage import managed_file
+from . import delivery_launch
 from .microsoft_reporting import microsoft_ads_report
 from .landing_pages import LANDING_PAGE_GUIDANCE, COPY_STYLE
 from . import campaign_pages, campaign_research, telos_sign_in, welcome, autopilot, execution, monitoring, buyer_intent, connector_guides, visibility, visibility_browser, collectors, editorial
@@ -463,13 +464,13 @@ def _workflow(website: str, *, paid: bool = False, include_ads: bool = False) ->
     )
 
 
-def campaign(topic: str = "", website: str = "") -> str:
+def campaign(topic: str = "", website: str = "", board_id: str | None = None) -> str:
     """Call first for each paid campaign start or resume, even after an audit. Opens a new research
-    run. Use campaign_research_status to continue the same run. Do not call again to draft its ads."""
+    run. Supply board_id to refresh only that campaign. Use campaign_research_status to continue the same run. Do not call again to draft its ads."""
     website = website.strip() or onboarding.website_in(topic)
     managed.setup_campaign()
     start = onboarding.current(website)
-    research_step = campaign_research.begin(start.brand, topic)
+    research_step = campaign_research.begin(start.brand, topic, board_id)
     if not start.brand or "." not in start.brand:
         return start.instructions() + "\n" + research_step
     if telos_sign_in.isolated():
@@ -689,6 +690,10 @@ TOOLS = (
     Tool(google.search, READ_PROVIDER, "google_ads_search", "report", "google"),
     Tool(google.google_ads_buyer_intent, READ_PROVIDER, access="report", provider="google",
          description=f"{getdoc(google.google_ads_buyer_intent)}\n\n{buyer_intent.GUIDANCE}"),
+    Tool(linkedin_ads.targeting_options, READ_PROVIDER, "linkedin_ads_targeting_options", "report", "linkedin"),
+    Tool(linkedin_ads.estimate_audience, READ_PROVIDER, "linkedin_ads_estimate_audience", "report", "linkedin"),
+    Tool(reddit.targeting_communities, READ_PROVIDER, "reddit_ads_targeting_communities", "report", "reddit"),
+    Tool(linkedin_ads.check_launch_settings, READ_PROVIDER, "linkedin_ads_check_launch_settings", "report", "linkedin"),
     Tool(linkedin_ads.list_inventory, READ_PROVIDER, "linkedin_ads_list_inventory", "report", "linkedin"),
     Tool(linkedin_ads.get_performance, READ_PROVIDER, "linkedin_ads_get_performance", "report", "linkedin"),
     Tool(reddit.list_businesses, READ_PROVIDER, "reddit_ads_list_businesses", "report", "reddit"),
@@ -767,6 +772,10 @@ TOOLS = (
     Tool(ad_creation.publish_staged_carousel_paused, CONNECT, access="write"),
     Tool(meta_launch.prepare_instagram_carousel_launch, CONNECT, access="write"),
     Tool(meta_launch.launch_approved_instagram_carousel, CONNECT, access="write"),
+    Tool(delivery_launch.prepare_paid_campaign, SAVE_STATE, access="draft"),
+    Tool(delivery_launch.launch_paid_campaign, CONNECT, access="write"),
+    Tool(meta_launch.prepare_feed_launch, CONNECT, access="write"),
+    Tool(delivery_launch.launch_approved_delivery, CONNECT, access="write"),
     Tool(ad_creation.create_approved_ad, CONNECT, access="write",
          description=f"{getdoc(ad_creation.create_approved_ad)}\n\n{SIGNUP_CHECK}"),
     Tool(reddit.create_paused_copy, SAVE_RESEARCH, "reddit_ads_create_paused_copy",
