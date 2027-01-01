@@ -32,6 +32,15 @@ def test_persistent_sidebar(tmp_path, monkeypatch):
                 assert original.evaluate("el => el.isConnected")
                 assert nav.locator("a").evaluate_all("els => els.map(a => a.href)") == links
 
+            pw.expect(active).to_have_attribute("href", "/performance")
+            pw.expect(page.locator(".route h1")).to_have_text("Ad performance")
+            pw.expect(page.locator(".perf-dashboard")).to_be_visible()
+            visit("Campaigns")
+            page.reload()
+            pw.expect(page.locator(".route h1")).to_have_text("Campaigns")
+            page.go_back()
+            pw.expect(active).to_have_attribute("href", "/performance")
+            original = nav.element_handle()
             nav.evaluate("el => { el.scrollTop = 40 }")
             before = nav.evaluate("el => el.scrollTop")
             assert before > 0

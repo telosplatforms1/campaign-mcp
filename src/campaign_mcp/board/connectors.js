@@ -286,7 +286,7 @@ export async function connectors(page, request) {
           try { value = JSON.stringify(JSON.parse(value)); }
           catch { error.textContent = 'Enter the account list as JSON.'; return; }
         }
-        if (!value || /[^!-~]/.test(value)) {
+        if (!value || (key === 'REDDIT_DATA_USER_AGENT' ? /[^ -~]/ : /[^!-~]/).test(value)) {
           error.textContent = 'Enter each credential without spaces or line breaks.';
           input.focus();
           return;
@@ -368,7 +368,7 @@ export async function connectors(page, request) {
     const open = (href, text) => h('a', { href }, text);
     const keyRow = platform => {
       const row = { ...research.keys[platform], platform };
-      const managed = (['wordpress', 'ad_export'].includes(platform) && row.environment.length > 0) || row.environment.length === Object.keys(data.guides.open_source[platform].fields).length;
+      const managed = (['wordpress', 'ad_export', 'reddit_data'].includes(platform) && row.environment.length > 0) || row.environment.length === Object.keys(data.guides.open_source[platform].fields).length;
       const state = managed ? 'Managed by environment' : row.saved.length ? 'Key saved' : '';
       return details(platform, (!managed || row.saved.length) &&
         button(row.saved.length ? 'Manage' : 'Setup', () => setup(row)), undefined, state);
@@ -383,7 +383,7 @@ export async function connectors(page, request) {
       hosted ? details('posthog', hostedSetup('posthog'))
         : details('posthog', button('Setup', () => guideDialog('posthog')), 'Analytics & revenue'),
       details('research', open('/signals', 'View signals')),
-      !hosted && [keyRow('xai'), keyRow('perplexity'), keyRow('dataforseo'), keyRow('x_library'), research.keys.ad_export && keyRow('ad_export'), research.keys.wordpress && keyRow('wordpress')],
+      !hosted && [keyRow('xai'), keyRow('perplexity'), research.keys.parallel && keyRow('parallel'), research.keys.exa && keyRow('exa'), keyRow('dataforseo'), keyRow('x_library'), research.keys.reddit_data && keyRow('reddit_data'), research.keys.ad_export && keyRow('ad_export'), research.keys.wordpress && keyRow('wordpress')],
       details('ai_search', open('/wallet', 'Wallet')),
       details('haro', open('/haro/', 'HARO inbox')));
   }

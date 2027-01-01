@@ -29,10 +29,16 @@ GUIDE = (
     "No shared accounts. Continue immediately. For daily searches identify the chosen local client or "
     "Perplexity and a configured research worker is required. Respect requests not to browse. "
     "Never wait for a signup, inbox or ad account. Respect saved preferences and resume existing work. "
+    "For hosted Galileo users, offer daily HARO in Slack with haro=galileo and daily=true. "
     "Only change daily or haro on explicit request. Follow the returned HARO instructions."
 )
 
 HARO = {
+    "galileo": (
+        "Use the connected Galileo account. Check haro_status for setup, delivery and signature approval. "
+        "Each answer in a question thread sends an email with the approved signature. "
+        "Use haro=off to stop new questions and disable outstanding replies."
+    ),
     "off": "Skip HARO. Do not inspect email, request an account or prompt again on return.",
     "signup": (
         "Offer the local campaign-mcp haro <website> inbox. Use a free open-question feed when "
@@ -84,7 +90,7 @@ def setup_approach(site: str, approach: Approach | None = None):
 @validate_call
 def distribution_setup(website: str, brand: str | None = None, topics: list[str] | None = None,
                        competitors: list[str] | None = None,
-                       haro: Literal["off", "signup", "self_managed"] | None = None,
+                       haro: Literal["off", "signup", "self_managed", "galileo"] | None = None,
                        daily: bool | None = None, approach: Approach | None = None,
                        daily_source: Literal["codex", "claude", "providers"] | None = None,
                        buyer_plan: buyer_queries.Plan | None = None,
@@ -95,7 +101,9 @@ def distribution_setup(website: str, brand: str | None = None, topics: list[str]
     when authorized for this site's organic queries. Never send private search data to public engines.
     Daily public discovery and HARO are independent
     opt-ins. Use signup for the user's own HARO signup link, self_managed after their confirmation,
-    off to skip. Never ask for an email address or password. Save approach only on explicit choice. Omitted preferences stay unchanged."""
+    off to skip. On hosted DF, offer galileo for daily HARO via Gmail and Slack. Only set galileo
+    with explicit consent to read HARO digests, match against site files with AI and email thread
+    answers through Gmail after one Slack signature approval per site. Never ask for an email address or password. Save approach only on explicit choice. Omitted preferences stay unchanged."""
     website = website.strip()
     website = HttpUrl(website if "://" in website else "https://" + website)
     site = backlinks._host(website)
@@ -127,6 +135,8 @@ def distribution_setup(website: str, brand: str | None = None, topics: list[str]
             db.execute("""UPDATE distribution_sites SET profile=?, rotation=0, lease=NULL,
                 due=CASE WHEN due IS NOT NULL THEN 0 END, last_run=NULL WHERE site=? AND profile IS NOT ?""",
                        (encoded, site, encoded))
+        if haro == "galileo" and not managed_file():
+            raise ValueError("Enable HARO through the Distribution Factory connector in Galileo.")
         if haro is not None:
             db.execute("UPDATE distribution_sites SET haro=? WHERE site=?", (haro, site))
         if daily is not None:
@@ -147,8 +157,15 @@ def distribution_setup(website: str, brand: str | None = None, topics: list[str]
                 visibility.save_plan(db, site, version, saved, buyer_plan)
             signals = visibility._signals(db, site, version)
             planned = any("candidate" in row for row in visibility._saved_signals(db, site, version).values())
+        haro_status = None
+        if row["haro"] == "galileo" and managed_file():
+            from . import haro_slack
+            haro_status = haro_slack.setup(db, site, row["due"] is not None, retry=haro == "galileo")
+        elif haro is not None and managed_file():
+            from . import haro_slack
+            haro_slack.disable(db, site)
     questions = visibility.prompts(saved, signals) if saved else []
-    generation = {}
+    generation = {"haro_status": haro_status} if haro_status else {}
     if saved and not planned:
         themes = []
         if search_console_property:
@@ -232,6 +249,9 @@ def run_due(*, clients_only=False):
         if not db.execute("UPDATE distribution_sites SET due=?, lease=? WHERE site=? AND due=? AND lease IS ?",
                           (now + 600, lease, site, row["due"], row["lease"])).rowcount:
             return
+        if managed_file() and row["haro"] == "galileo":
+            from . import haro_slack
+            haro_slack.queue(db, site)
     try:
         source = row["daily_source"] if "daily_source" in row.keys() else "providers"
         from . import routine_usage

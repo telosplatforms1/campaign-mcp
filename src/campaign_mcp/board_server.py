@@ -18,8 +18,8 @@ from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
 from . import campaign_pages, board_connectors, board_inbox, board_research, boards, connector_guides, strong_ads
-from . import ad_translation, board_instagram, competitor_tracking
-from . import targeting_options, manual_launch, board_delivery, board_live
+from . import ad_translation, board_instagram, competitor_tracking, community
+from . import targeting_options, manual_launch, board_delivery, board_archive, board_live
 from .drafts import DraftError
 from .welcome import Welcome
 
@@ -225,30 +225,33 @@ def create_app(token: str, *, haro_topics=(), welcome=None) -> LocalOnly:
             return JSONResponse({"status": "running"}, status_code=202 if request.method == "POST" else 200)
         return JSONResponse(refresh_task.result())
 
-    return LocalOnly(Starlette(routes=[
+    return LocalOnly(Starlette(lifespan=board_archive.lifespan, routes=[
         Route("/", _page),
         (welcome or Welcome()).route(),
-        Route("/autopilot", lambda request: RedirectResponse("/", 303)),
+        Route("/campaigns", _page),
+        Route("/autopilot", lambda request: RedirectResponse("/campaigns", 303)),
         Route("/haro/", _page),
+        Route("/community", _page),
+        Route("/api/community", _json(community.handle), methods=["GET", "POST"]),
         board_inbox.routes(haro_topics),
         *board_research.routes(_page),
         *board_connectors.routes(_page),
         Route("/campaigns/{board_id}", _page),
         Route("/campaigns/{board_id}/landing", campaign_pages.serve),
         Route("/campaigns/{board_id}/landing.zip", campaign_pages.serve),
+        Route("/api/targeting", _json(targeting_options.handle), methods=["POST"]),
         Route("/api/placements", _json(placements)),
         Route("/api/competitor-refresh", competitor_refresh, methods=["GET", "POST"]),
         Route("/api/campaigns", _json(_list_campaigns)),
-        Route("/api/targeting", _json(targeting_options.handle), methods=["POST"]),
         Route("/api/campaigns/{board_id}", _json(_read_board)),
         Route("/api/campaigns/{board_id}", _json(_rename), methods=["PATCH"]),
-        Route("/api/campaigns/{board_id}/instagram", _json(board_instagram.handle), methods=["POST"]),
-        Route("/api/campaigns/{board_id}/decision", _json(_decide), methods=["POST"]),
-        Route("/api/campaigns/{board_id}/items/{item_id}/translate", _json(translate), methods=["POST"]),
         Route("/api/campaigns/{board_id}/target", _json(_target), methods=["PATCH"]),
         Route("/api/campaigns/{board_id}/manual-review", _json(manual_launch.handle), methods=["POST"]),
         Route("/api/campaigns/{board_id}/delivery", _json(board_live.handle), methods=["POST"]),
         Route("/api/campaigns/{board_id}/provider-draft", _json(board_delivery.handle), methods=["POST"]),
+        Route("/api/campaigns/{board_id}/instagram", _json(board_instagram.handle), methods=["POST"]),
+        Route("/api/campaigns/{board_id}/decision", _json(_decide), methods=["POST"]),
+        Route("/api/campaigns/{board_id}/items/{item_id}/translate", _json(translate), methods=["POST"]),
         Route("/api/campaigns/{board_id}/items/{item_id}", _json(_edit_item), methods=["PATCH"]),
         Route("/api/media", _json(_add_media), methods=["POST"]),
         Route("/api/media/{media_id}", _read_media),
@@ -291,12 +294,12 @@ def open_creative_board(board_id: str | None = None,
     """Get a private link on this computer. For Connectors supply approach=telos or open_source
     without a board_id to open that setup tab. A board_id always opens the requested campaign.
     Only an explicit user action starts consent.
-    Omit both arguments for the Distribution Factory dashboard, which opens on Campaigns.
+    Omit both arguments for the Distribution Factory dashboard, which opens on the Ad performance overview.
     Share this private URL in chat when the onboarding report is complete.
 
     Use board_id="likely-strong" for the read-only gallery across all competitors.
-    Give the user the link. Omit the ID for the list, where they can open or rename any
-    campaign or choose HARO inbox to review journalist requests privately.
+    Give the user the link. From the sidebar, choose Campaigns to open or rename a campaign
+    or HARO inbox to review journalist requests privately.
     A campaign's page shows each graphic as its platform would, including
     text that is cut off and pictures that are cropped. The user can edit copy, swap media,
     approve each item and skip platforms or formats they are not launching. Then call
@@ -305,7 +308,7 @@ def open_creative_board(board_id: str | None = None,
     """
     if board_id:
         approach = None
-    name = "Campaigns"
+    name = "Ad performance"
     if board_id:
         name = "Strong ads" if board_id == strong_ads.VIEW_ID else boards.get_creative_board(board_id)["board"]["name"]
     if approach:

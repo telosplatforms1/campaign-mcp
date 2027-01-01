@@ -14,6 +14,7 @@ FIELDS = {
     "wordpress": ("DF_WP_SITE", "DF_WP_USER", "DF_WP_APP_PASSWORD"),
     "search_console": ("client_id",),
     "reddit": ("REDDIT_ADS_CLIENT_ID", "REDDIT_ADS_CLIENT_SECRET"),
+    "reddit_data": ("REDDIT_DATA_TOKEN", "REDDIT_DATA_USER_AGENT", "REDDIT_DATA_APPROVAL"),
     "linkedin": ("LINKEDIN_CLIENT_ID",),
     "x": ("X_ADS_CLIENT_ID",),
     "meta": ("META_ADS_CLIENT_ID",),
@@ -22,6 +23,8 @@ FIELDS = {
     "google": ("GOOGLE_ADS_CLIENT_ID", "GOOGLE_ADS_CLIENT_SECRET"),
     "x_library": ("CAMPAIGN_MCP_X_LIBRARY_TOKEN",),
     "xai": ("XAI_API_KEY",),
+    "exa": ("EXA_API_KEY",),
+    "parallel": ("PARALLEL_API_KEY",),
     "perplexity": ("PERPLEXITY_API_KEY",),
     "dataforseo": ("DATAFORSEO_LOGIN", "DATAFORSEO_PASSWORD"),
 }

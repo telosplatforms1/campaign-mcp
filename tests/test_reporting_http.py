@@ -78,6 +78,8 @@ class ReportingHttpTests(IsolatedAsyncioTestCase):
                 self.assertNotIn("sample_ads_summary", hosted)
                 for operation in ("launch_approved_delivery", "prepare_feed_launch"):
                     self.assertTrue(hosted[operation]["_meta"]["campaignWrite"])
+                callback = hosted.pop("df_haro_thread")
+                self.assertFalse(callback.get("_meta"))
                 internal = hosted.pop(designs.BUILD_DESIGN_TOOL)
                 self.assertFalse(internal.get("_meta"))
                 approval = hosted.pop("approve_ad_revision")

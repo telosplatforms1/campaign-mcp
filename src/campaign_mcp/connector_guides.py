@@ -27,10 +27,15 @@ NAMES = {
     "reddit": "Reddit Ads", "linkedin": "LinkedIn Ads", "google": "Google Ads", "x": "X Ads",
     "meta": "Meta Ads", "openai": "ChatGPT Ads", "tiktok": "TikTok Ads", "microsoft": "Microsoft Advertising",
     "github": "GitHub", "posthog": "PostHog", "research": "Research signals", "xai": "xAI",
+    "exa": "Exa", "parallel": "Parallel",
     "perplexity": "Perplexity", "dataforseo": "DataForSEO", "ai_search": "AI search", "haro": "HARO", "connectively": "Connectively",
-    "email": "Email digests", "x_library": "X Ads Repository",
+    "email": "Email digests", "x_library": "X Ads Repository", "reddit_data": "Reddit Data API",
 }
 FIELD_LABELS = {
+    "EXA_API_KEY": "Search API key", "PARALLEL_API_KEY": "Search API key",
+    "REDDIT_DATA_TOKEN": "Data API OAuth access token (read)",
+    "REDDIT_DATA_USER_AGENT": "Registered user agent",
+    "REDDIT_DATA_APPROVAL": "Written approval reference",
     "DF_WP_SITE": "Website domain", "DF_WP_USER": "WordPress username",
     "DF_WP_APP_PASSWORD": "Application password (without spaces)",
     "DF_POSTHOG_SITE": "Website domain", "DF_AD_ACCOUNTS": "Ad accounts (JSON)",
@@ -159,6 +164,29 @@ def _local():
              "Ask your agent to preview Google rankings for your website before approving research."],
             "Use the account that funds Google keyword and ranking checks.",
             "Check API credentials and available DataForSEO credit. A website password will not work.", KEY_COST),
+        **{
+            key: _entry(
+                [(NAMES[key] + " dashboard", dashboard), ("Search documentation", docs)],
+                ["Use public search in Reddit discovery settings for a limited trial without a key.",
+                 "For API access, open the dashboard, check the project budget and obtain a search key.",
+                 "Save it here, then select the provider and API keys in Community Answers → Reddit only."],
+                "Search receives public queries and audience context. Obtain the required rights for commercial use.",
+                "Check search credits and rate limits. A successful search may return no indexed Reddit URLs.",
+                "Public access has rate limits. Selecting API keys can use paid credits for each search.")
+            for key, dashboard, docs in (
+                ("exa", "https://dashboard.exa.ai/", "https://exa.ai/docs/search/quickstart"),
+                ("parallel", "https://platform.parallel.ai/", "https://docs.parallel.ai/resources/source-policy"),
+            )
+        },
+        "reddit_data": _entry(
+            [("Reddit approval policy", "https://support.reddithelp.com/hc/en-us/articles/42728983564564-Responsible-Builder-Policy"),
+             ("Data API requirements", "https://support.reddithelp.com/hc/en-us/articles/16160319875092-Reddit-Data-API-Wiki")],
+            ["Obtain Reddit’s written approval for your commercial use, including analysis by your selected client.",
+             "Use the approved app’s read token, registered user agent and approval reference.",
+             "In Community Answers choose Reddit only and select Reddit Data API."],
+            "Read access to public discussions. Only use this with a grant covering the intended analysis and storage.",
+            "Replace expired tokens with your approved app’s current access token. Check the grant and rate limits.",
+            "Commercial terms depend on the agreement with Reddit."),
         "perplexity": _entry(
             [PPLX, ("API key help", "https://docs.perplexity.ai/getting-started/quickstart")],
             ["Choose a project in the API Console and check its billing and credits.",

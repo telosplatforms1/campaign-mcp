@@ -267,3 +267,29 @@ df-account-trend canvas { display: block; width: 100%; height: 264px; cursor: cr
   .workspace .perf-dashboard > dl dd { font-size: 20px; }
   .workspace .perf-compare { padding: 12px; }
 }
+
+.community .ca-topics { flex: 1 1 260px; min-width: 0; }
+.community select { max-width: 100%; }
+.community .ws-body { display: grid; gap: 12px; }
+.community .ws-body > p { margin: 0; }
+.community textarea { width: 100%; resize: vertical; }
+.community .ca-answer { white-space: pre-wrap; }
+.community .ca-score { color: var(--accent); }
+.community .ws-content[inert] { opacity: .65; }
+.community .ws-content > details { margin-bottom: 16px; padding-bottom: 8px; }
+
+.workspace .perf-providers { width: min(220px, 100vw - 16px); inset: auto; margin: 0; position: fixed; overflow-y: auto; }
+.workspace .perf-providers label:not([hidden]) {
+  display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 7px 10px;
+  font-weight: 400; cursor: pointer; white-space: nowrap;
+}
+.workspace .perf-providers > label:not([hidden]) { font-weight: 700; }
+.perf-providers > label:first-child { margin-bottom: 4px; border-bottom: 1px solid var(--line); border-radius: 0; }
+.workspace .perf-toolbar .dropdown-trigger { min-height: 36px; padding-block: 7px; }
+@media (pointer: coarse) {
+  .workspace .perf-providers label:not([hidden]) { min-height: 44px; }
+}
+.workspace .perf-providers input { flex: none; cursor: pointer; width: 16px; height: 16px; padding: 0; margin: 0; accent-color: var(--accent); }
+.perf-providers label[hidden], .perf-toolbar .dropdown-trigger[hidden] { display: none; }
+.trend-only { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.trend-only::before { content: ''; width: 20px; border-top: 3px dashed currentColor; }

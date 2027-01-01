@@ -23,6 +23,10 @@ class Unavailable(ValueError):
         self.status = status
 
 
+class XDeliveryMismatch(Unavailable):
+    """X funding and campaign reads may straddle a live delivery update."""
+
+
 def payload(result):
     # The hosted tool wraps the provider MCP reply. Local callers return the
     # provider reply directly.
@@ -230,14 +234,13 @@ def _verify_x_hours(response, query, periods):
         raise Unavailable("X did not confirm the requested hourly window.")
 
 
-async def _campaign_clicks(call, query, ids, spend, impressions, periods):
-    """Only supplement missing X clicks when each interval's delivery reconciles."""
-    if not ids or len(set(ids)) != len(ids):
+async def x_entity_days(call, query, entity, ids, periods):
+    """Yield complete, unsegmented X delivery in micro-units for one placement."""
+    if len(set(ids)) != len(ids):
         raise Unavailable()
-    totals = [[0, 0, 0] for _ in range(periods)]
     for offset in range(0, len(ids), 20):
         batch = ids[offset:offset + 20]
-        response = await call("get_account_stats", dict(query, entity="CAMPAIGN", entity_ids=",".join(batch)))
+        response = await call("get_account_stats", dict(query, entity=entity, entity_ids=",".join(batch)))
         if query["granularity"] == "HOUR":
             _verify_x_hours(response, query, periods)
         rows = response["data"]
@@ -253,15 +256,24 @@ async def _campaign_clicks(call, query, ids, spend, impressions, periods):
                 continue
             if any(not isinstance(values, list) or len(values) != periods for values in series):
                 raise Unavailable()
-            for day, values in zip(totals, zip(*series)):
-                for index, value in enumerate(values):
-                    day[index] += count(value)
-    if any(day[:2] != [count(spend[i]), count(impressions[i])] for i, day in enumerate(totals)):
+            yield row["id"], [tuple(map(count, values)) for values in zip(*series)]
+
+
+async def _campaign_clicks(call, query, ids, spend, impressions, periods):
+    """Only supplement missing X clicks when each interval's delivery reconciles."""
+    if not ids or len(set(ids)) != len(ids):
         raise Unavailable()
+    totals = [[0, 0, 0] for _ in range(periods)]
+    async for _, days in x_entity_days(call, query, "CAMPAIGN", ids, periods):
+        for day, values in zip(totals, days):
+            for index, value in enumerate(values):
+                day[index] += value
+    if any(day[:2] != [count(spend[i]), count(impressions[i])] for i, day in enumerate(totals)):
+        raise XDeliveryMismatch()
     return [day[2] for day in totals]
 
 
-def x_reader(call, day=None, end_day=None, *, daily=None, window=None):
+def x_reader(call, day=None, end_day=None, *, daily=None, window=None, detail_queries=None):
     async def accounts():
         return await pages(call, "list_ads_accounts", {}, "data")
 
@@ -310,6 +322,8 @@ def x_reader(call, day=None, end_day=None, *, daily=None, window=None):
                         if missing_placements is not None:
                             missing_placements.add(placement)
                         continue
+                    if detail_queries is not None:
+                        detail_queries.append((query, instrument, by_id[instrument], periods))
                     if (clicks is None and isinstance(spend, list)
                             and isinstance(impressions, list) and len(spend) == len(impressions) == periods):
                         if campaigns is None:
@@ -329,7 +343,7 @@ def x_reader(call, day=None, end_day=None, *, daily=None, window=None):
         for (stamp, code), points in buckets.items():
             daily.append(dict(date=stamp.isoformat(), currency=code,
                               **summary.reporting.delivery_metrics(*summary._sum(points))))
-        if not totals:
+        if not totals and detail_queries is None:
             raise Unavailable()
         return totals
 

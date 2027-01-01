@@ -254,7 +254,7 @@ def campaign_rows():
     for state, card in _campaigns():
         status = card["status"]
         yield dict(board_id=card["id"], name=workflows.name(card), kind="proposal", status=status, page_status=_page_status(card),
-                   brand=state["site"], competitor_of="", items=1, ran=0, hooks=[],
+                   brand=state["site"], competitor_of="", items=1, ran=int(status == "ended"), hooks=[],
                    media=workflows.media(card), tracking=tracking.status(card, _clock())["status"],
                    platforms=[workflows.WORKFLOWS[card["platform"]].name], proposed=int(status in ("review", "ready")),
                    approved=int(status == "approved"), changes_requested=int(status == "changes"),

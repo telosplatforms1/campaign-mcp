@@ -55,10 +55,10 @@ def available():
     return bool(available_engines())
 
 
-def connection():
+def connection(service="VISIBILITY"):
     path = managed_file()
-    origin = os.getenv("TELOS_VISIBILITY_ORIGIN", "").rstrip("/")
-    token = os.getenv("TELOS_VISIBILITY_SERVICE_TOKEN", "").strip()
+    origin = os.getenv(f"TELOS_{service}_ORIGIN", "").rstrip("/")
+    token = os.getenv(f"TELOS_{service}_SERVICE_TOKEN", "").strip()
     if not path or len(token) < 32 or not origin:
         return None
     try:
@@ -70,8 +70,8 @@ def connection():
             return None
     except ValueError:
         return None
-    return origin + "/api/internal/campaign/visibility", {
-        "X-Campaign-Owner": str(owner), "X-Visibility-Token": token,
+    return origin + f"/api/internal/campaign/{service.lower()}", {
+        "X-Campaign-Owner": str(owner), f"X-{service.title()}-Token": token,
     }
 
 

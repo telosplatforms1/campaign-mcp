@@ -133,6 +133,13 @@ def create_app(key: str, *, enable_research: bool = False, enable_demo: bool = F
     register_tools(server, hosted=True, state_enabled=state_root is not None, demo_enabled=enable_demo)
 
     if state_root is not None:
+        # Private handoff from verified Galileo DM events. No public catalog metadata.
+        from .haro_slack import handle_thread
+        async def df_haro_thread(thread: str, action: str, replacement: str = "") -> dict:
+            return await to_thread.run_sync(handle_thread, thread, action, replacement)
+
+        server.add_tool(df_haro_thread)
+
         async def build_design(brand: str | None = None) -> BuildDesign:
             return await to_thread.run_sync(get_campaign_build_design, brand)
 

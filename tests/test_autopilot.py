@@ -455,6 +455,7 @@ def test_validated_repeat_is_bounded(profile, monkeypatch, auto):
     leader["trait"] = "verified"
     monkeypatch.setattr(ap.discovery, "discovery_report", supported)
     ap.run_due()
+    assert next(row for row in ap.campaign_rows() if row["board_id"] == c["id"])["ran"] == 1
     repeat = status()["campaigns"][0]
     assert repeat["repeat_of"] == c["id"] and repeat["status"] == ("active" if auto else "review"), status()["history"]
     assert len(calls) == (2 if auto else 1)
@@ -585,7 +586,7 @@ async def test_campaign_list_detail_and_copy_review(anyio_backend, monkeypatch):
     async with httpx.AsyncClient(transport=transport, base_url=origin, headers={"origin": origin}) as client:
         assert (await client.get(path)).status_code == 403
         await client.get("/?key=private")
-        assert (await client.get("/autopilot")).headers["location"] == "/"
+        assert (await client.get("/autopilot")).headers["location"] == "/campaigns"
         rows = (await client.get("/api/campaigns")).json()["campaigns"]
         assert {c["board_id"]: c["status"] for c in rows} == {first["id"]: "reject", second["id"]: "review"}
         assert "account" not in json.dumps(rows)

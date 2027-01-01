@@ -175,7 +175,7 @@ async def _microsoft_range(read, start, end):
         yield ident, name, days
 
 
-async def _delivery(platform, read, call, day, end, account, row):
+async def _delivery(platform, read, call, day, end, account, row, x_queries=None):
     ident = row["id"]
     dates = dict(start_date=day, end_date=end)
     daily = []
@@ -209,8 +209,16 @@ async def _delivery(platform, read, call, day, end, account, row):
         row.update(metrics=[total], daily=daily if day != end else [dict(total, date=day)], status="Reported")
         return
     elif platform == "x":
-        _, report = provider.x_reader(call, day, end, daily=daily)
-        amounts = await report(account)
+        amounts = []
+        first, last = date.fromisoformat(day), date.fromisoformat(end)
+        queries = [] if x_queries is None else x_queries
+        while first <= last:
+            stop = min(first + timedelta(days=6), last)
+            _, report = provider.x_reader(call, str(first), str(stop), daily=daily, detail_queries=queries)
+            amounts.extend(await report(account))
+            first = stop + timedelta(days=1)
+        if not amounts:
+            raise provider.Unavailable()
     elif platform == "microsoft":
         amounts = []
         for stamp, entity in sorted(account.items()):
@@ -273,6 +281,76 @@ async def _delivery(platform, read, call, day, end, account, row):
     row["status"] = "Reported"
 
 
+async def _x_details(call, row, queries):
+    """Use the same instrument, placement, currency and daily windows as Overview."""
+    args = dict(account_id=row["id"], with_deleted=True)
+    campaigns = await provider.pages(call, "list_campaigns", args, "data")
+
+    async def delivery(entity, items):
+        totals = {}
+        for query, instrument, code, periods in queries:
+            ids = [item["id"] for item in items if item["funding_instrument_id"] == instrument]
+            async for key, days in provider.x_entity_days(call, query, entity, ids, periods):
+                totals.setdefault((code, key), []).extend(days)
+        for (code, key), days in totals.items():
+            micros, views, clicks = summary._sum(days)
+            if micros or views or clicks:
+                yield key, _metrics(code, micros / 1_000_000, views, clicks)
+
+    inventory = {c["id"]: c for c in campaigns}
+    active = {}
+    async for key, metrics in delivery("CAMPAIGN", campaigns):
+        item = inventory[key]
+        active[key] = dict(id=key, name=item.get("name") or key,
+                           status=item.get("effective_status") or item.get("entity_status"), **metrics)
+    row["campaigns"] = list(active.values())
+    if not active:
+        row["campaign_warning"] = "X campaign details unavailable"
+        return
+    try:
+        lines = await provider.pages(call, "list_line_items", args, "data")
+        parents = {line["id"]: line["campaign_id"] for line in lines if line["campaign_id"] in active}
+        posts = await provider.pages(call, "list_promoted_posts", args, "data")
+        ads = []
+        for post in posts:
+            campaign = parents.get(post["line_item_id"])
+            if campaign:
+                ads.append(dict(post, campaign_id=campaign,
+                                funding_instrument_id=inventory[campaign]["funding_instrument_id"]))
+        by_id = {ad["id"]: ad for ad in ads}
+        async for key, metrics in delivery("PROMOTED_TWEET", ads):
+            ad = by_id[key]
+            campaign = active[ad["campaign_id"]]
+            row["ads"].append(dict(id=key, name=ad.get("name") or f'{campaign["name"]} · {key}',
+                                   campaign_id=campaign["id"], campaign=campaign["name"],
+                                   status=ad.get("entity_status"), **metrics))
+        if not row["ads"]:
+            row["ad_warning"] = "X promoted post details unavailable"
+    except Exception as exc:
+        row["ad_warning"] = "X promoted post details incomplete"
+        logging.getLogger(__name__).warning("X promoted posts unavailable (%s)", type(exc).__name__)
+
+
+async def _openai_pages(read, ident, level, start=None, end=None):
+    cursor, seen = None, set()
+    while True:
+        if start:
+            page = await read("openai_ads_get_performance", openai_ads.get_performance,
+                              start_date=start, end_date=end, level=level, after=cursor)
+            if str(page["account_id"]) != ident:
+                raise provider.Unavailable()
+        else:
+            page = await read("openai_ads_list_inventory", openai_ads.list_inventory, level=level, after=cursor)
+        for item in page["data"]:
+            yield item
+        if not page.get("has_more"):
+            return
+        cursor = page.get("last_id")
+        if not cursor or cursor in seen:
+            raise provider.Unavailable()
+        seen.add(cursor)
+
+
 async def _campaign_ads(platform, read, start, end, row):
     ident = row["id"]
     currency = row["metrics"][0]["currency"]
@@ -285,7 +363,27 @@ async def _campaign_ads(platform, read, start, end, row):
                                    campaign=campaigns[key], status=status,
                                    **_metrics(currency, cost, impressions, clicks)))
 
-    if platform == "google":
+    if platform == "linkedin":
+        inventory = await read("linkedin_ads_list_inventory", linkedin_ads.list_inventory,
+                               account_id=ident, level="ad")
+        ads = {str(a["id"]).split(":")[-1]: a for a in inventory["data"]}
+        report = await read("linkedin_ads_get_performance", linkedin_ads.get_performance,
+                            account_id=ident, start_date=start, end_date=end, pivot="CREATIVE",
+                            fields=["costInLocalCurrency", "impressions", "clicks"])
+        for item in report["data"]:
+            key = item["pivotValues"][0].split(":")[-1]
+            ad = ads[key]
+            add(str(ad["campaign"]).split(":")[-1], key, ad.get("name"), None, ad.get("intendedStatus"),
+                item["costInLocalCurrency"], item["impressions"], item["clicks"])
+    elif platform == "openai":
+        groups = {g["id"]: g["campaign_id"] async for g in _openai_pages(read, ident, "ad_group")}
+        ads = {a["id"]: a async for a in _openai_pages(read, ident, "ad")}
+        async for item in _openai_pages(read, ident, "ad", start, end):
+            key = item.get("ad.id") or item["ad"]["id"]
+            ad = ads[key]
+            add(groups[ad["ad_group_id"]], key, ad.get("name"), None, ad.get("status"),
+                item["spend"], item["impressions"], item["clicks"])
+    elif platform == "google":
         query = ("SELECT campaign.id, ad_group_ad.ad.id, ad_group_ad.ad.name, "
                  "ad_group_ad.ad.responsive_search_ad.headlines, ad_group_ad.ad.responsive_display_ad.headlines, "
                  "ad_group_ad.ad.responsive_display_ad.long_headline, "
@@ -333,7 +431,7 @@ async def _campaign_ads(platform, read, start, end, row):
                     provider.amount(item["spend"]) / 1_000_000, item["impressions"], item["clicks"])
 
 
-async def _campaigns(platform, read, call, start, end, row):
+async def _campaigns(platform, read, call, start, end, row, account=None, *, archive=False):
     """Independent campaign breakdown. Account totals remain authoritative."""
     ident = row["id"]
     currency = row["metrics"][0]["currency"]
@@ -353,7 +451,8 @@ async def _campaigns(platform, read, call, start, end, row):
                 add(item["id"], item["name"], (item.get("delivery") or {}).get("status"),
                     item.get("amount_spent", 0), item["impressions"], _meta_link_clicks(item))
     elif platform == "google":
-        query = ("SELECT campaign.id, campaign.name, campaign.status, metrics.cost_micros, "
+        primary = "campaign.primary_status, " if archive else ""
+        query = (f"SELECT campaign.id, campaign.name, campaign.status, {primary}metrics.cost_micros, "
                  "metrics.impressions, metrics.clicks FROM campaign "
                  f"WHERE segments.date BETWEEN '{start}' AND '{end}'")
         token = None
@@ -361,7 +460,8 @@ async def _campaigns(platform, read, call, start, end, row):
             page = await read("google_ads_search", google.search, customer_id=ident, query=query, page_token=token)
             for item in page.get("results", []):
                 c, m = item["campaign"], item["metrics"]
-                add(c["id"], c["name"], c.get("status"), provider.amount(m.get("costMicros", 0)) / 1_000_000,
+                status = "ENDED" if c.get("primaryStatus") == "ENDED" else c.get("status")
+                add(c["id"], c["name"], status, provider.amount(m.get("costMicros", 0)) / 1_000_000,
                     m.get("impressions", 0), m.get("clicks", 0))
             token = page.get("nextPageToken")
             if not token:
@@ -388,20 +488,41 @@ async def _campaigns(platform, read, call, start, end, row):
         for item in report["data"]:
             key = item["pivotValues"][0].split(":")[-1]
             c = names.get(key, {})
-            add(key, c.get("name"), c.get("status"), item["costInLocalCurrency"], item["impressions"], item["clicks"])
+            status = "ENDED" if "CAMPAIGN_END_DATE_HOLD" in (c.get("servingStatuses") or []) else c.get("status")
+            add(key, c.get("name"), status, item["costInLocalCurrency"], item["impressions"], item["clicks"])
     elif platform == "openai":
-        cursor = None
-        while True:
-            page = await read("openai_ads_get_performance", openai_ads.get_performance, start_date=start,
-                              end_date=end, level="campaign", after=cursor)
-            if str(page["account_id"]) != ident:
-                raise provider.Unavailable()
-            for item in page["data"]:
-                key = item.get("campaign.id") or item["campaign"]["id"]
-                add(key, None, None, item["spend"], item["impressions"], item["clicks"])
-            if not page.get("has_more"):
-                break
-            cursor = page["last_id"]
+        inventory = {str(c["id"]): c async for c in _openai_pages(read, ident, "campaign")} if archive else {}
+        async for item in _openai_pages(read, ident, "campaign", start, end):
+            key = item.get("campaign.id") or item["campaign"]["id"]
+            c = inventory.get(str(key), {})
+            add(key, c.get("name"), c.get("status"), item["spend"], item["impressions"], item["clicks"])
+    elif platform == "microsoft":
+        totals, names = {}, {}
+        for stamp, source in sorted(account.items()):
+            customer = source["AdvertiserAccount"]["ParentCustomerId"]
+            args = dict(customer_id=int(customer), account_id=int(ident), day=stamp)
+            seen = set()
+            while True:
+                page = provider.payload(await read("microsoft_ads_report", None, **args))
+                for item in page["Entities"]:
+                    m = item.get("PerformanceData")
+                    if not m:
+                        continue
+                    campaign = item["Campaign"]
+                    key = campaign["Id"]
+                    names[key] = campaign
+                    totals.setdefault(key, []).append((provider.amount(m["Spend"]),
+                                                      provider.count(m["Impressions"]), provider.count(m["Clicks"])))
+                token = page.get("NextPageToken")
+                if not token:
+                    break
+                if token in seen:
+                    raise provider.Unavailable()
+                seen.add(token)
+                args["next_page_token"] = token
+        for key, points in totals.items():
+            add(key, names[key].get("Name"), names[key].get("Status"), *summary._sum(points))
+        row["ad_warning"] = "Microsoft provides account and campaign reporting only."
     row["campaigns"] = campaigns
     if not campaigns:
         row["campaign_warning"] = "Campaign details unavailable"
@@ -446,7 +567,7 @@ def attach_returns(data, brand):
                 _attach_roas(campaign, matched.get(key))
 
 
-async def _platform(platform, session, day, end, result, on_delivery=None, connection_id=None):
+async def _platform(platform, session, day, end, result, on_delivery=None, connection_id=None, *, archive_targets=None):
     selection = {"ad_connection_id": connection_id} if session and connection_id else {}
     read = partial(_read, session, **selection)
     context = {}
@@ -455,10 +576,19 @@ async def _platform(platform, session, day, end, result, on_delivery=None, conne
                        advertiser_job="report_measure_or_look_up", scheduled_task_run=False,
                        advertiser_request="Show connected ad accounts and live ads in Ad Performance.")
 
+    # Reuse X campaign reads from click reconciliation within this sign-in only.
+    cache = {}
+    x_queries = {}
+
     async def call(name, arguments):
+        key = (name, json.dumps(arguments, sort_keys=True)) if platform == "x" else None
+        if key in cache:
+            return cache[key]
         local = ads_mcp.PLATFORMS[platform].call_tool
         response = provider.payload(await read(platform + "_ads_call_tool", local, name=name,
                                                arguments={**arguments, **context}))
+        if key is not None:
+            cache[key] = response
         if response.get("client_conversation_id"):
             context["client_conversation_id"] = response["client_conversation_id"]
         return response
@@ -470,6 +600,8 @@ async def _platform(platform, session, day, end, result, on_delivery=None, conne
             inventory = (_microsoft_range(read, day, end) if platform == "microsoft"
                          else _inventory(platform, read, call, day))
             async for ident, name, account in inventory:
+                if archive_targets and not any(t.account == str(ident) for t in archive_targets):
+                    continue
                 if str(ident) in seen:
                     continue
                 seen.add(str(ident))
@@ -478,7 +610,21 @@ async def _platform(platform, session, day, end, result, on_delivery=None, conne
                 sources.append((row, account))
             for row, account in sources:
                 try:
-                    await _delivery(platform, read, call, day, end, account, row)
+                    if archive_targets and platform == "x":
+                        from .board_archive import x_report
+                        await x_report(call, account, row, day, end, archive_targets)
+                        continue
+                    if platform != "x":
+                        await _delivery(platform, read, call, day, end, account, row)
+                        continue
+                    queries = x_queries[row["id"]] = []
+                    try:
+                        await _delivery(platform, read, call, day, end, account, row, queries)
+                    except provider.XDeliveryMismatch:
+                        # Refresh both snapshots once, never mix unreconciled totals.
+                        cache.clear()
+                        queries.clear()
+                        await _delivery(platform, read, call, day, end, account, row, queries)
                 except Exception as exc:
                     logging.getLogger(__name__).warning("%s metrics unavailable (%s)", platform, type(exc).__name__)
             result["status"] = "" if seen else "No accessible accounts"
@@ -486,6 +632,13 @@ async def _platform(platform, session, day, end, result, on_delivery=None, conne
                 on_delivery(result)
                 on_delivery = None
             for row, account in sources:
+                if archive_targets:
+                    if platform != "x" and row["metrics"]:
+                        try:
+                            await _campaigns(platform, read, call, day, end, row, account, archive=True)
+                        except Exception:
+                            row["campaign_warning"] = "Campaign details unavailable"
+                    continue
                 if platform == "meta" and account.get("is_ads_mcp_enabled") and account.get("is_queryable"):
                     try:
                         await _meta_ads(call, account, day, end, row["ads"])
@@ -495,11 +648,16 @@ async def _platform(platform, session, day, end, result, on_delivery=None, conne
                 if not any(m["spend"] or m["impressions"] or m["clicks"] for m in row["metrics"]):
                     continue
                 try:
-                    await _campaigns(platform, read, call, day, end, row)
+                    if platform == "x":
+                        await _x_details(call, row, x_queries[row["id"]])
+                    elif platform == "microsoft":
+                        await _campaigns(platform, read, call, day, end, row, account)
+                    else:
+                        await _campaigns(platform, read, call, day, end, row)
                 except Exception as exc:
                     row["campaign_warning"] = "Campaign details unavailable"
                     logging.getLogger(__name__).warning("%s campaigns unavailable (%s)", platform, type(exc).__name__)
-                if row.get("campaigns") and platform in ("google", "reddit"):
+                if row.get("campaigns") and platform in ("google", "reddit", "linkedin", "openai"):
                     try:
                         await _campaign_ads(platform, read, day, end, row)
                     except Exception as exc:

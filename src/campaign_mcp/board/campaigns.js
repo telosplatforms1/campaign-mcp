@@ -74,7 +74,7 @@ export class CampaignList {
         this.list = h('div', { onkeydown: (event) => this.move(event) })),
     );
     if (site) {
-      history.replaceState(null, '', location.pathname);
+      history.replaceState(null, '', '/campaigns');
       settings.open();
     }
   }
@@ -234,6 +234,7 @@ export class CampaignList {
       .filter(([key]) => changes[key]).map(([key, title]) => changes[key] + ' ' + title).join(' · ');
     const link = h('a', { href: `/campaigns/${campaign.board_id}` }, campaign.name);
     const name = h('span', { class: 'name', role: 'cell' }, link, (this.owners > 1 || campaign.kind === 'proposal') && h('small', {}, this.ownerOf(campaign)),
+      this.view === '#past' && campaign.results?.map(result => h('small', { class: 'past-result' }, result)),
       campaign.tracking && h('small', { class: 'tracking-state ' + campaign.tracking }, 'Tracking · ' + trackingLabel(campaign.tracking)));
     const edit = h('button', { type: 'button', class: 'tool', 'aria-label': `Rename ${campaign.name}`, title: 'Rename', onclick: () => {
       this.renaming = true;

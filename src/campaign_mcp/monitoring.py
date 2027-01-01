@@ -378,6 +378,9 @@ def start():
     """Keep the existing due pass available while the local app is open, without starting paid topic jobs."""
     import time
 
+    from . import reddit_watch
+    reddit_watch.start()
+
     def poll():
         while True:
             from .worker_lifecycle import job

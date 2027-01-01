@@ -1,5 +1,6 @@
 import { livePanel } from './live.js';
 import { editorSection, deliveryFields, placementPlan, spendSummary, setupMode } from './delivery.js';
+import { mountCommunity } from './community.js';
 import { wording } from './translation.js';
 import { manualReview } from './manual.js';
 import { instagramReview } from './instagram.js';
@@ -96,7 +97,7 @@ class CreativeBoard extends HTMLElement {
         const link = event.target.closest('a[href]');
         if (!link || link.target || link.hasAttribute('download') || link.origin !== location.origin) return;
         const path = link.pathname.slice(1);
-        if (path && path !== 'haro/' && !Object.hasOwn(sections, path) && !/^campaigns\/[^/]+$/.test(path)) return;
+        if (path && path !== 'haro/' && !Object.hasOwn(sections, path) && !/^campaigns(?:\/[^/]+)?$/.test(path)) return;
         event.preventDefault();
         if (link.href === location.href) return;
         history.pushState(null, '', link.href);
@@ -112,6 +113,13 @@ class CreativeBoard extends HTMLElement {
         this.outlet.replaceWith(route);
         this.outlet = route;
         window.scrollTo(0, 0);
+        if (key === 'community') {
+          this.view = null;
+          this.community ??= mountCommunity();
+          route.replaceChildren(this.community);
+          document.title = 'Community Answers · Distribution Factory';
+          return;
+        }
         if (key === 'haro/') {
           document.title = 'HARO inbox · Distribution Factory';
           // Keep private drafts in memory for this tab, including while visiting other reports.
@@ -124,7 +132,7 @@ class CreativeBoard extends HTMLElement {
           return;
         }
         this.view = new BoardView(route, this.getAttribute('api') || '/api', boardId, this.navigation);
-        this.view.load();
+        this.view.load(key);
       };
     }
     window.addEventListener('popstate', this.navigate);
@@ -132,8 +140,10 @@ class CreativeBoard extends HTMLElement {
   }
 
   section() {
-    if (location.pathname.startsWith('/campaigns/')) return '';
-    return location.pathname.slice(1) || (Object.hasOwn(sections, location.hash) ? location.hash : '');
+    if (this.hasAttribute('board') || location.pathname.startsWith('/campaigns/')) return 'campaigns';
+    if (location.pathname !== '/') return location.pathname.slice(1);
+    if (Object.hasOwn(sections, location.hash)) return location.hash;
+    return new URLSearchParams(location.hash.slice(1)).has('automation') ? 'campaigns' : 'performance';
   }
 
   async loadReader(host) {
@@ -201,15 +211,14 @@ class BoardView {
     });
   }
 
-  async load() {
+  async load(section) {
     try {
-      const section = location.pathname.slice(1);
       if (section === 'connectors') {
         const { connectors } = await import('./connectors.js');
         if (!this.page.isConnected) return;
         return await connectors(this.page, (options, path = '') => this.request('/connectors' + path, options));
       }
-      if (Object.hasOwn(sections, section)) {
+      if (!section.startsWith('#') && Object.hasOwn(sections, section)) {
         const { workspace } = await import('./workspace.js');
         if (!this.page.isConnected) return;
         return await workspace(this.page, section, (path, options) => this.request('/workspace/' + path, options));
