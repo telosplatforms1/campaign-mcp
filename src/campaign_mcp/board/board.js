@@ -1,5 +1,5 @@
 import { livePanel } from './live.js';
-import { editorSection, deliveryFields, spendSummary, setupMode } from './delivery.js';
+import { editorSection, deliveryFields, placementPlan, spendSummary, setupMode } from './delivery.js';
 import { wording } from './translation.js';
 import { manualReview } from './manual.js';
 import { instagramReview } from './instagram.js';
@@ -257,7 +257,8 @@ class BoardView {
             data.landing && h('a', {href: data.landing.preview_path, target: '_blank', rel: 'noopener'}, 'Page & tracking kit ↗'),
             this.notice = h('span', { class: 'notice', role: 'status' }), this.approveAll = h('span')),
           this.viewControls = h('div', { class: 'controls view-controls' })),
-        this.bar = h('div', { class: 'controls' }, this.platformOpener, this.toolbarOptions = h('div', { class: 'toolbar-options' }))),
+        this.bar = h('div', { class: 'controls' }, this.platformOpener, this.toolbarOptions = h('div', { class: 'toolbar-options' })),
+        this.listPlan = h('div', {class:'list-plan'})),
         this.platformPicker,
         this.picker = h('div', { class: 'picker', popover: 'auto', role: 'group', 'aria-label': 'Placements',
           onbeforetoggle: () => this.placePicker(this.picker, this.opener) }),
@@ -336,6 +337,7 @@ class BoardView {
     this.pending.set(item.id, waiting);
     this.applyPending();
     this.renderCard(item);
+    if (spend !== undefined) this.renderListPlan();
     this.renderBar();
     this.verdict.replaceWith(this.verdict = this.renderDecision(item));
     if (media_ids) this.renderPanel();
@@ -416,6 +418,8 @@ class BoardView {
 
   reviewTargeting(item) {
     this.select(item.id);
+    const settings = this.panel.querySelector('.review-settings');
+    if (settings) settings.open = true;
     const panel = this.panel.querySelector('.audience-editor');
     if (panel) {
       panel.open = true;
@@ -434,7 +438,21 @@ class BoardView {
     }
     try {
       this.adopt(await this.send('/decision', 'POST', { item_ids: items.map((item) => item.id), status, note }));
+      const approved = status === 'approved' && items.some(item => item.id === this.selected);
+      const oldHeight = approved && this.panel.querySelector('.fields')?.offsetHeight;
       this.render();
+      const settings = approved && this.panel.querySelector('.review-settings');
+      if (settings) {
+        this.panel.scrollTop = 0;
+        this.verdict.querySelector('.launch-flow')?.focus({preventScroll:true});
+        if (oldHeight && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+          const motion = {duration:300, easing:'cubic-bezier(.22,1,.36,1)'};
+          const distance = Math.min(oldHeight - settings.offsetHeight, this.panel.clientHeight * .45);
+          this.verdict.animate([{transform:'translateY('+distance+'px)',opacity:.2},
+            {transform:'translateY(0)',opacity:1}],motion);
+          settings.animate([{opacity:0},{opacity:1}],motion);
+        }
+      }
       const names = new Set(items.map((item) => this.nameOf(item)));
       if (status === 'skipped') this.say(`${names.size === 1 ? [...names][0] : `${names.size} placements`} won't launch. Change this under Placements.`);
       else if (items.length === 1 && items[0].placement === 'instagram_carousel' && status === 'approved')
@@ -763,7 +781,8 @@ class BoardView {
         h('button', { type: 'button', class: 'add open' }, this.data.launches?.[item.id] ? 'Manage' : item.status === 'ran' ? 'View' : 'Edit'),
         surface !== this.surface ? h('p', {}, 'Phones only') : null,
         item.result && !this.data.board.competitor_of ? h('p', { class: 'outcome' }, item.result) : null,
-        item.spend && h('p', {class:'card-spend'}, this.data.launches?.[item.id] ? 'Budget · ' : 'Planned · ', h('strong', {}, spendSummary(this.data.launches?.[item.id] ? {...item.spend,schedule:null} : item.spend)))),
+        item.spend && this.data.launches?.[item.id] && h('p', {class:'card-spend'}, 'Budget · ', h('strong', {}, spendSummary({...item.spend,schedule:null})))),
+      !this.data.launches?.[item.id] && placementPlan(item.spend),
       h('div', { class: 'ring' }, this.drawing(item)));
   }
 
@@ -877,7 +896,14 @@ class BoardView {
     return frame;
   }
 
+  renderListPlan() {
+    const item = this.current;
+    const plan = this.layout === 'list' && item && !this.data.launches?.[item.id] && placementPlan(item.spend);
+    this.listPlan.replaceChildren(...(plan ? [plan] : []));
+  }
+
   renderPanel() {
+    this.renderListPlan();
     const item = this.current;
     this.panel.classList.toggle('editing', !!item && item.status !== 'ran');
     if (!item) return this.panel.replaceChildren();
@@ -938,7 +964,7 @@ class BoardView {
           : item.status === 'approved' ? h('p', { class: 'good' }, icon('check'), 'Approved')
           : h('button', { type: 'button', disabled: !!research, class: 'solid', onclick: () => this.decide([item], 'approved') }, icon('check'), 'Approve'),
         h('button', { type: 'button', class: 'plain', onclick: () => { asking.hidden = !asking.hidden; if (!asking.hidden) note.focus(); } }, 'Request changes')),
-      asking, item.spend && !(item.status==='approved' && this.providerDrafts?.inline_launch && this.manual(item)) && h('small', {class:'planned-summary'}, spendSummary(item.spend)), !research && !issue && item.status === 'approved' && this.manual(item) ? manualReview(this, item) : null);
+      asking, !research && !issue && item.status === 'approved' && this.manual(item) ? manualReview(this, item) : null);
   }
 
   /** Why someone would care about this ad. The assistant chose it, so it is shown but not edited. */
@@ -966,6 +992,12 @@ class BoardView {
     const fields = h('div', {class:'fields','data-item':item.id},
       spec.media.type === 'none' ? null : editorSection('Media',media,this.mediaEditor(item,spec)),
       text,deliveryFields(this,item,spec));
+    if (item.status === 'approved' && this.manual(item) && this.providerDrafts?.inline_launch
+        && this.providerDrafts.placements?.includes(item.placement)
+        && !this.data.research_issue && !this.data.targeting_issues?.[item.id]) {
+      return h('details',{class:'review-settings'},
+        h('summary',{},'Creative & settings',icon('open')),fields);
+    }
     for (const section of fields.querySelectorAll('.editor-section')) {
       if (section.dataset.section === open) section.open = true;
     }

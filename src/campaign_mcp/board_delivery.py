@@ -47,7 +47,7 @@ class Command(BaseModel):
     item_id: str
     expected_revision: str
     action: Literal[
-        "prepare", "submit", "launch", "authorization", "options", "inspect", "accounts", "select_account"
+        "prepare", "submit", "launch", "authorization", "send_code", "confirm_spend", "edit_review", "options", "inspect", "accounts", "select_account"
     ]
     ad_connection_id: str = ""
     account: str = Field(
@@ -61,6 +61,7 @@ class Command(BaseModel):
     start: str = ""
     end: str = ""
     daily_cap_minor: int | None = Field(default=None, strict=True, gt=0)
+    code: str | None = Field(default=None, pattern=r"^[0-9]{8}$", exclude=True, repr=False)
     token: str = ""
     review_launch: bool = False
     paid_launch: bool = False
@@ -750,6 +751,24 @@ async def transfer(board_id, cmd):
     key = json.dumps([board_id, cmd.item_id, cmd.expected_revision])
     previous = store(key, None)
     state = json.loads(previous) if previous else {}
+    if cmd.action == "edit_review":
+        # Only detach an unsubmitted paid review. A concurrent launch must
+        # win the same compare-and-swap before it can call the provider.
+        if state.get("sending") or state.get("finished") or state.get("active"):
+            raise DraftError("Submission already started. Check ad performance before editing.")
+        if not (
+            grant and state.get("hosted") and state.get("pending") and state.get("review")
+            and state.get("inputs", {}).get("paid_launch")
+            and cmd.token and cmd.token == state.get("token")
+        ):
+            raise DraftError("This review has changed. Reload the campaign to continue.")
+        with boards._database() as db:
+            removed = db.execute(
+                "DELETE FROM board_transfers WHERE id=? AND value=?", (key, previous)
+            )
+            if removed.rowcount != 1:
+                raise DraftError("Another tab updated this review. Reload before editing.")
+        return {"detached": True}
     if cmd.action == "options":
         try:
             return await board_launch.options(grant,provider,cmd,state)
@@ -757,7 +776,7 @@ async def transfer(board_id, cmd):
             raise
         except Exception as exc:
             raise DraftError("Could not load connected accounts. Check the connection and retry.") from exc
-    if cmd.action=="authorization" and not (grant and state.get("pending") and state["inputs"].get("paid_launch")):
+    if cmd.action in ("authorization", "send_code", "confirm_spend") and not (grant and state.get("pending") and state["inputs"].get("paid_launch")):
         raise DraftError("Open a signed paid review first.")
     if cmd.paid_launch and (provider not in ("linkedin","google","openai") or not cmd.review_launch or cmd.action == "submit"):
         raise DraftError("Use the paid launch confirmation for a supported campaign.")
@@ -827,7 +846,7 @@ async def transfer(board_id, cmd):
             state["inputs"].update(paid_launch=True,review_launch=True)
             state["replaced_preview"]=state.pop("pending")
             state.pop("review",None)
-        cmd = Command(**state["inputs"], action=cmd.action, token=cmd.token)
+        cmd = Command(**state["inputs"], action=cmd.action, token=cmd.token, code=cmd.code)
     else:
         state.update(
             inputs=cmd.model_dump(exclude={"action", "token"}),
@@ -948,6 +967,27 @@ async def transfer(board_id, cmd):
     exact_variant(provider, payload, review)
     if bool(review["preview"].get("paid_launch")) != cmd.paid_launch:
         raise DraftError("The approval type changed. Review the current campaign.")
+    if cmd.action in ("send_code", "confirm_spend"):
+        if not cmd.paid_launch or not state.get("hosted") or not state.get("review"):
+            raise DraftError("Review the paid campaign first.")
+        if (cmd.action == "confirm_spend") != (cmd.code is not None):
+            raise DraftError("Enter the eight-digit code.")
+        if provider in review["approved_platforms"]:
+            return {"authorized": True}
+        if snapshot(board_id, cmd) != row or grant != telos_sign_in.grant() or store(key, None) != previous:
+            raise DraftError("Campaign or connection changed.")
+        args = dict(ref, provider=provider)
+        if cmd.code is not None:
+            args["code"] = cmd.code
+        result = await call("df_board_confirm_spend", args)
+        if cmd.action == "send_code" and result.get("sent") is True:
+            return {"sent": True}
+        if cmd.action == "confirm_spend" and result.get("authorized") is True:
+            fresh = await call("ad_preview_status", {"draft_id": ref["draft_id"]})
+            if fresh["revision"] == ref["revision"] and provider in fresh["approved_platforms"]:
+                exact_variant(provider, payload, fresh)
+                return {"authorized": True}
+        raise DraftError("Could not verify spending approval. Reload the campaign.")
     if cmd.action == "authorization":
         return {"authorized":provider in review["approved_platforms"],"review":state["review"],"step":tool}
     if cmd.action == "prepare":

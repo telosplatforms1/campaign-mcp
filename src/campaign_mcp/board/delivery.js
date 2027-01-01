@@ -19,15 +19,47 @@ function timing(plan, compact=false) {
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   if (!end && compact) return plan.period === 'total' ? 'Choose an end time for this budget.' : 'Runs until paused.';
   if (!end) return format(start)+' ('+zone+') · '+(plan.period === 'total' ? 'Choose an end time' : 'Ongoing');
-  const clock = iso => Date.parse(localInput(iso)+'Z');
-  const duration = clock(end)-clock(start === 'now' ? new Date() : start);
-  if (duration <= 0) return 'Choose a future end time';
-  const days = Math.ceil(duration/86400000);
-  const total = plan.period === 'total';
-  const amount = plan.amount_minor / 100 * (total ? 1/days : days);
+  const estimate = spendEstimate(plan);
+  if (!estimate) return 'Choose a future end time';
+  const {total, amount} = estimate;
   const range = compact ? '' : format(start)+' – '+format(end)+' ('+zone+') · ';
   return range+plan.currency+' '+amount.toFixed(2)+
     (total ? ' per day on average' : ' estimated total');
+}
+
+function spendEstimate(plan) {
+  const {start, end} = plan.schedule;
+  const clock = iso => Date.parse(localInput(iso)+'Z');
+  const duration = clock(end)-clock(start === 'now' ? new Date() : start);
+  if (duration <= 0) return null;
+  const days = Math.ceil(duration/86400000);
+  const total = plan.period === 'total';
+  const amount = plan.amount_minor / 100 * (total ? 1/days : days);
+  return {total, amount};
+}
+
+// Keep budget and forecast distinct. Dates use the same local clock as the editor.
+export function placementPlan(plan) {
+  if (!plan) return null;
+  const field = (label, value, detail) => h('div', {}, h('dt', {}, label),
+    h('dd', {}, value, detail && h('small', {}, detail)));
+  const money = amount => plan.currency + ' ' + amount.toLocaleString('en-US',
+    {minimumFractionDigits:2, maximumFractionDigits:2});
+  const summary = h('dl', {class:'placement-plan', 'aria-label':'Budget and schedule'},
+    field(plan.period === 'daily' ? 'Daily budget' : 'Total budget', money(plan.amount_minor / 100)));
+  if (!plan.schedule) return summary;
+  const {start, end} = plan.schedule;
+  const estimate = end && spendEstimate(plan);
+  if (estimate) summary.append(field(estimate.total ? 'Daily average' : 'Estimated total', money(estimate.amount)));
+  const date = (label, iso) => {
+    const value = new Date(iso);
+    return field(label, h('time', {datetime:iso}, value.toLocaleDateString(undefined, {dateStyle:'medium'})),
+      value.toLocaleTimeString(undefined, {hour:'numeric', minute:'2-digit', timeZoneName:'short'}));
+  };
+  summary.append(start === 'now' ? field('Starts','Right away') : date('Starts', start),
+    end ? date('Ends',end) : field('Ends',plan.period === 'daily' ? 'When paused' : 'Not set'));
+  if (end && !estimate) summary.append(h('div',{class:'problem'},h('dt',{},'Schedule'),h('dd',{},'Choose a future end time')));
+  return summary;
 }
 
 export const spendSummary = plan => plan.currency + ' ' +
@@ -326,7 +358,7 @@ export function editorSection(title, description, ...fields) {
     h('div',{class:'section-content'},fields));
 }
 
-const budgetLabel = plan => plan ? spendSummary({...plan,schedule:null}) : 'Not set';
+const budgetLabel = plan => plan ? '' : 'Not set';
 
 export function deliveryFields(view,item,spec) {
   if (spec.key === 'apple_search') return null;

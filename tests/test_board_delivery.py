@@ -957,7 +957,8 @@ async def test_one_paid_confirmation_for_exact_campaign(row,cmd,monkeypatch):
 
 
 @pytest.mark.anyio
-async def test_hosted_paid_upgrade_and_check(row,cmd,monkeypatch):
+@pytest.mark.parametrize("edit", [False, True])
+async def test_hosted_paid_upgrade_and_check(row,cmd,monkeypatch,edit):
     from types import SimpleNamespace
     grant=SimpleNamespace(scopes={b.telos_sign_in.WRITE_SCOPE})
     monkeypatch.setattr(b.telos_sign_in,"grant",lambda:grant)
@@ -981,6 +982,13 @@ async def test_hosted_paid_upgrade_and_check(row,cmd,monkeypatch):
         if name=="linkedin_ads_check_launch_settings":
             assert args["budget"]=="CAD 70.00 total"
             return {"verified":True}
+        if name=="df_board_confirm_spend":
+            assert args["provider"]=="linkedin"
+            if "code" not in args:
+                return {"sent":True}
+            assert args["code"]=="12345678"
+            drafts.approve_ad(args["draft_id"],args["revision"],["linkedin"],approve_paid_launch=True)
+            return {"authorized":True}
         assert name=="launch_paid_campaign"
         launches.append(args)
         return {"campaign":"123","ad":"456","active":True,"review_status":"PENDING","serving":False}
@@ -1001,12 +1009,40 @@ async def test_hosted_paid_upgrade_and_check(row,cmd,monkeypatch):
     with pytest.raises(drafts.DraftError,match="Approve"):
         await b.transfer("test",cmd)
     assert not launches
-    draft=drafts.get_preview(review["review"].split("=")[1])
-    drafts.approve_ad(draft["draft_id"],draft["revision"],["linkedin"],approve_paid_launch=True)
+    cmd.action="send_code"
+    assert (await b.transfer("test",cmd))=={"sent":True}
+    cmd.action="confirm_spend"
+    with pytest.raises(drafts.DraftError,match="eight-digit"):
+        await b.transfer("test",cmd)
+    confirmation=cmd.model_copy(update={"code":"12345678"})
+    assert "code" not in confirmation.model_dump()
+    assert (await b.transfer("test",confirmation))=={"authorized":True}
+    assert not launches
     cmd.action="authorization"
     assert (await b.transfer("test",cmd))["authorized"]
     assert not launches
+    if edit:
+        cmd.action="edit_review"
+        with pytest.raises(drafts.DraftError, match="review has changed"):
+            await b.transfer("test",cmd.model_copy(update={"token":"other"}))
+        assert (await b.transfer("test",cmd))["detached"]
+        stale=cmd.model_copy(update={"action":"launch"})
+        with pytest.raises(drafts.DraftError):
+            await b.transfer("test",stale)
+        cmd.action="prepare"
+        cmd.group="55"
+        fresh=await b.transfer("test",cmd)
+        assert fresh["token"]!=review["token"] and not fresh["authorized"]
+        assert fresh["inputs"]["group"]=="55"
+        with pytest.raises(drafts.DraftError):
+            await b.transfer("test",stale)
+        assert not launches
+        return
     cmd.action="launch"
     assert (await b.transfer("test",cmd))["done"]
     assert (await b.transfer("test",cmd))["done"]
     assert len(launches)==1
+
+    cmd.action="edit_review"
+    with pytest.raises(drafts.DraftError,match="already started"):
+        await b.transfer("test",cmd)

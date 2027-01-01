@@ -1,6 +1,6 @@
-import { audienceText } from './targeting.js';
-import { manualReason, spendSummary } from './delivery.js';
-import { h } from './dom.js';
+import { audienceText, reviewAudience } from './targeting.js';
+import { manualReason, placementPlan, spendSummary } from './delivery.js';
+import { h, icon } from './dom.js';
 
 export function manualReview(board, item) {
   const box = h('section', {class:'ig-review', 'aria-label':'Campaign launch'});
@@ -28,7 +28,7 @@ export function manualReview(board, item) {
 }
 
 function providerReview(board, item, current) {
-  const root = h('section', {class:'field launch-flow'}, h('strong',{},'Review campaign'));
+  const root = h('section', {class:'field launch-flow',tabindex:'-1'}, h('strong',{},'Review campaign'));
   if (manualReason(board,item))
     return null;
   if (!item.spend || !item.targeting?.countries?.length)
@@ -125,7 +125,7 @@ function providerReview(board, item, current) {
       if (!current()) return;
       if (data.done) return completed(data);
       single=data.inputs?.paid_launch ?? data.paid_launch ?? false;
-      if (single) button.textContent=hosted?'Review launch · '+amount:'Launch campaign · '+amount;
+      if (single) button.textContent=hosted?'Launch ad':'Launch campaign · '+amount;
       if (single && hosted && data.pending_paid) {
         const review=await board.send('/provider-draft','POST',{...data.inputs,action:'prepare'});
         if (!current()) return;
@@ -151,6 +151,8 @@ function providerReview(board, item, current) {
         const currencies = [...new Set(data.accounts.map(row=>row.currency))].join(', ');
         const edit = h('button',{type:'button',class:'plain',onclick:()=>{
           const section=board.panel.querySelector('[data-section="Budget & schedule"]');
+          const settings=section.closest('.review-settings');
+          if (settings) settings.open=true;
           section.open=true;
           const currency=section.querySelector('[aria-label="Currency"]');
           currency.scrollIntoView({block:'center'});
@@ -183,7 +185,7 @@ function providerReview(board, item, current) {
           group.onchange=()=>{button.disabled=!group.value || data.launch_available===false;};
           if (!group.value) { feedback.textContent=result.groups.length?'Choose a campaign group.':'No active campaign groups found.'; return; }
         }
-        feedback.textContent=single ? (hosted?'Confirm spending once in your signed-in DF account.':'Spending can begin after platform review.') : 'Preparing a draft does not start spending.';
+        feedback.textContent=single ? (hosted?'':'Spending can begin after platform review.') : 'Preparing a draft does not start spending.';
         button.disabled=false;
       };
       select.onchange=()=>change().catch(failed);
@@ -204,49 +206,130 @@ function providerReview(board, item, current) {
     const result=await board.send('/provider-draft','POST',{...review.inputs,token:review.token,action:'launch'});
     if(current()) completed(result);
   }
-  function signedReview(review, popup) {
+  function signedReview(review, prepared=false) {
     fields.remove();
     button.remove();
-    const link=h('a',{class:'solid',href:review.review,target:'_blank',rel:'noopener noreferrer'},'Confirm spending · '+amount+' ↗');
-    controls.replaceChildren(link);
-    feedback.textContent='Confirm once in Distribution Factory. Leave this tab open to finish the launch.';
-    if(review.tracking!=='verified') feedback.textContent+=' Conversion tracking is unverified.';
-    let waiting=false;
-    async function check() {
-      if(!current() || !link.isConnected) return;
+    const launch=h('button',{type:'button',class:'solid',onclick:()=>check(true)},'Launch ad');
+    const send=h('button',{type:'button',class:'solid',onclick:()=>verify(false)},'Send code');
+    const input=h('input',{type:'text',inputmode:'numeric',autocomplete:'one-time-code',
+      maxlength:8,pattern:'[0-9]{8}',required:true,'aria-label':'Email code',placeholder:'8-digit code'});
+    const approve=h('button',{type:'submit',class:'solid'},'Authorize spending');
+    const form=h('form',{class:'launch-handoff',onsubmit:event=>{
+      event.preventDefault();
+      verify(true);
+    }});
+    const summary=h('div',{},h('strong',{},amount),
+      h('p',{},platform+' account '+review.inputs.account));
+    async function verify(submit) {
+      if (!valid() || waiting) return;
+      waiting=true;
+      edit.disabled=send.disabled=approve.disabled=true;
+      feedback.textContent=submit?'Verifying…':'Sending code…';
+      const code=input.value;
+      input.value='';
       try {
-        const fresh=await board.send('/provider-draft','POST',{...review.inputs,token:review.token,action:'authorization'});
-        if(!current() || !link.isConnected) return;
-        if(fresh.done) return completed(fresh);
-        if(fresh.review!==review.review || fresh.step!==review.step) throw Error('Settings changed. Reload to review the current campaign.');
-        if(!fresh.authorized) return setTimeout(check,5000);
-        await launchApproved(review);
+        const result=await board.send('/provider-draft','POST',{
+          ...review.inputs,token:review.token,...(submit?{action:'confirm_spend',code}:{action:'send_code'})
+        });
+        if (!valid()) return;
+        if (result.done) return completed(result);
+        if (result.authorized) {
+          launch.disabled=false;
+          launch.textContent='Launch ad';
+          controls.replaceChildren(launch,edit);
+          feedback.textContent='Spending authorized. The ad hasn’t launched.';
+          launch.focus({preventScroll:true});
+        } else if (result.sent && !submit) {
+          send.textContent='Send another code';
+          send.className='plain';
+          form.replaceChildren(summary,h('label',{class:'field'},'Email code',input),approve,send);
+          feedback.textContent='Check your Telos email. The code expires in 5 minutes.';
+          input.focus();
+        } else throw Error('Could not verify spending approval.');
       } catch(error) {
-        feedback.textContent=error.message;
+        if (valid()) feedback.textContent=error.message;
+      } finally {
         waiting=false;
+        edit.disabled=send.disabled=approve.disabled=false;
       }
     }
-    link.addEventListener('click',()=>{if(!waiting){waiting=true;setTimeout(check,3000);}});
-    if (review.authorized) { popup?.close(); waiting=true; check(); }
-    else if (popup && !popup.closed) {
-      popup.location.replace(review.review);
-      link.textContent='Reopen signed review ↗';
-      waiting=true;
-      setTimeout(check,3000);
-    } else if (!popup) {
-      waiting=true;
-      setTimeout(check,5000);
+    let editing=false;
+    const edit=h('button',{type:'button',class:'plain',onclick:async()=>{
+      if (!current() || editing) return;
+      editing=true;
+      edit.disabled=true;
+      launch.disabled=true;
+      send.disabled=approve.disabled=true;
+      feedback.textContent='Returning to campaign settings…';
+      try {
+        const result=await board.send('/provider-draft','POST',{
+          action:'edit_review',item_id:item.id,token:review.token
+        });
+        if (!result.detached) throw Error('Could not end the review. Reload the campaign.');
+      } catch(error) {
+        if (!current()) return;
+        feedback.textContent=error.message;
+        edit.disabled=false;
+        editing=false;
+        launch.disabled=false;
+        send.disabled=approve.disabled=false;
+        waiting=false;
+        return;
+      }
+      if (!current()) return;
+      board.renderPanel();
+      const settings=board.panel.querySelector('.review-settings');
+      if (settings) settings.open=true;
+      const first=board.panel.querySelector('.editor-section > summary');
+      first?.focus({preventScroll:true});
+      board.panel.scrollTop=0;
+      board.say('Review closed. You can change campaign settings or choose another account.');
+    }},'Edit campaign');
+    controls.replaceChildren(launch,edit);
+    root.classList.add('signed-review');
+    feedback.textContent='';
+    tracking.hidden=review.tracking==='verified';
+    let waiting=false;
+    const valid=()=>!editing && current() && edit.isConnected;
+    function confirm() {
+      form.replaceChildren(summary,h('p',{},'Verify this budget with a code sent to your Telos email.'),send);
+      controls.replaceChildren(form,edit);
+      send.focus({preventScroll:true});
     }
+    async function check(interactive=false) {
+      if (!valid() || waiting) return;
+      waiting=true;
+      if (interactive) {
+        launch.disabled=true;
+        launch.textContent='Checking approval…';
+        feedback.textContent='';
+      }
+      try {
+        const fresh=await board.send('/provider-draft','POST',{...review.inputs,token:review.token,action:'authorization'});
+        if (!valid()) return;
+        if(fresh.done) return completed(fresh);
+        if(fresh.review!==review.review || fresh.step!==review.step) throw Error('Settings changed. Reload to review the current campaign.');
+        if(!fresh.authorized) {
+          waiting=false;
+          if (interactive) confirm();
+          return;
+        }
+        edit.disabled=true;
+        await launchApproved(review);
+      } catch(error) {
+        if(editing || !current()) return;
+        feedback.textContent=error.message;
+        waiting=false;
+        launch.disabled=false;
+        launch.textContent='Launch ad';
+      }
+    }
+    if (review.authorized) feedback.textContent='Spending authorized. The ad hasn’t launched.';
+    else if (prepared) confirm();
   }
   async function run() {
     if (!current() || button.disabled) return;
     button.disabled=true;
-    const popup=single && hosted ? window.open('about:blank','_blank') : null;
-    if(popup) {
-      popup.opener=null;
-      popup.document.title='Review campaign';
-      popup.document.body.textContent='Checking your campaign settings in Distribution Factory…';
-    }
     feedback.textContent='Checking settings…';
     try {
       const request = proposal ? {...proposal.inputs,token:proposal.token,action:['enable_reviewed_campaign','launch_x_website_campaign'].includes(proposal.step)?'launch':'submit'} : {item_id:item.id,action:'prepare',review_launch:true};
@@ -260,12 +343,11 @@ function providerReview(board, item, current) {
       }
       if(single) request.paid_launch=true;
       const result=await board.send('/provider-draft','POST',request);
-      if(!current() || result.done) popup?.close();
       if (current() && single && !result.done) {
         if(result.step!=='prepare_paid_campaign') throw Error('The campaign needs a new launch review.');
         if(hosted) {
           if(!result.review) throw Error('Signed review unavailable.');
-          return signedReview(result,popup);
+          return signedReview(result,true);
         }
         return await launchApproved(result);
       }
@@ -314,13 +396,31 @@ function providerReview(board, item, current) {
         button.textContent='Confirm launch on X · '+spendSummary(item.spend);
       } else if (x) button.textContent='Create approved X draft';
     } catch(error) {
-      popup?.close();
       if (error.changed) return board.reload('Review the updated campaign.');
       feedback.textContent=error.message;
     } finally { button.disabled=false; }
   }
-  root.append(h('p',{},spendSummary(item.spend)),
-    h('details',{},h('summary',{},'Audience and destination'),h('p',{},audienceText(item)),
-      h('p',{},board.data.landing?.links?.[item.id]||board.data.board.destination_url)),fields,controls,feedback,button);
+  const row=(label,value)=>h('div',{},h('dt',{},label),h('dd',{},value));
+  const disclosure=(title,content,style)=>h('details',{class:style},
+    h('summary',{},title,icon('open')),content);
+  const audience=reviewAudience(item).map(([label,value])=>{
+    if (!Array.isArray(value)) return row(label,value);
+    if (label==='Company sizes') return row(label,value.join(' · '));
+    const list=h('ul',{},value.map(entry=>h('li',{},entry)));
+    return row(label,value.length>4 ? disclosure('View all '+value.length+' '+label.toLowerCase(),list,'review-more') : list);
+  });
+  const tracking=row('Conversion tracking','Unverified');
+  tracking.hidden=true;
+  const destination=board.data.landing?.links?.[item.id] || board.data.board.destination_url;
+  let address=destination;
+  if (destination && /^https?:\/\//i.test(destination) && URL.canParse(destination)) {
+    const url=new URL(destination);
+    address=h('div',{},h('a',{href:url.href,target:'_blank',rel:'noopener noreferrer'},url.host+' ↗'),
+      disclosure('Full URL',h('p',{},destination),'review-more'));
+  }
+  root.append(placementPlan(item.spend),
+    disclosure('Audience and destination',h('dl',{},audience,
+      destination && row('Destination',address),tracking),'review-details'),
+    fields,controls,feedback,button);
   return root;
 }

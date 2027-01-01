@@ -17,6 +17,12 @@ function decode(text) {
   return groups;
 }
 
+export function linkedInReviewGroups(terms) {
+  const groups=decode(terms);
+  if (!groups || !Object.keys(groups).length) return null;
+  return Object.entries(groups).map(([key,values])=>[labels[key],values]);
+}
+
 export function providerControls(view,item,{language,terms,age,countries,country,picker:countryPicker,commit,field}) {
   const channel = item.placement.split('_')[0];
   const linkedin = channel==='linkedin';

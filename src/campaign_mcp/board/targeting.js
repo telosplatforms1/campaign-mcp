@@ -1,4 +1,4 @@
-import {providerControls} from './provider-targeting.js';
+import {providerControls, linkedInReviewGroups} from './provider-targeting.js';
 import { h, icon } from './dom.js';
 
 const names = new Intl.DisplayNames(['en'], {type:'region'});
@@ -14,6 +14,19 @@ export function audienceText(item) {
   return [plan.countries?.map(code => names.of(code)).join(', '),
     plan.age_min && plan.age_min + '+', plan.language,
     plan.terms && (item.placement.startsWith('linkedin_') ? plan.terms : audienceLabel(item) + ' — ' + plan.terms)].filter(Boolean).join(' · ');
+}
+
+export function reviewAudience(item) {
+  const {countries,language,age_min,terms}=item.targeting;
+  const rows=[['Location',countries.map(code=>names.of(code)).join(', ')]];
+  if (language) rows.push(['Language',language]);
+  if (age_min) rows.push(['Age',age_min+'+']);
+  if (terms) {
+    const groups=item.placement.startsWith('linkedin_') && linkedInReviewGroups(terms);
+    if (groups) rows.push(...groups);
+    else rows.push([audienceLabel(item),terms]);
+  }
+  return rows;
 }
 
 export function targetingFields(view, item) {
